@@ -1,0 +1,60 @@
+appId: com.huaweicloud.aishell
+productName: AI Shell
+copyright: Copyright (c) Huawei Cloud AI Shell Contributors
+
+directories:
+  buildResources: resources
+  output: dist
+
+npmRebuild: false
+asar: true
+
+files:
+  - package.json
+  - src/**
+
+afterPack: ./scripts/after-pack.cjs
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+    - zip
+  identity: null
+  gatekeeperAssess: false
+  hardenedRuntime: false
+  artifactName: aishell-desktop-${version}-mac-${arch}.${ext}
+
+win:
+  target:
+    - nsis
+    - zip
+  artifactName: aishell-desktop-${version}-win-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: AI Shell
+
+linux:
+  category: Development
+  target:
+    - AppImage
+    - deb
+    - tar.gz
+  maintainer: Huawei Cloud AI Shell Contributors
+  desktop:
+    # StartupWMClass must match the Electron WM_CLASS so the desktop
+    # environment maps the running window to this menu entry + icon.
+    StartupWMClass: aishell
+    Name: AI Shell
+    Comment: AI Shell desktop app — DSH + aishell plugins, zero preinstall
+    Icon: aishell
+  artifactName: aishell-desktop-${version}-linux-${arch}.${ext}
+
+dmg:
+  writeUpdateInfo: false
