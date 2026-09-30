@@ -1,8 +1,0 @@
-{
-  "name": "aishell-desktop-host-runtime",
-  "private": true,
-  "description": "Pinned dsh host runtime payload for the desktop app.",
-  "dependencies": {
-    "@deepseek-ai/dsh": "0.1.6-alpha.2"
-  }
-}
