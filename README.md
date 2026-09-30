@@ -8,7 +8,8 @@ on `main` (and the annotated copy on `study`) and is not developed further.
 ## Layout
 
 ```
-patches/text-customization.patch   # source changes vs upstream/master
+patches/text-customization.patch   # brand + plugin-preload changes vs upstream/master
+patches/linux-support.patch         # linux-x64/arm64 target support (upstream ships mac/win only)
 assets/                            # binary brand assets (icons, wordmark)
 scripts/apply.sh                   # apply the layer onto a base checkout
 ```
@@ -49,8 +50,11 @@ Plugins come from the sibling `aishell-dsh-plugins` checkout (peer-pinned to
 the base version line). Changes to plugins go through a branch on the
 personal fork → PR → owner merge; never edit them inside the base checkout.
 
-## Linux support (first-priority engineering task)
+## Linux support
 
-Upstream only ships mac/win targets. AI Shell must support Linux **first**:
-add `linux-x64` to `SUPPORTED_TARGETS`, wire the native build, and enable
-electron-builder Linux targets. Keep the diff minimal and upstreamable.
+Shipped in `patches/linux-support.patch`: linux-x64 and linux-arm64 join the
+desktop build/package/upload targets, the Electron binary path, the Platform
+client-header platform union, and the packaging environment (`.env.linux`,
+unsigned). The runtime lock already carried full Linux payloads upstream.
+Native linux-x64 dev verified end to end (Host up, aishell×10 in boot).
+linux-arm64 entries are in place but await real-hardware verification.

@@ -18,8 +18,10 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 [ -d "$BASE/apps/desktop" ] || { echo "not a deepseek-harness checkout: $BASE" >&2; exit 1; }
 
 # 1) Text customizations (source-level patches).
-git -C "$BASE" apply --3way "$HERE/patches/text-customization.patch" \
-  || { echo "patch failed — rebase the patch onto the current base" >&2; exit 1; }
+for patch in text-customization linux-support; do
+  git -C "$BASE" apply --3way "$HERE/patches/$patch.patch" \
+    || { echo "$patch.patch failed — rebase the patch onto the current base" >&2; exit 1; }
+done
 
 # 2) Brand assets (binary files cannot travel in a patch).
 for f in icon.png icon-windows.png icon-macos.png icon-windows.svg icon-macos.svg icon.svg tray-windows.ico; do
