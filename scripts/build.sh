@@ -44,13 +44,16 @@ export DSH_DESKTOP_NPM_REGISTRY="${DSH_DESKTOP_NPM_REGISTRY:-https://registry.np
 
 case "$TARGET" in
   linux-x64|linux-arm64)
-    pnpm run "package:${TARGET}:dir" -- --unsigned
-    ARTIFACT="$BASE/apps/desktop/.desktop-build/targets/${TARGET}/unsigned-artifacts/${TARGET/-/-}/unpacked"
+    pnpm run "package:linux:${TARGET#linux-}:dir" -- --unsigned
     OUT="$BASE/apps/desktop/.desktop-build/targets/${TARGET}/unsigned-artifacts"
     ;;
-  *)
-    pnpm run "package:${TARGET}:dir"
+  mac-x64|mac-arm64|win-x64)
+    pnpm run "package:${TARGET%%-*}:${TARGET#*-}:dir"
     OUT="$BASE/apps/desktop/.desktop-build/targets/${TARGET}/artifacts"
+    ;;
+  *)
+    echo "unknown target: $TARGET (expected linux-x64, linux-arm64, mac-x64, mac-arm64, or win-x64)" >&2
+    exit 1
     ;;
 esac
 

@@ -35,7 +35,32 @@ against the new base.
 
 ## Quick start
 
-Run the commands below from the parent directory holding the three checkouts (or use absolute paths everywhere).
+The one command that matters — clone the three repositories as sibling
+directories (below), then:
+
+```sh
+bash aishell-dsh-desktop/scripts/build.sh linux-x64 --apply
+```
+
+That applies this layer to the base and produces a shareable AI Shell
+artifact. Then:
+
+```sh
+bash aishell-dsh-desktop/scripts/run.sh linux-x64    # launch the artifact to verify
+bash aishell-dsh-desktop/scripts/pack.sh linux-x64    # wrap it into ai-shell-linux-x64.tar.gz
+```
+
+For development instead of an artifact:
+
+```sh
+bash aishell-dsh-desktop/scripts/apply.sh deepseek-harness aishell-dsh-plugins
+cd deepseek-harness
+pnpm install
+pnpm run dev:desktop        # development launch
+```
+
+Run the commands above from the parent directory holding the three checkouts
+(or use absolute paths everywhere).
 
 Three repositories make a working environment — this layer, the base, and the
 plugins. Clone the **team-designated baseline forks** below (the baseline is
@@ -53,16 +78,7 @@ git clone https://github.com/Web-Ton/aishell-dsh-plugins.git
 ```
 
 Keep the three checkouts as **sibling directories** (the plugin preload links
-`../aishell-dsh-plugins` from the base), then apply and build:
-
-```sh
-bash aishell-dsh-desktop/scripts/apply.sh deepseek-harness aishell-dsh-plugins
-cd deepseek-harness
-pnpm install
-pnpm run dev:desktop        # development launch
-# or build a shareable binary:
-bash aishell-dsh-desktop/scripts/build.sh linux-x64   # builds the unpacked artifact
-```
+`../aishell-dsh-plugins` from the base).
 
 China-network note: dependency installs and the first build download
 Electron/Node/Python payloads from GitHub and nodejs.org; set

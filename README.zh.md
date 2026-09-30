@@ -34,6 +34,28 @@ patch)到新基座上。
 
 ## 快速开始
 
+真正重要的只有一条命令——把三个仓库克隆为同级目录(见下),然后:
+
+```sh
+bash aishell-dsh-desktop/scripts/build.sh linux-x64 --apply
+```
+
+它会自动把本层应用到基座并产出一个可分享的 AI Shell 产物。接着:
+
+```sh
+bash aishell-dsh-desktop/scripts/run.sh linux-x64    # 启动产物做验证
+bash aishell-dsh-desktop/scripts/pack.sh linux-x64    # 封装为 ai-shell-linux-x64.tar.gz
+```
+
+如果要的是开发环境而不是产物:
+
+```sh
+bash aishell-dsh-desktop/scripts/apply.sh deepseek-harness aishell-dsh-plugins
+cd deepseek-harness
+pnpm install
+pnpm run dev:desktop        # 开发模式启动
+```
+
 以下命令在三个检出的父目录中执行(或全程使用绝对路径)。
 
 一个可工作的环境由三个仓库组成——本层、基座、插件。克隆下面的
@@ -50,16 +72,7 @@ git clone https://github.com/Web-Ton/aishell-dsh-plugins.git
 ```
 
 三个检出保持为**同级的兄弟目录**(插件预置从基座链接
-`../aishell-dsh-plugins`),然后应用并构建:
-
-```sh
-bash aishell-dsh-desktop/scripts/apply.sh deepseek-harness aishell-dsh-plugins
-cd deepseek-harness
-pnpm install
-pnpm run dev:desktop        # 开发模式启动
-# 或构建可分享的二进制:
-bash aishell-dsh-desktop/scripts/build.sh linux-x64   # 构建解包形态的产物
-```
+`../aishell-dsh-plugins`)。
 
 国内网络提示:依赖安装与首次构建会从 GitHub、nodejs.org 下载
 Electron/Node/Python 物料;建议设置
