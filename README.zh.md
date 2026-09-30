@@ -58,7 +58,7 @@ cd deepseek-harness
 pnpm install
 pnpm run dev:desktop        # 开发模式启动
 # 或构建可分享的二进制:
-cd apps/desktop && pnpm run package:linux:x64   # AppImage,自包含
+bash aishell-dsh-desktop/scripts/build.sh linux-x64   # 构建解包形态的产物
 ```
 
 国内网络提示:依赖安装与首次构建会从 GitHub、nodejs.org 下载

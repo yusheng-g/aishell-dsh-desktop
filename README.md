@@ -61,7 +61,7 @@ cd deepseek-harness
 pnpm install
 pnpm run dev:desktop        # development launch
 # or build a shareable binary:
-cd apps/desktop && pnpm run package:linux:x64   # AppImage, self-contained
+bash aishell-dsh-desktop/scripts/build.sh linux-x64   # builds the unpacked artifact
 ```
 
 China-network note: dependency installs and the first build download
