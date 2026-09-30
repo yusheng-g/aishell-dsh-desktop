@@ -1,0 +1,281 @@
+diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
+index 1fb787803c..8ac382b55d 100644
+--- a/apps/desktop/scripts/electron-builder-config.mjs
++++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -99,14 +99,14 @@ export function createElectronBuilderConfig(
+   const packaged = resolveDesktopBuildCommit(env)
+   return {
+     appId,
+-    protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
++    protocols: [{ name: 'AI Shell', schemes: ['dsh'] }],
+     extraMetadata: {
+       dshDesktopAppId: appId,
+       dshMandatoryUpdatePolicy: policy,
+       ...buildVersion === productVersion ? {} : { version: buildVersion },
+       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
+     },
+-    productName: 'DeepSeek Harness',
++    productName: 'AI Shell',
+     // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
+     artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${unsigned ? '-unsigned' : ''}.\${ext}`,
+     directories: { output: unsigned ? buildPaths.unsignedArtifacts : buildPaths.artifacts },
+@@ -155,7 +155,7 @@ export function createElectronBuilderConfig(
+       identity: macOSSigning?.signingIdentity,
+       forceCodeSigning: true,
+       hardenedRuntime: true,
+-      extendInfo: { NSMicrophoneUsageDescription: 'DeepSeek Harness uses your microphone to transcribe speech into message drafts.' },
++      extendInfo: { NSMicrophoneUsageDescription: 'AI Shell uses your microphone to transcribe speech into message drafts.' },
+       entitlements: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
+       entitlementsInherit: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
+       // ASAR-unpacked native runtime files are pre-signed; PAK resources are sealed by their enclosing bundle.
+diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
+index 066418e6bb..9bad0c16cc 100644
+--- a/apps/desktop/src/locale.ts
++++ b/apps/desktop/src/locale.ts
+@@ -4,17 +4,17 @@ export const en = {
+   application: 'Application',
+   fileMenu: 'File',
+   closePage: 'Close Page or Window',
+-  aboutMenu: 'About DeepSeek Harness',
+-  aboutProduct: 'DeepSeek Harness',
++  aboutMenu: 'About AI Shell',
++  aboutProduct: 'AI Shell',
+   aboutVersion: 'Version V{version}',
+-  hideApplication: 'Hide DeepSeek Harness',
++  hideApplication: 'Hide AI Shell',
+   hideOtherApplications: 'Hide Others',
+   showAllApplications: 'Show All',
+-  quitApplication: 'Quit DeepSeek Harness',
+-  openApplication: 'Open DeepSeek Harness',
++  quitApplication: 'Quit AI Shell',
++  openApplication: 'Open AI Shell',
+   quit: 'Quit',
+   cancel: 'Cancel',
+-  quitTitle: 'Quit DeepSeek Harness?',
++  quitTitle: 'Quit AI Shell?',
+   quitActiveTasks: 'Running tasks will be interrupted.',
+   quitScheduledTasks: 'Scheduled tasks will not run while the app is closed.',
+   quitActiveAndScheduledTasks: 'Running tasks will be interrupted, and scheduled tasks will not run while the app is closed.',
+@@ -29,7 +29,7 @@ export const en = {
+   copy: 'Copy',
+   paste: 'Paste',
+   selectAll: 'Select All',
+-  startupFailed: 'DeepSeek Harness is unavailable',
++  startupFailed: 'AI Shell is unavailable',
+   fatalSummary: 'The application could not start or stopped unexpectedly.',
+   startupAddressInUse: 'Another DSH instance (such as dsh web or the desktop app) is running. They cannot start at the same time. Quit the other running DSH instance, then restart.',
+   diagnosticTruncated: '… Error details shortened.',
+@@ -39,10 +39,10 @@ export const en = {
+   restartApplication: 'Restart',
+   recoveryOperationFailed: 'The recovery operation failed',
+   disableThirdPartyPlugins: 'Disable third-party plugins, back up profile patch, and restart',
+-  welcomeTitle: 'DeepSeek Harness',
+-  welcomeBrand: 'DeepSeek Harness',
++  welcomeTitle: 'AI Shell',
++  welcomeBrand: 'AI Shell',
+   welcomeTaglineBefore: 'Welcome to ',
+-  welcomeTaglineBrand: 'DeepSeek Harness',
++  welcomeTaglineBrand: 'AI Shell',
+   welcomeTaglineAfter: '',
+   welcomeDescription: 'Build potential. Explore intelligence.',
+   welcomeAuthStarting: 'Opening sign in…',
+@@ -60,7 +60,7 @@ export const en = {
+   welcomeSignIn: 'Sign in',
+   welcomeApiKey: 'Add API Key',
+   welcomeKeyTitle: 'Add an API key to get started',
+-  welcomeKeyDescription: 'Configure official DeepSeek models to start using Harness',
++  welcomeKeyDescription: 'Configure a model API key to start using AI Shell',
+   welcomeKeyPlaceholder: 'Enter API key',
+   welcomeKeySave: 'Save and continue',
+   welcomeKeyLater: 'Set up later',
+@@ -103,7 +103,7 @@ export const en = {
+   updateTasksUnavailable: 'Task status is unavailable. Try updating again when the workspace is ready.',
+   updateStopFailed: 'Could not safely stop the tasks. The update has not been installed. Please try again later.',
+   updateTechnicalDetails: 'View technical details',
+-  updateTitle: 'DeepSeek Harness Update',
++  updateTitle: 'AI Shell Update',
+   updateAvailable: 'New version available: {version}',
+   updateDetail: 'Once the download is complete, you can install the update and restart the app.',
+   installAndRestart: 'Install and Restart',
+@@ -148,17 +148,17 @@ export const zh = {
+   application: '应用',
+   fileMenu: '文件',
+   closePage: '关闭页面或窗口',
+-  aboutMenu: '关于 DeepSeek Harness',
+-  aboutProduct: 'DeepSeek Harness',
++  aboutMenu: '关于 AI Shell',
++  aboutProduct: 'AI Shell',
+   aboutVersion: '版本 V{version}',
+-  hideApplication: '隐藏 DeepSeek Harness',
++  hideApplication: '隐藏 AI Shell',
+   hideOtherApplications: '隐藏其他',
+   showAllApplications: '显示全部',
+-  quitApplication: '退出 DeepSeek Harness',
+-  openApplication: '打开 DeepSeek Harness',
++  quitApplication: '退出 AI Shell',
++  openApplication: '打开 AI Shell',
+   quit: '退出',
+   cancel: '取消',
+-  quitTitle: '退出 DeepSeek Harness？',
++  quitTitle: '退出 AI Shell？',
+   quitActiveTasks: '当前正在运行的任务将会中断',
+   quitScheduledTasks: '应用关闭期间，定时任务不会运行',
+   quitActiveAndScheduledTasks: '当前正在运行的任务将会中断，且应用关闭期间，定时任务不会运行',
+@@ -173,7 +173,7 @@ export const zh = {
+   copy: '复制',
+   paste: '粘贴',
+   selectAll: '全选',
+-  startupFailed: 'DeepSeek Harness 无法使用',
++  startupFailed: 'AI Shell 无法使用',
+   fatalSummary: '应用无法启动或已意外停止。',
+   startupAddressInUse: '有其他正在运行的 DSH（如其他 dsh web、桌面端），无法同时启动，请退出其他正在运行的 DSH 后重启。',
+   diagnosticTruncated: '… 错误详情已截短。',
+@@ -183,10 +183,10 @@ export const zh = {
+   restartApplication: '重启',
+   recoveryOperationFailed: '恢复操作失败',
+   disableThirdPartyPlugins: '禁用第三方插件、备份 profile patch 并重启',
+-  welcomeTitle: 'DeepSeek Harness',
+-  welcomeBrand: 'DeepSeek Harness',
++  welcomeTitle: 'AI Shell',
++  welcomeBrand: 'AI Shell',
+   welcomeTaglineBefore: '欢迎使用 ',
+-  welcomeTaglineBrand: 'DeepSeek Harness',
++  welcomeTaglineBrand: 'AI Shell',
+   welcomeTaglineAfter: '',
+   welcomeDescription: '组装无限可能，共探智能上限',
+   welcomeAuthStarting: '正在打开登录…',
+@@ -204,7 +204,7 @@ export const zh = {
+   welcomeSignIn: '登录',
+   welcomeApiKey: '添加 API Key',
+   welcomeKeyTitle: '添加一个 API Key 开始使用',
+-  welcomeKeyDescription: '配置 DeepSeek 官方模型，即可开始使用',
++  welcomeKeyDescription: '配置模型 API 密钥，即可开始使用 AI Shell',
+   welcomeKeyPlaceholder: '输入 API 密钥',
+   welcomeKeySave: '保存并继续',
+   welcomeKeyLater: '稍后配置',
+@@ -247,7 +247,7 @@ export const zh = {
+   updateTasksUnavailable: '无法确认任务状态，请在工作区就绪后重试更新。',
+   updateStopFailed: '未能安全停止任务，更新尚未安装，请稍后重试。',
+   updateTechnicalDetails: '查看技术详情',
+-  updateTitle: 'DeepSeek Harness 更新',
++  updateTitle: 'AI Shell 更新',
+   updateAvailable: '发现新版本 {version}',
+   updateDetail: '下载完成后，可安装并重启应用。',
+   installAndRestart: '安装并重启',
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index fcc1f545a2..d98cc5f653 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -900,7 +900,7 @@ async function main(): Promise<void> {
+   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
+     : join(process.resourcesPath, 'icon.png')
+   app.setAboutPanelOptions({
+-    applicationName: 'DeepSeek Harness',
++    applicationName: 'AI Shell',
+     applicationVersion: app.getVersion(),
+     // The release has no separate build number; omit Electron's bundle version.
+     version: '',
+diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
+index 270d87d6b2..48fcabc8cc 100644
+--- a/apps/desktop/src/project-manager.ts
++++ b/apps/desktop/src/project-manager.ts
+@@ -9,6 +9,8 @@ import {
+   realpathSync,
+   closeSync,
+   readFileSync,
++  rmSync,
++  symlinkSync,
+   unlinkSync,
+   writeFileSync,
+   writeSync,
+@@ -164,10 +166,41 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
+       [DSH_PACKAGE]: release.version,
+       [DESKTOP_HOST_PACKAGE]: release.version,
+     },
+-    dsh: { profile: { bundles: [...WEB_PROFILE.bundles] } },
++    dsh: { profile: { bundles: [...WEB_PROFILE.bundles, AISHELL_BUNDLE] } },
+   }
+   writeJson(join(projectDir, 'package.json'), manifest)
+   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
++  linkAishellPluginPackages(projectDir)
++}
++
++/** aishell brand-distribution: aggregate bundle mounting the Huawei Cloud plugin set. */
++const AISHELL_BUNDLE = '@huaweicloud/aishell-dsh-base'
++
++/** aishell brand-distribution: plugin packages linked from the sibling aishell-dsh-plugins checkout. */
++const AISHELL_PLUGIN_PACKAGES: ReadonlyArray<{ readonly source: string; readonly name: string }> = [
++  { source: 'aishell-base', name: 'aishell-dsh-base' },
++  { source: 'credentials-store', name: 'aishell-dsh-credentials-store' },
++  { source: 'aishell-tokenhub', name: 'aishell-dsh-tokenhub' },
++  { source: 'aishell-credentials', name: 'aishell-dsh-client-credentials' },
++  { source: 'aishell-brand', name: 'aishell-dsh-brand' },
++]
++
++/**
++ * aishell brand-distribution: link the Huawei Cloud plugin packages into the project's
++ * node_modules so the loader resolves the bundle without a package-manager run. Skipped
++ * silently when the sibling checkout is absent (stock upstream development).
++ */
++function linkAishellPluginPackages(projectDir: string): void {
++  const pluginsRoot = join(projectDir, '..', '..', '..', '..', '..', '..', 'aishell-dsh-plugins', 'packages')
++  const destinationRoot = join(projectDir, 'node_modules', '@huaweicloud')
++  for (const { source, name } of AISHELL_PLUGIN_PACKAGES) {
++    const sourceDir = join(pluginsRoot, source)
++    if (!existsSync(sourceDir)) continue
++    const destination = join(destinationRoot, name)
++    rmSync(destination, { recursive: true, force: true })
++    mkdirSync(destinationRoot, { recursive: true })
++    symlinkSync(realpathSync(sourceDir), destination, 'dir')
++  }
+ }
+ 
+ /** Create the first external plugin profile without running a package manager. */
+diff --git a/apps/web/index.html b/apps/web/index.html
+index f5c2ffac06..9620b5705f 100644
+--- a/apps/web/index.html
++++ b/apps/web/index.html
+@@ -6,7 +6,7 @@
+     <link rel="manifest" href="/manifest.webmanifest" />
+     <link rel="icon" type="image/svg+xml" href="/favicon-dark.svg" media="(prefers-color-scheme: dark)" />
+     <link rel="icon" type="image/svg+xml" href="/favicon.svg" media="(prefers-color-scheme: light)" />
+-    <title>DSH Local Build</title>
++    <title>AI Shell</title>
+   </head>
+   <body>
+     <div id="root"></div>
+diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
+index 010e4307f7..8c350ef559 100644
+--- a/apps/web/vite.config.ts
++++ b/apps/web/vite.config.ts
+@@ -11,7 +11,7 @@ const src = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url)
+ const STANDALONE_ERROR = 'apps/web is not a standalone application: bare Vite cannot inject window.__DSH_BOOT__. '
+   + 'From a repository checkout, run `pnpm dsh web`; an installed package uses `dsh web`. '
+   + 'For client-plugin HMR, run `pnpm run dev:web`, which starts `dsh web` and the rebuild watchers together.'
+-const DEFAULT_CLIENT_TITLE = 'DSH Local Build'
++const DEFAULT_CLIENT_TITLE = 'AI Shell'
+ 
+ /** Escape build-time text before placing it in the HTML title element. */
+ function escapeHtmlText(value: string): string {
+@@ -24,7 +24,7 @@ function clientDocumentTitle(): Plugin {
+   return {
+     name: 'dsh-client-document-title',
+     transformIndexHtml(html) {
+-      return html.replace('<title>DSH Local Build</title>', `<title>${title}</title>`)
++      return html.replace('<title>AI Shell</title>', `<title>${title}</title>`)
+     },
+   }
+ }
+diff --git a/scripts/client-build-environment.ts b/scripts/client-build-environment.ts
+index 57f12ef13b..0450a182a5 100644
+--- a/scripts/client-build-environment.ts
++++ b/scripts/client-build-environment.ts
+@@ -19,7 +19,7 @@ export const CLIENT_BUILD_PROFILE_SELECTOR = 'DSH_BUILD_CLIENT_PROFILE'
+ /** Public client environment required by official DSH artifacts. */
+ const OFFICIAL_CLIENT_BUILD_ENVIRONMENT = {
+   DSH_CLIENT_BUILD_PROFILE: 'official',
+-  DSH_CLIENT_TITLE: 'DeepSeek Harness',
++  DSH_CLIENT_TITLE: 'AI Shell',
+ } as const
+ 
+ /** Public variable carrying the source commit embedded in client artifacts. */
