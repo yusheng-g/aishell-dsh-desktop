@@ -1,9 +1,10 @@
-# aishell-dsh-desktop — twb
+# aishell-dsh-desktop — AI Shell brand distribution
 
-This branch is the **AI Shell brand-distribution layer** over the official
-DeepSeek Harness desktop (`deepseek-ai/deepseek-harness`, `apps/desktop`).
-It is a clean break from the original self-built shell — that history lives
-on `main` (and the annotated copy on `study`) and is not developed further.
+This repository is the **AI Shell brand-distribution layer** over the official
+DeepSeek Harness desktop (`deepseek-ai/deepseek-harness`, `apps/desktop`):
+the customizations that turn the upstream shell into Huawei Cloud AI Shell.
+
+English | [中文](README.zh.md)
 
 ## Layout
 
