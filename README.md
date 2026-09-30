@@ -27,11 +27,48 @@ scripts/apply.sh                   # apply the layer onto a base checkout
 
 ## Base repository
 
-The base lives in the fork `Web-Ton/deepseek-harness` (upstream:
-`deepseek-ai/deepseek-harness`). Keep the fork's `master` clean and apply
-this layer on top for AI Shell builds; upstream releases are merged into the
-fork first, then this layer is rebased (or the patch regenerated) against the
-new base.
+The base lives in a fork of upstream `deepseek-ai/deepseek-harness`
+(currently `Web-Ton/deepseek-harness`). Keep the fork's `master` clean and
+apply this layer on top for AI Shell builds; upstream releases are merged into
+the baseline fork first, then this layer is rebased (or the patch regenerated)
+against the new base.
+
+## Quick start
+
+Run the commands below from the parent directory holding the three checkouts (or use absolute paths everywhere).
+
+Three repositories make a working environment — this layer, the base, and the
+plugins. Clone the **team-designated baseline forks** below (the baseline is
+what guarantees everyone builds the same verified code; when the baseline
+moves, the owner announces the new fork):
+
+```sh
+# 1) the layer (this repository)
+git clone https://github.com/yusheng-g/aishell-dsh-desktop.git -b twb
+# 2) the base — fork of upstream deepseek-ai/deepseek-harness
+git clone https://github.com/Web-Ton/deepseek-harness.git
+# 3) the plugins — fork of the team repository (private; ask the owner
+#    yusheng-g for access if the clone is rejected)
+git clone https://github.com/Web-Ton/aishell-dsh-plugins.git
+```
+
+Keep the three checkouts as **sibling directories** (the plugin preload links
+`../aishell-dsh-plugins` from the base), then apply and build:
+
+```sh
+bash aishell-dsh-desktop/scripts/apply.sh deepseek-harness aishell-dsh-plugins
+cd deepseek-harness
+pnpm install
+pnpm run dev:desktop        # development launch
+# or build a shareable binary:
+cd apps/desktop && pnpm run package:linux:x64   # AppImage, self-contained
+```
+
+China-network note: dependency installs and the first build download
+Electron/Node/Python payloads from GitHub and nodejs.org; set
+`COREPACK_NPM_REGISTRY=https://registry.npmmirror.com`,
+`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`, and mirror the
+primary-runtime assets when fetches fail.
 
 ## Apply
 
@@ -48,8 +85,10 @@ aishell entries (`aishell×10` over the authenticated index).
 ## Plugin repository
 
 Plugins come from the sibling `aishell-dsh-plugins` checkout (peer-pinned to
-the base version line). Changes to plugins go through a branch on the
-personal fork → PR → owner merge; never edit them inside the base checkout.
+the base version line). The team repository is private (`yusheng-g` owns it;
+access by invitation) and the baseline fork is used for reads. Changes to
+plugins go through a branch on the personal fork → PR → owner merge; never
+edit them inside the base checkout.
 
 ## Linux support
 

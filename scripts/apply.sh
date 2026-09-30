@@ -17,6 +17,15 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 [ -d "$BASE/apps/desktop" ] || { echo "not a deepseek-harness checkout: $BASE" >&2; exit 1; }
 
+# 0) Idempotence: a base that already carries the layer (marker: the plugin
+#    preload constant in project-manager.ts) must not be patched again —
+#    double application fails midway and leaves a half-patched tree.
+if grep -q "AISHELL_BUNDLE" "$BASE/apps/desktop/src/project-manager.ts" 2>/dev/null; then
+  echo "AI Shell layer already applied to $BASE — nothing to do."
+  echo "(To rebuild from scratch: git -C $BASE reset --hard upstream/master and re-run.)"
+  exit 0
+fi
+
 # 1) Text customizations (source-level patches).
 for patch in text-customization linux-support; do
   git -C "$BASE" apply --3way "$HERE/patches/$patch.patch" \

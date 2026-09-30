@@ -27,10 +27,45 @@ scripts/apply.sh                   # 把本层应用到基座检出
 
 ## 基座仓库
 
-基座位于 fork `Web-Ton/deepseek-harness`(上游:
-`deepseek-ai/deepseek-harness`)。保持 fork 的 `master` 干净,AI Shell 构建时
-在其上应用本层;上游发版先合入 fork,再把本层 rebase(或重新生成 patch)到
-新基座上。
+基座位于上游 `deepseek-ai/deepseek-harness` 的 fork(当前为
+`Web-Ton/deepseek-harness`)。保持 fork 的 `master` 干净,AI Shell 构建时
+在其上应用本层;上游发版先合入基线 fork,再把本层 rebase(或重新生成
+patch)到新基座上。
+
+## 快速开始
+
+以下命令在三个检出的父目录中执行(或全程使用绝对路径)。
+
+一个可工作的环境由三个仓库组成——本层、基座、插件。克隆下面的
+**团队钦定基线 fork**(基线保证所有人构建同一份已验证代码;基线切换时
+以 owner 通知为准):
+
+```sh
+# 1) 本层(即本仓库)
+git clone https://github.com/yusheng-g/aishell-dsh-desktop.git -b twb
+# 2) 基座 —— 上游 deepseek-ai/deepseek-harness 的 fork
+git clone https://github.com/Web-Ton/deepseek-harness.git
+# 3) 插件 —— 团队仓库的 fork(私有;clone 被拒时请 owner yusheng-g 邀请)
+git clone https://github.com/Web-Ton/aishell-dsh-plugins.git
+```
+
+三个检出保持为**同级的兄弟目录**(插件预置从基座链接
+`../aishell-dsh-plugins`),然后应用并构建:
+
+```sh
+bash aishell-dsh-desktop/scripts/apply.sh deepseek-harness aishell-dsh-plugins
+cd deepseek-harness
+pnpm install
+pnpm run dev:desktop        # 开发模式启动
+# 或构建可分享的二进制:
+cd apps/desktop && pnpm run package:linux:x64   # AppImage,自包含
+```
+
+国内网络提示:依赖安装与首次构建会从 GitHub、nodejs.org 下载
+Electron/Node/Python 物料;建议设置
+`COREPACK_NPM_REGISTRY=https://registry.npmmirror.com`、
+`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`,下载失败时对
+primary-runtime 物料使用镜像源。
 
 ## 应用
 
@@ -45,8 +80,9 @@ pnpm run dev:desktop
 
 ## 插件仓库
 
-插件来自同盘的 `aishell-dsh-plugins` 检出(peer 依赖锚定基座版本线)。对插件
-的改动走"个人 fork 建分支 → PR → owner 合入",绝不在基座检出内直接改。
+插件来自同盘的 `aishell-dsh-plugins` 检出(peer 依赖锚定基座版本线)。团队
+正仓为私有(`yusheng-g` 所有,邀请制),读取使用基线 fork。对插件的改动走
+"个人 fork 建分支 → PR → owner 合入",绝不在基座检出内直接改。
 
 ## Linux 支持
 
