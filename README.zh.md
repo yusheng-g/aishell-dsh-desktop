@@ -32,7 +32,22 @@ scripts/apply.sh                   # 把本层应用到基座检出
 在其上应用本层;上游发版先合入基线 fork,再把本层 rebase(或重新生成
 patch)到新基座上。
 
-## 快速开始
+## 安装(最终用户)
+
+Linux x64 用户无需克隆仓库,一行命令从团队 OBS 桶安装并启动:
+
+```sh
+curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
+```
+
+安装器默认拉取 `latest/` 渠道,下载后先校验 SHA256 再解压。要钉死某个
+版本(如 `0.2.1-alpha.1`):
+
+```sh
+AISHELL_CHANNEL=0.2.1-alpha.1 curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
+```
+
+## 快速开始(构建者)
 
 真正重要的只有一条命令——把三个仓库克隆为同级目录(见下),然后:
 
@@ -102,5 +117,6 @@ pnpm run dev:desktop
 已随 `patches/linux-support.patch` 交付:linux-x64 与 linux-arm64 加入桌面
 构建/打包/上传目标、Electron 二进制路径分支、Platform 客户端平台联合(类型 +
 schema)、打包环境(`.env.linux`,无签名)。runtime 锁在上游本就带有完整的
-Linux 物料。原生 linux-x64 的 dev 已端到端验证(Host 起动、boot 清单
-aishell×10)。linux-arm64 条目已就位,等待真机验证。
+Linux 物料。原生 linux-x64 的 dev 与打包均已端到端验证(Host 起动、boot 清单
+aishell×10;`package:linux:x64` 产出可分享产物)。linux-arm64 条目已就位,
+等待真机验证。

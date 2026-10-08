@@ -33,7 +33,24 @@ apply this layer on top for AI Shell builds; upstream releases are merged into
 the baseline fork first, then this layer is rebased (or the patch regenerated)
 against the new base.
 
-## Quick start
+## Install (end users)
+
+Linux x64 users do not need to clone anything — one line installs and starts
+AI Shell from the team OBS bucket:
+
+```sh
+curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
+```
+
+The installer pulls the `latest/` channel by default and verifies the SHA256
+checksum of the download before unpacking. To pin a specific release
+(e.g. `0.2.1-alpha.1`):
+
+```sh
+AISHELL_CHANNEL=0.2.1-alpha.1 curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
+```
+
+## Quick start (builders)
 
 The one command that matters — clone the three repositories as sibling
 directories (below), then:
