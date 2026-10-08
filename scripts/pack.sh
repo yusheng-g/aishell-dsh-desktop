@@ -16,5 +16,8 @@ OUT="$BASE/apps/desktop/.desktop-build/targets/$TARGET/unsigned-artifacts"
 
 TARBALL="$OUT/ai-shell-$TARGET.tar.gz"
 tar -czf "$TARBALL" -C "$OUT" linux-unpacked
+sha256sum "$TARBALL" > "$TARBALL.sha256"
 echo "packed: $TARBALL ($(du -h "$TARBALL" | cut -f1))"
+echo "checksum: $TARBALL.sha256"
+echo "upload with: hcloud obs cp $TARBALL obs://t-web/aishell/latest/ -f && hcloud obs cp $TARBALL obs://t-web/aishell/<version>/ -f (plus the .sha256 files, then chattri -acl=public-read)"
 echo "recipients extract and run: ELECTRON_DISABLE_SANDBOX=1 ./linux-unpacked/@deepseek-aidsh-desktop (root only needs the env)"
