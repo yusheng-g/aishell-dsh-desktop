@@ -112,5 +112,5 @@ Shipped in `patches/linux-support.patch`: linux-x64 and linux-arm64 join the
 desktop build/package/upload targets, the Electron binary path, the Platform
 client-header platform union, and the packaging environment (`.env.linux`,
 unsigned). The runtime lock already carried full Linux payloads upstream.
-Native linux-x64 dev verified end to end (Host up, aishell×10 in boot).
+Native linux-x64 dev and packaging verified end to end (Host up, aishell×10 in boot; package:linux:x64 produces the shareable artifact).
 linux-arm64 entries are in place but await real-hardware verification.

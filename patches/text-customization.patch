@@ -1,7 +1,16 @@
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 1fb787803c..8ac382b55d 100644
+index 1fb787803c..17caff4ca0 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -59,7 +59,7 @@ export function createElectronBuilderConfig(
+     throw new Error('desktop package: DSH_DESKTOP_UNSIGNED must be 0 or 1')
+   }
+   const unsigned = env.DSH_DESKTOP_UNSIGNED === '1'
+-  if (unsigned && resolvedPlatform !== 'win32') throw new Error('desktop package: unsigned builds require Windows')
++  if (unsigned && resolvedPlatform !== 'win32' && resolvedPlatform !== 'linux') throw new Error('desktop package: unsigned builds require Windows or Linux')
+   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
+   const packagesWindows = resolvedPlatform === 'win32'
+   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
 @@ -99,14 +99,14 @@ export function createElectronBuilderConfig(
    const packaged = resolveDesktopBuildCommit(env)
    return {
@@ -29,10 +38,10 @@ index 1fb787803c..8ac382b55d 100644
        entitlementsInherit: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
        // ASAR-unpacked native runtime files are pre-signed; PAK resources are sealed by their enclosing bundle.
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 066418e6bb..9bad0c16cc 100644
+index 5d9d4607c7..0bd1e7958e 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
-@@ -4,17 +4,17 @@ export const en = {
+@@ -31,17 +31,17 @@ export const en = {
    application: 'Application',
    fileMenu: 'File',
    closePage: 'Close Page or Window',
@@ -56,7 +65,7 @@ index 066418e6bb..9bad0c16cc 100644
    quitActiveTasks: 'Running tasks will be interrupted.',
    quitScheduledTasks: 'Scheduled tasks will not run while the app is closed.',
    quitActiveAndScheduledTasks: 'Running tasks will be interrupted, and scheduled tasks will not run while the app is closed.',
-@@ -29,7 +29,7 @@ export const en = {
+@@ -56,7 +56,7 @@ export const en = {
    copy: 'Copy',
    paste: 'Paste',
    selectAll: 'Select All',
@@ -65,7 +74,7 @@ index 066418e6bb..9bad0c16cc 100644
    fatalSummary: 'The application could not start or stopped unexpectedly.',
    startupAddressInUse: 'Another DSH instance (such as dsh web or the desktop app) is running. They cannot start at the same time. Quit the other running DSH instance, then restart.',
    diagnosticTruncated: '… Error details shortened.',
-@@ -39,10 +39,10 @@ export const en = {
+@@ -66,10 +66,10 @@ export const en = {
    restartApplication: 'Restart',
    recoveryOperationFailed: 'The recovery operation failed',
    disableThirdPartyPlugins: 'Disable third-party plugins, back up profile patch, and restart',
@@ -79,7 +88,7 @@ index 066418e6bb..9bad0c16cc 100644
    welcomeTaglineAfter: '',
    welcomeDescription: 'Build potential. Explore intelligence.',
    welcomeAuthStarting: 'Opening sign in…',
-@@ -60,7 +60,7 @@ export const en = {
+@@ -87,7 +87,7 @@ export const en = {
    welcomeSignIn: 'Sign in',
    welcomeApiKey: 'Add API Key',
    welcomeKeyTitle: 'Add an API key to get started',
@@ -88,7 +97,7 @@ index 066418e6bb..9bad0c16cc 100644
    welcomeKeyPlaceholder: 'Enter API key',
    welcomeKeySave: 'Save and continue',
    welcomeKeyLater: 'Set up later',
-@@ -103,7 +103,7 @@ export const en = {
+@@ -130,7 +130,7 @@ export const en = {
    updateTasksUnavailable: 'Task status is unavailable. Try updating again when the workspace is ready.',
    updateStopFailed: 'Could not safely stop the tasks. The update has not been installed. Please try again later.',
    updateTechnicalDetails: 'View technical details',
@@ -97,7 +106,7 @@ index 066418e6bb..9bad0c16cc 100644
    updateAvailable: 'New version available: {version}',
    updateDetail: 'Once the download is complete, you can install the update and restart the app.',
    installAndRestart: 'Install and Restart',
-@@ -148,17 +148,17 @@ export const zh = {
+@@ -202,17 +202,17 @@ export const zh = {
    application: '应用',
    fileMenu: '文件',
    closePage: '关闭页面或窗口',
@@ -121,7 +130,7 @@ index 066418e6bb..9bad0c16cc 100644
    quitActiveTasks: '当前正在运行的任务将会中断',
    quitScheduledTasks: '应用关闭期间，定时任务不会运行',
    quitActiveAndScheduledTasks: '当前正在运行的任务将会中断，且应用关闭期间，定时任务不会运行',
-@@ -173,7 +173,7 @@ export const zh = {
+@@ -227,7 +227,7 @@ export const zh = {
    copy: '复制',
    paste: '粘贴',
    selectAll: '全选',
@@ -130,7 +139,7 @@ index 066418e6bb..9bad0c16cc 100644
    fatalSummary: '应用无法启动或已意外停止。',
    startupAddressInUse: '有其他正在运行的 DSH（如其他 dsh web、桌面端），无法同时启动，请退出其他正在运行的 DSH 后重启。',
    diagnosticTruncated: '… 错误详情已截短。',
-@@ -183,10 +183,10 @@ export const zh = {
+@@ -237,10 +237,10 @@ export const zh = {
    restartApplication: '重启',
    recoveryOperationFailed: '恢复操作失败',
    disableThirdPartyPlugins: '禁用第三方插件、备份 profile patch 并重启',
@@ -144,7 +153,7 @@ index 066418e6bb..9bad0c16cc 100644
    welcomeTaglineAfter: '',
    welcomeDescription: '组装无限可能，共探智能上限',
    welcomeAuthStarting: '正在打开登录…',
-@@ -204,7 +204,7 @@ export const zh = {
+@@ -258,7 +258,7 @@ export const zh = {
    welcomeSignIn: '登录',
    welcomeApiKey: '添加 API Key',
    welcomeKeyTitle: '添加一个 API Key 开始使用',
@@ -153,7 +162,7 @@ index 066418e6bb..9bad0c16cc 100644
    welcomeKeyPlaceholder: '输入 API 密钥',
    welcomeKeySave: '保存并继续',
    welcomeKeyLater: '稍后配置',
-@@ -247,7 +247,7 @@ export const zh = {
+@@ -301,7 +301,7 @@ export const zh = {
    updateTasksUnavailable: '无法确认任务状态，请在工作区就绪后重试更新。',
    updateStopFailed: '未能安全停止任务，更新尚未安装，请稍后重试。',
    updateTechnicalDetails: '查看技术详情',
@@ -163,10 +172,19 @@ index 066418e6bb..9bad0c16cc 100644
    updateDetail: '下载完成后，可安装并重启应用。',
    installAndRestart: '安装并重启',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index fcc1f545a2..d98cc5f653 100644
+index b4b8153b7f..fdec12e29d 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -900,7 +900,7 @@ async function main(): Promise<void> {
+@@ -438,7 +438,7 @@ async function main(): Promise<void> {
+     return next.promise
+   }
+   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
+-    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin')
++    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin')
+   const backend = new DesktopBackendController((onFailure) => {
+     const hostInspectPort = developmentHostInspectPort(development)
+     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
+@@ -925,7 +925,7 @@ async function main(): Promise<void> {
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
      : join(process.resourcesPath, 'icon.png')
    app.setAboutPanelOptions({
@@ -175,8 +193,21 @@ index fcc1f545a2..d98cc5f653 100644
      applicationVersion: app.getVersion(),
      // The release has no separate build number; omit Electron's bundle version.
      version: '',
+@@ -1294,10 +1294,10 @@ async function main(): Promise<void> {
+         () => mandatoryUI?.confirmationWindow ?? currentDialogWindow(),
+         (event) => { console.info(`desktop policy authentication: ${event}`); updateJournal?.action(`policy-login-${event}`) })
+     }
+-    if (!['win32', 'darwin'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch)) throw new Error('desktop policy: unsupported platform')
++    if (!['win32', 'darwin', 'linux'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch)) throw new Error('desktop policy: unsupported platform')
+     let wasBlocking = false
+     mandatoryPolicy = new DesktopMandatoryUpdatePolicy(policyConfig, {
+-      platform: process.platform as 'win32' | 'darwin', arch: process.arch as 'x64' | 'arm64',
++      platform: process.platform as 'win32' | 'darwin' | 'linux', arch: process.arch as 'x64' | 'arm64',
+       bundledDshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion(),
+     }, (state) => {
+       if (state.error !== 'authentication-required') policyAuthenticationQueued = false
 diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
-index 270d87d6b2..48fcabc8cc 100644
+index 270d87d6b2..d07cef7c17 100644
 --- a/apps/desktop/src/project-manager.ts
 +++ b/apps/desktop/src/project-manager.ts
 @@ -9,6 +9,8 @@ import {
@@ -188,7 +219,7 @@ index 270d87d6b2..48fcabc8cc 100644
    unlinkSync,
    writeFileSync,
    writeSync,
-@@ -164,10 +166,41 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
+@@ -164,13 +166,46 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
        [DSH_PACKAGE]: release.version,
        [DESKTOP_HOST_PACKAGE]: release.version,
      },
@@ -231,6 +262,12 @@ index 270d87d6b2..48fcabc8cc 100644
  }
  
  /** Create the first external plugin profile without running a package manager. */
+ export function createPluginProfile(projectDir: string): void {
+-  initProfile(projectDir, WEB_PROFILE.bundles)
++  // aishell brand distribution: the shipped profile preloads the aggregate
++  // Huawei Cloud plugin bundle alongside the official web bundles.
++  initProfile(projectDir, [...WEB_PROFILE.bundles, AISHELL_BUNDLE])
+ }
 diff --git a/apps/web/index.html b/apps/web/index.html
 index f5c2ffac06..9620b5705f 100644
 --- a/apps/web/index.html
