@@ -47,6 +47,11 @@ curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishel
 AISHELL_CHANNEL=0.2.1-alpha.1 curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
 ```
 
+欢迎页只有一个"进入 AI Shell"按钮:华为云凭证不在这里配置——进入应用后,
+空白会话 hero 上的凭证入口(读取 keyring 的 AK/SK)负责认证。DeepSeek 的
+账号登录、账号 LLM、官方 API-Key LLM 五个插件行在 aishell bundle 里被
+禁用,设置页与模型页不再出现 DeepSeek 身份入口。
+
 ## 快速开始(构建者)
 
 真正重要的只有一条命令——把三个仓库克隆为同级目录(见下),然后:

@@ -50,6 +50,13 @@ checksum of the download before unpacking. To pin a specific release
 AISHELL_CHANNEL=0.2.1-alpha.1 curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
 ```
 
+The welcome page has a single "Enter AI Shell" action — Huawei Cloud
+credentials are not configured there. After entering, the credential entry on
+a blank session's hero (AK/SK from the keyring) handles authentication. The
+five DeepSeek identity plugin rows (account login, account LLM, and the
+official API-key LLM) are disabled in the aishell bundle, so the settings and
+models pages carry no DeepSeek identity entry either.
+
 ## Quick start (builders)
 
 The one command that matters — clone the three repositories as sibling

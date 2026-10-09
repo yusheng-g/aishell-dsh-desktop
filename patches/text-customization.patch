@@ -37,8 +37,252 @@ index 1fb787803c..17caff4ca0 100644
        entitlements: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
        entitlementsInherit: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
        // ASAR-unpacked native runtime files are pre-signed; PAK resources are sealed by their enclosing bundle.
+diff --git a/apps/desktop/src/client/WelcomePage.tsx b/apps/desktop/src/client/WelcomePage.tsx
+index b367061732..4465677769 100644
+--- a/apps/desktop/src/client/WelcomePage.tsx
++++ b/apps/desktop/src/client/WelcomePage.tsx
+@@ -1,123 +1,35 @@
+-/** Desktop welcome presentation; account and credential operations stay in the preload. */
++/** Desktop welcome presentation; the single enter action stays in the preload. */
+ import { useEffect, useRef, useState } from 'react'
+-import type { FormEvent } from 'react'
+-import { Toast } from '@deepseek-ai/dsh-client-ui-primitives/src/Toast.tsx'
+-import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives/src/StateDot.tsx'
+-import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+ import type { WelcomeApi } from '../welcome-api.ts'
+ 
+-type Page = 'entry' | 'key' | 'account'
+-
+ /**
+- * Render the standalone welcome flow using shell-owned operations and localized copy.
+- * Clearing the account attempt returns the sign-in status page to the initial choices.
++ * Render the standalone aishell welcome entry using shell-owned operations.
++ * The DeepSeek sign-in and API-key flows were removed with their plugins:
++ * this page presents the brand and enters the workspace, where Huawei Cloud
++ * credentials are configured through the in-app credential entry.
+  * @param props.api - isolated preload API; no account credentials reach the renderer.
+- * @returns welcome pages with fixed bottom actions.
++ * @returns the welcome page with one enter action.
+  */
+ export function Welcome({ api }: { api: WelcomeApi }) {
+   const { messages: m } = api
+-  const [expiryNotice, setExpiryNotice] = useState(false)
+-  const [page, setPage] = useState<Page>('entry')
+-  const pageRef = useRef<Page>('entry')
+-  const visiblePage = useRef<Page>('entry')
+-  const [attempt, setAttempt] = useState<AccountView['attempt']>(null)
+-  const attemptRef = useRef<AccountView['attempt']>(null)
+-  const [starting, setStarting] = useState(false)
+-  const [cancelling, setCancelling] = useState(false)
+-  const [copyFeedback, setCopyFeedback] = useState<{ status: 'idle' | 'busy' | 'copied' | 'failed' }>({ status: 'idle' })
+-  const copyState = copyFeedback.status
+-  const [draft, setDraft] = useState('')
+-  const [error, setError] = useState('')
+   const [busy, setBusy] = useState(false)
+   const busyRef = useRef(false)
++  const [error, setError] = useState('')
+   const mounted = useRef(true)
+-  const revision = useRef(0)
+-  const input = useRef<HTMLInputElement>(null)
+-  const keyButton = useRef<HTMLButtonElement>(null)
+-  const focusEntry = useRef(false)
+-
+-  function navigate(next: Page) {
+-    pageRef.current = next
+-    setPage(next)
+-  }
+-  function showAccount(state: AccountView) {
+-    if (pageRef.current === 'key' || (state.attempt === null && pageRef.current === 'entry')) return
+-    attemptRef.current = state.attempt
+-    setAttempt(state.attempt)
+-    setStarting(false)
+-    setCopyFeedback({ status: 'idle' })
+-    navigate(state.attempt === null || state.attempt.phase === 'cancelled' ? 'entry' : 'account')
+-  }
+ 
+   useEffect(() => {
+     mounted.current = true
+     document.documentElement.lang = api.id
+     document.title = m.welcomeTitle
+-    const takeNotice = (): void => {
+-      void api.takeNotice().then((notice) => {
+-        if (mounted.current && notice === 'session-expired') setExpiryNotice(true)
+-      }).catch((_closedChannel: unknown) => {
+-        // A closed Welcome IPC channel must not interrupt the sign-in page.
+-      })
+-    }
+-    takeNotice()
+-    const stop = api.onAccountState((state) => {
+-      revision.current++
+-      takeNotice()
+-      showAccount(state)
+-    })
+-    return () => { mounted.current = false; stop() }
++    return () => { mounted.current = false }
+   }, [api, m.welcomeTitle])
+ 
+-  useEffect(() => {
+-    if (page === 'entry' && visiblePage.current !== 'entry') void api.analytics?.('auth_page_view', {})
+-    visiblePage.current = page
+-    if (page === 'key') input.current?.focus()
+-    else if (page === 'entry' && focusEntry.current) {
+-      focusEntry.current = false
+-      keyButton.current?.focus()
+-    }
+-  }, [page, api])
+-
+-  useEffect(() => {
+-    if (copyState !== 'copied' && copyState !== 'failed') return
+-    const timer = setTimeout(() => { setCopyFeedback({ status: 'idle' }) }, 2000)
+-    return () => { clearTimeout(timer) }
+-  }, [copyFeedback])
+-
+-  async function saveKey(event: FormEvent) {
+-    event.preventDefault()
+-    if (busyRef.current) return
+-    void api.analytics?.('api_key_save_click', {})
+-    const value = draft.trim()
+-    if (!/^[\x21-\x7e]+$/.test(value) || /^[A-Z][A-Z0-9_]*=[^=]/.test(value)
+-      || ((value.startsWith('"') || value.startsWith("'") || value.charCodeAt(0) === 96) && value.at(-1) === value[0])) {
+-      setError(value === '' ? m.welcomeKeyBlank : m.welcomeKeyInvalid)
+-      input.current?.focus()
+-      return
+-    }
+-    busyRef.current = true
+-    setBusy(true)
+-    setError('')
+-    try {
+-      const result = await api.saveApiKey(value)
+-      if (!mounted.current) return
+-      if (result.ok) setDraft('')
+-      else setError(m.welcomeKeyFailed)
+-    } catch {
+-      if (mounted.current) setError(m.welcomeKeyFailed)
+-    } finally {
+-      busyRef.current = false
+-      if (mounted.current) setBusy(false)
+-    }
+-  }
+-  async function skip() {
++  async function enter() {
+     if (busyRef.current) return
+     busyRef.current = true
+     setBusy(true)
+     try {
+       await api.skip()
+-      if (mounted.current) setDraft('')
+     } catch {
+       if (mounted.current) setError(m.welcomeContinueFailed)
+     } finally {
+@@ -125,101 +37,19 @@ export function Welcome({ api }: { api: WelcomeApi }) {
+       if (mounted.current) setBusy(false)
+     }
+   }
+-  async function start() {
+-    navigate('account')
+-    setStarting(true)
+-    setAttempt(null)
+-    attemptRef.current = null
+-    const current = ++revision.current
+-    try {
+-      const state = await api.startSignIn()
+-      if (mounted.current && revision.current === current) showAccount(state)
+-    } catch {
+-      if (mounted.current && revision.current === current) setStarting(false)
+-    }
+-  }
+-  async function cancel() {
+-    if (cancelling || attemptRef.current === null) return
+-    setCancelling(true)
+-    const current = ++revision.current
+-    try {
+-      const state = await api.cancelSignIn(attemptRef.current.id)
+-      if (mounted.current && revision.current === current) showAccount(state)
+-    } catch {
+-      // The current attempt remains visible so cancellation can be retried.
+-    } finally {
+-      if (mounted.current) setCancelling(false)
+-    }
+-  }
+-  async function copyLink() {
+-    const current = attemptRef.current
+-    if (current?.phase !== 'waiting-browser' || (copyState === 'busy' || copyState === 'copied')) return
+-    setCopyFeedback({ status: 'busy' })
+-    try {
+-      await api.copySignInLink(current.id)
+-      if (mounted.current && attemptRef.current === current) setCopyFeedback({ status: 'copied' })
+-    } catch {
+-      if (mounted.current && attemptRef.current === current) setCopyFeedback({ status: 'failed' })
+-    }
+-  }
+-
+-  const phase = starting ? 'initializing' : attempt?.phase ?? 'failed'
+-  const waiting = phase === 'waiting-browser'
+-  const failed = phase === 'expired' || phase === 'failed'
+-  const title = phase === 'initializing' ? m.welcomeAuthStarting
+-    : waiting ? m.welcomeAuthWaiting : phase === 'expired' ? m.welcomeAuthExpired
+-      : phase === 'failed' ? m.welcomeAuthFailed : m.welcomeAuthExchanging
+-  const heading = page === 'entry' ? 'welcome-heading' : page === 'key' ? 'key-title' : 'auth-status'
+ 
+   return <>
+-    {expiryNotice && <Toast text={m.welcomeSessionExpired} onDone={() => { setExpiryNotice(false) }} />}
+     <div className="titlebar" aria-hidden="true" />
+-    <main className="welcome" aria-labelledby={heading}>
++    <main className="welcome" aria-labelledby="welcome-heading">
+       <img className="brand" src="assets/welcome-brand.svg" alt={m.welcomeBrand} width="472" height="40" />
+-      <div id="tagline" className="tagline" hidden={page !== 'entry'}>
++      <div id="tagline" className="tagline">
+         <h1 id="welcome-heading"><span>{m.welcomeTaglineBefore}</span><em>{m.welcomeTaglineBrand}</em><span>{m.welcomeTaglineAfter}</span></h1>
+         <p id="welcome-description">{m.welcomeDescription}</p>
+       </div>
+-      <form id="key-form" className="key-form" hidden={page !== 'key'} noValidate onSubmit={(event) => { void saveKey(event) }} aria-busy={busy}>
+-        <header className="key-heading"><h1 id="key-title">{m.welcomeKeyTitle}</h1><p id="key-description">{m.welcomeKeyDescription}</p></header>
+-        <div className="key-field">
+-          <label className="visually-hidden" htmlFor="key-input">{m.welcomeKeyPlaceholder}</label>
+-          <input ref={input} id="key-input" type="password" autoComplete="new-password" autoCapitalize="off" spellCheck={false} required
+-            aria-describedby="key-description key-error" aria-invalid={error !== ''} placeholder={m.welcomeKeyPlaceholder}
+-            value={draft} disabled={busy} onChange={(event) => { setDraft(event.target.value); setError('') }} />
+-          <p id="key-error" className="key-error" role="alert" hidden={error === ''}>{error}</p>
+-        </div>
+-      </form>
+-      <section id="auth-page" className={`key-heading ${waiting ? 'auth-waiting' : phase === 'expired' ? 'auth-expired' : ''}`}
+-        hidden={page !== 'account'} aria-live="polite">
+-        <h1 id="auth-status">{title}</h1>
+-        <p id="auth-description" hidden={!waiting && phase !== 'expired'}>{waiting ? m.welcomeAuthWaitingDescription : m.welcomeAuthExpiredDescription}</p>
+-        <button id="auth-copy" className="copy-link" type="button" hidden={!waiting} disabled={!waiting || (copyState === 'busy' || copyState === 'copied')} onClick={() => { void copyLink() }}>
+-          {copyState === 'copied' ? m.welcomeAuthCopied : copyState === 'failed' ? m.welcomeAuthCopyFailed : m.welcomeAuthCopyLink}
+-        </button>
+-      </section>
+-      <div id="auth-actions" className="actions" hidden={page !== 'account'}>
+-        <button id="auth-loading" className="primary" type="button" hidden={failed} disabled aria-label={m.welcomeAuthExchanging}>
+-          <StateDot state="ongoing" size={16} className="welcome-loading" />
+-        </button>
+-        <button id="auth-retry" className="primary" type="button" hidden={!failed} onClick={() => { void api.analytics?.('auth_page_click', { button_name: 'sign_in' }); void start() }}>{m.welcomeAuthRetry}</button>
+-        <button id="auth-api-key" className="secondary" type="button" hidden={!failed} onClick={() => { void api.analytics?.('auth_page_click', { button_name: 'api-key' }); navigate('key') }}>{m.welcomeApiKey}</button>
+-        <button id="auth-cancel" className="secondary" type="button" hidden={failed}
+-          disabled={cancelling || phase === 'committing' || phase === 'succeeded' || (phase === 'initializing' && !attempt?.id)}
+-          onClick={() => { void cancel() }}>{m.welcomeAuthCancel}</button>
+-      </div>
+-      <div id="entry-actions" className="actions" hidden={page !== 'entry'}>
+-        <button id="sign-in" className="primary" type="button" onClick={() => { void api.analytics?.('auth_page_click', { button_name: 'sign_in' }); void start() }}>{m.welcomeSignIn}</button>
+-        <button ref={keyButton} id="api-key" className="secondary" type="button" onClick={() => { void api.analytics?.('auth_page_click', { button_name: 'api-key' }); navigate('key') }}>{m.welcomeApiKey}</button>
+-      </div>
+-      <div id="key-actions" className="actions" hidden={page !== 'key'}>
+-        <button id="save-key" className="primary" type="submit" form="key-form" disabled={busy || draft.trim() === ''}>{m.welcomeKeySave}</button>
+-        <button id="skip-key" className="secondary" type="button" disabled={busy} onClick={() => { void skip() }}>{m.welcomeKeyLater}</button>
+-        <button id="back-to-login" className="back" type="button" disabled={busy} onClick={() => {
+-          if (busyRef.current) return
+-          setDraft(''); setError(''); focusEntry.current = true; navigate('entry')
+-        }}>{m.welcomeKeyBack}</button>
++      <div className="actions">
++        <button id="enter" className="primary" type="button" disabled={busy} onClick={() => { void enter() }}>{m.welcomeEnter}</button>
+       </div>
++      <p className="key-error" role="alert" hidden={error === ''}>{error}</p>
+     </main>
+   </>
+ }
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 5d9d4607c7..0bd1e7958e 100644
+index 5d9d4607c7..827862233d 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
 @@ -31,17 +31,17 @@ export const en = {
@@ -74,7 +318,7 @@ index 5d9d4607c7..0bd1e7958e 100644
    fatalSummary: 'The application could not start or stopped unexpectedly.',
    startupAddressInUse: 'Another DSH instance (such as dsh web or the desktop app) is running. They cannot start at the same time. Quit the other running DSH instance, then restart.',
    diagnosticTruncated: '… Error details shortened.',
-@@ -66,10 +66,10 @@ export const en = {
+@@ -66,36 +66,13 @@ export const en = {
    restartApplication: 'Restart',
    recoveryOperationFailed: 'The recovery operation failed',
    disableThirdPartyPlugins: 'Disable third-party plugins, back up profile patch, and restart',
@@ -86,18 +330,37 @@ index 5d9d4607c7..0bd1e7958e 100644
 -  welcomeTaglineBrand: 'DeepSeek Harness',
 +  welcomeTaglineBrand: 'AI Shell',
    welcomeTaglineAfter: '',
-   welcomeDescription: 'Build potential. Explore intelligence.',
-   welcomeAuthStarting: 'Opening sign in…',
-@@ -87,7 +87,7 @@ export const en = {
-   welcomeSignIn: 'Sign in',
-   welcomeApiKey: 'Add API Key',
-   welcomeKeyTitle: 'Add an API key to get started',
+-  welcomeDescription: 'Build potential. Explore intelligence.',
+-  welcomeAuthStarting: 'Opening sign in…',
+-  welcomeAuthWaiting: 'Browser didn’t open automatically?',
+-  welcomeAuthWaitingDescription: 'Copy the sign-in link and open it in your browser to sign in.',
+-  welcomeAuthExchanging: 'Completing sign in…',
+-  welcomeAuthExpired: 'Sign in timed out',
+-  welcomeAuthExpiredDescription: 'Sign in again to continue',
+-  welcomeAuthFailed: 'Could not complete sign in. Please try again.',
+-  welcomeAuthCopyLink: 'Copy sign-in link',
+-  welcomeAuthCopied: 'Copied',
+-  welcomeAuthCopyFailed: 'Could not copy. Try again.',
+-  welcomeAuthCancel: 'Cancel',
+-  welcomeAuthRetry: 'Sign in again',
+-  welcomeSignIn: 'Sign in',
+-  welcomeApiKey: 'Add API Key',
+-  welcomeKeyTitle: 'Add an API key to get started',
 -  welcomeKeyDescription: 'Configure official DeepSeek models to start using Harness',
-+  welcomeKeyDescription: 'Configure a model API key to start using AI Shell',
-   welcomeKeyPlaceholder: 'Enter API key',
-   welcomeKeySave: 'Save and continue',
-   welcomeKeyLater: 'Set up later',
-@@ -130,7 +130,7 @@ export const en = {
+-  welcomeKeyPlaceholder: 'Enter API key',
+-  welcomeKeySave: 'Save and continue',
+-  welcomeKeyLater: 'Set up later',
+-  welcomeKeyBack: 'Back to sign in',
+-  welcomeSessionExpired: 'You have signed out of your account, please log in again.',
+-  welcomeKeyBlank: 'Enter an API key.',
+-  welcomeKeyInvalid: 'Enter the API key itself, without quotes, spaces, or an environment-variable assignment.',
+-  welcomeKeyFailed: 'Could not save the API key. Please try again.',
++  welcomeDescription: 'Set up your Huawei Cloud credentials in the app after entering.',
++  welcomeEnter: 'Enter AI Shell',
+   welcomeContinueFailed: 'Could not open the workspace. Please try again.',
+   checkUpdatesMenu: 'Check for Updates…',
+   reloadPageMenu: 'Reload Page',
+@@ -130,7 +107,7 @@ export const en = {
    updateTasksUnavailable: 'Task status is unavailable. Try updating again when the workspace is ready.',
    updateStopFailed: 'Could not safely stop the tasks. The update has not been installed. Please try again later.',
    updateTechnicalDetails: 'View technical details',
@@ -106,7 +369,7 @@ index 5d9d4607c7..0bd1e7958e 100644
    updateAvailable: 'New version available: {version}',
    updateDetail: 'Once the download is complete, you can install the update and restart the app.',
    installAndRestart: 'Install and Restart',
-@@ -202,17 +202,17 @@ export const zh = {
+@@ -202,17 +179,17 @@ export const zh = {
    application: '应用',
    fileMenu: '文件',
    closePage: '关闭页面或窗口',
@@ -130,7 +393,7 @@ index 5d9d4607c7..0bd1e7958e 100644
    quitActiveTasks: '当前正在运行的任务将会中断',
    quitScheduledTasks: '应用关闭期间，定时任务不会运行',
    quitActiveAndScheduledTasks: '当前正在运行的任务将会中断，且应用关闭期间，定时任务不会运行',
-@@ -227,7 +227,7 @@ export const zh = {
+@@ -227,7 +204,7 @@ export const zh = {
    copy: '复制',
    paste: '粘贴',
    selectAll: '全选',
@@ -139,7 +402,7 @@ index 5d9d4607c7..0bd1e7958e 100644
    fatalSummary: '应用无法启动或已意外停止。',
    startupAddressInUse: '有其他正在运行的 DSH（如其他 dsh web、桌面端），无法同时启动，请退出其他正在运行的 DSH 后重启。',
    diagnosticTruncated: '… 错误详情已截短。',
-@@ -237,10 +237,10 @@ export const zh = {
+@@ -237,36 +214,13 @@ export const zh = {
    restartApplication: '重启',
    recoveryOperationFailed: '恢复操作失败',
    disableThirdPartyPlugins: '禁用第三方插件、备份 profile patch 并重启',
@@ -151,18 +414,37 @@ index 5d9d4607c7..0bd1e7958e 100644
 -  welcomeTaglineBrand: 'DeepSeek Harness',
 +  welcomeTaglineBrand: 'AI Shell',
    welcomeTaglineAfter: '',
-   welcomeDescription: '组装无限可能，共探智能上限',
-   welcomeAuthStarting: '正在打开登录…',
-@@ -258,7 +258,7 @@ export const zh = {
-   welcomeSignIn: '登录',
-   welcomeApiKey: '添加 API Key',
-   welcomeKeyTitle: '添加一个 API Key 开始使用',
+-  welcomeDescription: '组装无限可能，共探智能上限',
+-  welcomeAuthStarting: '正在打开登录…',
+-  welcomeAuthWaiting: '没有自动打开浏览器？',
+-  welcomeAuthWaitingDescription: '复制登录链接，用浏览器手动打开完成登录',
+-  welcomeAuthExchanging: '正在完成登录…',
+-  welcomeAuthExpired: '登录已超时',
+-  welcomeAuthExpiredDescription: '请重新登录后继续操作',
+-  welcomeAuthFailed: '登录未完成，请重试。',
+-  welcomeAuthCopyLink: '复制登录链接',
+-  welcomeAuthCopied: '已复制',
+-  welcomeAuthCopyFailed: '复制失败，请重试',
+-  welcomeAuthCancel: '取消',
+-  welcomeAuthRetry: '重新登录',
+-  welcomeSignIn: '登录',
+-  welcomeApiKey: '添加 API Key',
+-  welcomeKeyTitle: '添加一个 API Key 开始使用',
 -  welcomeKeyDescription: '配置 DeepSeek 官方模型，即可开始使用',
-+  welcomeKeyDescription: '配置模型 API 密钥，即可开始使用 AI Shell',
-   welcomeKeyPlaceholder: '输入 API 密钥',
-   welcomeKeySave: '保存并继续',
-   welcomeKeyLater: '稍后配置',
-@@ -301,7 +301,7 @@ export const zh = {
+-  welcomeKeyPlaceholder: '输入 API 密钥',
+-  welcomeKeySave: '保存并继续',
+-  welcomeKeyLater: '稍后配置',
+-  welcomeKeyBack: '返回登录',
+-  welcomeSessionExpired: '登录信息已失效，请重新登录',
+-  welcomeKeyBlank: '请输入 API 密钥。',
+-  welcomeKeyInvalid: '请仅输入 API 密钥，不要包含引号、空格或环境变量赋值。',
+-  welcomeKeyFailed: '无法保存 API 密钥，请重试。',
++  welcomeDescription: '进入应用后即可配置华为云凭证',
++  welcomeEnter: '进入 AI Shell',
+   welcomeContinueFailed: '无法打开工作区，请重试。',
+   checkUpdatesMenu: '检查更新…',
+   reloadPageMenu: '刷新页面',
+@@ -301,7 +255,7 @@ export const zh = {
    updateTasksUnavailable: '无法确认任务状态，请在工作区就绪后重试更新。',
    updateStopFailed: '未能安全停止任务，更新尚未安装，请稍后重试。',
    updateTechnicalDetails: '查看技术详情',
@@ -172,10 +454,60 @@ index 5d9d4607c7..0bd1e7958e 100644
    updateDetail: '下载完成后，可安装并重启应用。',
    installAndRestart: '安装并重启',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index b4b8153b7f..fdec12e29d 100644
+index b4b8153b7f..042095faec 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -438,7 +438,7 @@ async function main(): Promise<void> {
+@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
+ import {
+   app,
+   BrowserWindow,
+-  clipboard,
+   dialog,
+   ipcMain,
+   Menu,
+@@ -39,7 +38,7 @@ import { serveWebDocument, authenticateWebHost, forwardWebRequest } from './web-
+ import { DesktopFatalRecovery } from './fatal-recovery.ts'
+ import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashReportSource } from './crash-report.ts'
+ import { openWelcomeWindow } from './welcome-window.ts'
+-import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
++import { needsWelcome } from './welcome-api.ts'
+ import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
+ import { DesktopUpdateJournal } from './update-journal.ts'
+ import { DesktopUpdatePreparationError } from './update-error.ts'
+@@ -189,20 +188,6 @@ function chromeFallbackFill(): string {
+   return nativeTheme.shouldUseDarkColors ? '#1b1b1c' : '#f9fafb'
+ }
+ 
+-/**
+- * Add the effective Desktop palette to a Platform authorization URL so the
+- * login page opens in the application's theme. `system` resolves through
+- * `nativeTheme.shouldUseDarkColors`, which follows the theme source the
+- * application preload publishes.
+- * @param authorizeUrl - validated Platform authorization URL.
+- * @returns the authorization URL carrying `theme=light` or `theme=dark`.
+- */
+-function platformLoginUrl(authorizeUrl: string): string {
+-  const url = new URL(authorizeUrl)
+-  url.searchParams.set('theme', nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
+-  return url.href
+-}
+-
+ function createWindow(preload: string, show = false, primary = false): BrowserWindow {
+   const window = new BrowserWindow({
+     width: 1280,
+@@ -410,11 +395,6 @@ async function main(): Promise<void> {
+       if (analyticsEnabled) await welcomeBackend?.report(event)
+     } catch (_error) { /* Analytics cannot interrupt native actions. */ }
+   }
+-  let stopAccount: (() => void) | undefined
+-  let openedAttempt: string | undefined
+-  let returnedAttempt: string | undefined
+-  let pendingWelcomeNotice: WelcomeNotice | undefined
+-  let previousAccountStatus: string | undefined
+   const assertProductSender = (event: IpcMainInvokeEvent): void => {
+     assertDesktopSender(event, ['app'])
+     if (mainWindow === undefined || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents
+@@ -438,7 +418,7 @@ async function main(): Promise<void> {
      return next.promise
    }
    const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
@@ -184,7 +516,59 @@ index b4b8153b7f..fdec12e29d 100644
    const backend = new DesktopBackendController((onFailure) => {
      const hostInspectPort = developmentHostInspectPort(development)
      const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
-@@ -925,7 +925,7 @@ async function main(): Promise<void> {
+@@ -455,48 +435,12 @@ async function main(): Promise<void> {
+         welcomeBackend = await connectDesktopWelcome(ready.url, (input, init) => net.fetch(input, init), async () => (await session.defaultSession.cookies.get({ url: ready.url })).map(cookie => `${cookie.name}=${cookie.value}`).join('; '))
+         analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false)
+         if (!reportedLaunch) { reportedLaunch = true; void track('desktop_app_launch', {}) }
+-        stopAccount?.()
+-        const accountBackend = welcomeBackend.account
+-        stopAccount = accountBackend.watch((state) => {
+-          if (quitting) return
+-          if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.webContents.send(WELCOME_IPC.state, state)
+-          const attempt = state.attempt
+-          if (attempt?.phase === 'waiting-browser' && attempt.authorizeUrl !== undefined && openedAttempt !== attempt.id) {
+-            openedAttempt = attempt.id
+-            void shell.openExternal(platformLoginUrl(attempt.authorizeUrl)).catch(() => undefined)
+-          }
+-          if ((attempt?.phase === 'failed' || attempt?.phase === 'expired') && returnedAttempt !== attempt.id) {
+-            returnedAttempt = attempt.id
+-            focusPrimaryWindow()
+-          }
+-          if (state.status === 'credential-stored' && attempt?.phase === 'succeeded' && welcomeWindow !== undefined) void enterWorkspace({ activate: false }).catch(() => undefined)
+-          if (previousAccountStatus === 'credential-stored' && state.status === 'signed-out') {
+-            void readWelcomeState().then(async (value) => {
+-              if (needsWelcome(value) && !quitting) {
+-                enteredWorkspace = false
+-                await showWelcome()
+-                if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.webContents.send(WELCOME_IPC.state, state)
+-              }
+-              return undefined
+-            }).catch(() => undefined)
+-          }
+-          previousAccountStatus = state.status
+-        }, () => {
+-          // The stream reconnects; a transport failure does not change account state.
+-        }, () => {
+-          void readWelcomeState().then(async (value) => {
+-            if (!needsWelcome(value) || quitting) return
+-            pendingWelcomeNotice = 'session-expired'
+-            enteredWorkspace = false
+-            await showWelcome()
+-            const state = await accountBackend.state()
+-            if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.webContents.send(WELCOME_IPC.state, state)
+-          }).catch(() => undefined)
+-        }, (enabled) => { analyticsEnabled = enabled })
++        // aishell brand distribution: the DeepSeek account stream is not watched
++        // — its plugins are disabled in the shipped profile and the welcome
++        // page no longer renders account state.
+       },
+       stop: async () => {
+         analyticsEnabled = false
+-        stopAccount?.()
+         try { await host.stop(requireCleanStop) }
+         catch (error) {
+           if (!requireCleanStop || !(error instanceof DesktopHostUncleanExitError)) throw error
+@@ -925,7 +869,7 @@ async function main(): Promise<void> {
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
      : join(process.resourcesPath, 'icon.png')
    app.setAboutPanelOptions({
@@ -193,7 +577,67 @@ index b4b8153b7f..fdec12e29d 100644
      applicationVersion: app.getVersion(),
      // The release has no separate build number; omit Electron's bundle version.
      version: '',
-@@ -1294,10 +1294,10 @@ async function main(): Promise<void> {
+@@ -1136,51 +1080,16 @@ async function main(): Promise<void> {
+   const showWelcome = (): Promise<void> => {
+     if (quitting) return Promise.resolve()
+     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
+-      if (!welcomeWindow.isVisible()) void track('auth_page_view', {})
+       welcomeWindow.show()
+       welcomeWindow.focus()
+       return Promise.resolve()
+     }
+     openingWelcome ??= (async () => {
+       welcomeWindow = await openWelcomeWindow(locale, {
+-        analytics: track,
+         analyticsEnabled: () => Promise.resolve(analyticsEnabled),
+-        takeNotice: () => {
+-          const notice = pendingWelcomeNotice
+-          pendingWelcomeNotice = undefined
+-          return Promise.resolve(notice)
+-        },
+-        startSignIn: async () => {
+-          if (welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
+-          return welcomeBackend.account.start(desktopClientMetadata(locale.id))
+-        },
+-        cancelSignIn: async (id) => {
+-          if (welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
+-          return welcomeBackend.account.cancel(id)
+-        },
+-        copySignInLink: async (id) => {
+-          const state = await welcomeBackend?.account.state()
+-          if (state?.attempt?.id !== id || state.attempt.phase !== 'waiting-browser' || state.attempt.authorizeUrl === undefined) {
+-            throw new Error('desktop welcome: login link is unavailable')
+-          }
+-          await clipboard.writeText(platformLoginUrl(state.attempt.authorizeUrl))
+-        },
+-        saveApiKey: async (apiKey) => {
+-          if (backend.host === undefined || welcomeBackend === undefined) return { ok: false }
+-          const saved = await welcomeBackend.save(apiKey)
+-          if (!saved.ok) return saved
+-          await enterWorkspace()
+-          return { ok: true }
+-        },
+         skip: enterWorkspace,
+       })
+       const window = welcomeWindow
+-      window.once('closed', () => {
+-        void welcomeBackend?.account.state().then((state) => {
+-          if (state.attempt !== null && !enteredWorkspace) return welcomeBackend?.account.cancel(state.attempt.id)
+-          return undefined
+-        }).catch(() => undefined)
+-      })
+       window.once('closed', () => {
+         if (welcomeWindow === window) welcomeWindow = undefined
+         if (enteredWorkspace || recovery.active) return
+@@ -1245,7 +1154,6 @@ async function main(): Promise<void> {
+     quitConfirmation.dispose()
+     backgroundNotice?.dispose()
+     tray?.dispose()
+-    stopAccount?.()
+     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
+     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.hide()
+     updateSchedule.dispose()
+@@ -1294,10 +1202,10 @@ async function main(): Promise<void> {
          () => mandatoryUI?.confirmationWindow ?? currentDialogWindow(),
          (event) => { console.info(`desktop policy authentication: ${event}`); updateJournal?.action(`policy-login-${event}`) })
      }
@@ -206,6 +650,42 @@ index b4b8153b7f..fdec12e29d 100644
        bundledDshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion(),
      }, (state) => {
        if (state.error !== 'authentication-required') policyAuthenticationQueued = false
+diff --git a/apps/desktop/src/preload-welcome.ts b/apps/desktop/src/preload-welcome.ts
+index 6748367e81..33d8f16f75 100644
+--- a/apps/desktop/src/preload-welcome.ts
++++ b/apps/desktop/src/preload-welcome.ts
+@@ -1,29 +1,15 @@
+-import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
+-/** Localized welcome copy and write-only credential actions. */
++/** Localized welcome copy and the enter action. */
+ 
+ import { contextBridge, ipcRenderer } from 'electron'
+ import { resolveDesktopLocale } from './locale.ts'
+-import { WELCOME_IPC, type WelcomeApi, type WelcomeNotice, type WelcomeSaveResult } from './welcome-api.ts'
++import { WELCOME_IPC, type WelcomeApi } from './welcome-api.ts'
+ 
+ const prefix = '--dsh-welcome-locale='
+ const locale = process.argv.find(argument => argument.startsWith(prefix))?.slice(prefix.length)
+ if (locale === undefined) throw new Error('desktop welcome: missing window locale')
+ const api: WelcomeApi = {
+   ...resolveDesktopLocale(locale),
+-  analytics: async (eventName, attributes) => {
+-    if (await api.analyticsEnabled()) await ipcRenderer.invoke(WELCOME_IPC.analytics, eventName, attributes)
+-  },
+   analyticsEnabled: () => ipcRenderer.invoke(WELCOME_IPC.analyticsEnabled) as Promise<boolean>,
+-  takeNotice: () => ipcRenderer.invoke(WELCOME_IPC.takeNotice) as Promise<WelcomeNotice | undefined>,
+-  startSignIn: () => ipcRenderer.invoke(WELCOME_IPC.start) as Promise<AccountView>,
+-  cancelSignIn: (id: SignInAttemptId) => ipcRenderer.invoke(WELCOME_IPC.cancel, id) as Promise<AccountView>,
+-  copySignInLink: (id: SignInAttemptId) => ipcRenderer.invoke(WELCOME_IPC.copyLink, id) as Promise<void>,
+-  onAccountState: (listener) => {
+-    const receive = (_event: Electron.IpcRendererEvent, state: AccountView): void =>{  listener(state) }
+-    ipcRenderer.on(WELCOME_IPC.state, receive)
+-    return () => { ipcRenderer.removeListener(WELCOME_IPC.state, receive) }
+-  },
+-  saveApiKey: (value: string) => ipcRenderer.invoke(WELCOME_IPC.saveApiKey, value) as Promise<WelcomeSaveResult>,
+   skip: () => ipcRenderer.invoke(WELCOME_IPC.skip) as Promise<void>,
+ }
+ contextBridge.exposeInMainWorld('dshWelcome', api)
 diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
 index 270d87d6b2..d07cef7c17 100644
 --- a/apps/desktop/src/project-manager.ts
@@ -268,6 +748,902 @@ index 270d87d6b2..d07cef7c17 100644
 +  // Huawei Cloud plugin bundle alongside the official web bundles.
 +  initProfile(projectDir, [...WEB_PROFILE.bundles, AISHELL_BUNDLE])
  }
+diff --git a/apps/desktop/src/welcome-api.ts b/apps/desktop/src/welcome-api.ts
+index c693f385d6..d542ba49ae 100644
+--- a/apps/desktop/src/welcome-api.ts
++++ b/apps/desktop/src/welcome-api.ts
+@@ -1,51 +1,18 @@
+ /** Operations available to the isolated native welcome renderer. */
+ 
+-import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
+-import type { ProductEventMap } from '@deepseek-ai/dsh-client-product-analytics/types'
+ import type { DesktopLocale } from './locale.ts'
+ 
+ /** Private native welcome channels, installed only while its window exists. */
+ export const WELCOME_IPC = {
+-  saveApiKey: 'dsh-welcome:save-api-key',
+   analytics: 'dsh-welcome:analytics',
+   analyticsEnabled: 'dsh-welcome:analytics-enabled',
+   skip: 'dsh-welcome:skip',
+-  start: 'dsh-welcome:start',
+-  cancel: 'dsh-welcome:cancel',
+-  copyLink: 'dsh-welcome:copy-link',
+-  state: 'dsh-welcome:state',
+-  takeNotice: 'dsh-welcome:take-notice',
+ } as const
+ 
+-/** Credential writes return a safe outcome without exposing Host diagnostics. */
+-export type WelcomeSaveResult = { readonly ok: true } | { readonly ok: false }
+-
+-/** One-time notification retained by the main process until Welcome receives it. */
+-export type WelcomeNotice = 'session-expired'
+-
+-type WelcomeEventName = 'auth_page_view' | 'auth_page_click' | 'api_key_save_click'
+-
+ /** Host-owned operations used by the welcome window. */
+ export interface WelcomeOperations {
+-  /** @param eventName - allowed welcome event. @param attributes - approved fields without credentials. */
+-  analytics?<K extends WelcomeEventName>(eventName: K, attributes: ProductEventMap[K]): Promise<void>
+   /** @returns the Host's current effective collection policy. */
+   analyticsEnabled(): Promise<boolean>
+-  /** @returns the pending notification, clearing it before another renderer can receive it. */
+-  takeNotice(): Promise<WelcomeNotice | undefined>
+-  /** @returns account state after starting a login attempt. */
+-  startSignIn(): Promise<AccountView>
+-  /** @param id - attempt to cancel. @returns the settled state. */
+-  cancelSignIn(id: SignInAttemptId): Promise<AccountView>
+-  /** @param id - current waiting attempt whose authorization URL is copied to the system clipboard. */
+-  copySignInLink(id: SignInAttemptId): Promise<void>
+-
+-  /**
+-   * Store the official provider's key before entering the workspace.
+-   * @param value - validated, trimmed API key.
+-   * @returns whether the write completed, without private error details.
+-   */
+-  saveApiKey(value: string): Promise<WelcomeSaveResult>
+   /**
+    * Enter the workspace without writing an onboarding-completion setting.
+    * @returns completion after the workspace opens.
+@@ -53,11 +20,8 @@ export interface WelcomeOperations {
+   skip(): Promise<void>
+ }
+ 
+-/** The renderer receives localized copy, login operations, and safe account snapshots. */
+-export type WelcomeApi = DesktopLocale & WelcomeOperations & {
+-  /** @param listener - safe account snapshot recipient. @returns subscription disposer. */
+-  onAccountState(listener: (state: AccountView) => void): () => void
+-}
++/** The renderer receives localized copy and the enter operation. */
++export type WelcomeApi = DesktopLocale & WelcomeOperations
+ 
+ /** Authentication facts supplied at cold start or after a completed sign-out. */
+ export interface WelcomeAuthentication {
+diff --git a/apps/desktop/src/welcome-backend.ts b/apps/desktop/src/welcome-backend.ts
+index 54ab46d85e..b0173a1838 100644
+--- a/apps/desktop/src/welcome-backend.ts
++++ b/apps/desktop/src/welcome-backend.ts
+@@ -69,13 +69,16 @@ export async function connectDesktopWelcome(
+     return envelope.result.value
+   }
+   const account = desktopAccountBackend(origin, invoke, cookies)
++  // aishell brand distribution: the DeepSeek account and key-provider plugins
++  // are disabled in the shipped profile, so their settings namespace and RPC
++  // namespace can be absent. Reads degrade to signed-out / no-key instead of
++  // failing startup; the welcome entry only needs those facts to be false.
+   const settingsAndReference = async () => {
+     const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} })
+     if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces')
+     const official: unknown = settings.namespaces.find((item: unknown) => record(item) && item.ns === 'llm-deepseek')
+-    if (official === undefined) return { settings: { namespaces: settings.namespaces }, ref: undefined }
+-    if (!record(official) || !record(official.value) || typeof official.value.apiKeyEnv !== 'string') {
+-      throw new Error('desktop welcome: missing official DeepSeek credential reference')
++    if (official === undefined || !record(official) || !record(official.value) || typeof official.value.apiKeyEnv !== 'string') {
++      return { settings: { namespaces: settings.namespaces }, ref: undefined }
+     }
+     return { settings: { namespaces: settings.namespaces }, ref: official.value.apiKeyEnv }
+   }
+@@ -113,8 +116,11 @@ export async function connectDesktopWelcome(
+       Object.assign(states, batch)
+     }
+     if (ref !== undefined && !record(states[ref])) throw new Error('desktop welcome: missing credential metadata')
++    // The account RPC namespace is absent in the aishell profile; treat any
++    // failure as signed-out so openInitialWindow keeps its welcome decision.
++    const loggedIn = await account.state().then(state => state.status === 'credential-stored').catch(() => false)
+     return {
+-      loggedIn: (await account.state()).status === 'credential-stored',
++      loggedIn,
+       hasApiKey: Object.values(states).some(value => record(value) && value.configured === true),
+       writable: ref !== undefined && record(states[ref]) && states[ref].writable === true,
+       localePreference: localePreference(namespaces),
+diff --git a/apps/desktop/src/welcome-window.ts b/apps/desktop/src/welcome-window.ts
+index 61fda9e36a..ec25e254e0 100644
+--- a/apps/desktop/src/welcome-window.ts
++++ b/apps/desktop/src/welcome-window.ts
+@@ -1,4 +1,3 @@
+-import type { SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
+ /** Native welcome window and its presentation-only renderer. */
+ 
+ import { join } from 'node:path'
+@@ -53,7 +52,7 @@ let disposeActiveHandlers: (() => void) | undefined
+  * Open the process's sole welcome window with desktop-owned operations.
+  * Replaces IPC ownership immediately; the caller closes the previous native window.
+  * @param locale - shell-owned localized copy.
+- * @param operations - credential write and this-launch-only skip actions.
++ * @param operations - the enter action.
+  * @returns the visible window; a failed load destroys it before rejecting.
+  */
+ export async function openWelcomeWindow(locale: DesktopLocale, operations: WelcomeOperations): Promise<BrowserWindow> {
+@@ -64,10 +63,7 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
+   const disposeHandlers = (): void => {
+     if (!active) return
+     active = false
+-    for (const channel of [
+-      WELCOME_IPC.analyticsEnabled, WELCOME_IPC.analytics, WELCOME_IPC.takeNotice, WELCOME_IPC.saveApiKey,
+-      WELCOME_IPC.skip, WELCOME_IPC.start, WELCOME_IPC.cancel, WELCOME_IPC.copyLink,
+-    ]) {
++    for (const channel of [WELCOME_IPC.analyticsEnabled, WELCOME_IPC.skip]) {
+       ipcMain.removeHandler(channel)
+     }
+     disposeActiveHandlers = undefined
+@@ -82,37 +78,10 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
+     assertSender(event)
+     return operations.analyticsEnabled()
+   })
+-  ipcMain.handle(WELCOME_IPC.analytics, async (event, eventName: unknown, attributes: unknown) => {
+-    assertSender(event)
+-    if (typeof attributes !== 'object' || attributes === null || Array.isArray(attributes)) throw new Error('desktop welcome: invalid analytics attributes')
+-    if (eventName === 'auth_page_click' && 'button_name' in attributes && Object.keys(attributes).length === 1
+-      && (attributes.button_name === 'sign_in' || attributes.button_name === 'api-key')) {
+-      await operations.analytics?.(eventName, { button_name: attributes.button_name })
+-    } else if ((eventName === 'auth_page_view' || eventName === 'api_key_save_click') && Object.keys(attributes).length === 0) {
+-      await operations.analytics?.(eventName, {})
+-    } else throw new Error('desktop welcome: invalid analytics event')
+-  })
+-  ipcMain.handle(WELCOME_IPC.takeNotice, async (event) => { assertSender(event); return operations.takeNotice() })
+-  ipcMain.handle(WELCOME_IPC.saveApiKey, async (event, value: unknown) => {
+-    assertSender(event)
+-    if (typeof value !== 'string' || !/^[\x21-\x7e]+$/.test(value)) return { ok: false }
+-    return operations.saveApiKey(value)
+-  })
+   ipcMain.handle(WELCOME_IPC.skip, async (event) => {
+     assertSender(event)
+     await operations.skip()
+   })
+-  ipcMain.handle(WELCOME_IPC.start, async (event) => { assertSender(event); return operations.startSignIn() })
+-  ipcMain.handle(WELCOME_IPC.cancel, async (event, id: unknown) => {
+-    assertSender(event)
+-    if (typeof id !== 'string') throw new Error('desktop welcome: invalid attempt')
+-    return operations.cancelSignIn(id as SignInAttemptId)
+-  })
+-  ipcMain.handle(WELCOME_IPC.copyLink, async (event, id: unknown) => {
+-    assertSender(event)
+-    if (typeof id !== 'string') throw new Error('desktop welcome: invalid attempt')
+-    return operations.copySignInLink(id as SignInAttemptId)
+-  })
+   window.once('closed', disposeHandlers)
+   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+   window.webContents.on('will-navigate', (event) => { event.preventDefault() })
+@@ -124,9 +93,6 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
+     throw error
+   }
+   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Another window can replace ownership during loadFile.
+-  if (active && !window.isDestroyed()) {
+-    window.show()
+-    void operations.analytics?.('auth_page_view', {})
+-  }
++  if (active && !window.isDestroyed()) window.show()
+   return window
+ }
+diff --git a/apps/desktop/tests/expected/welcome/en-api-key.expected.txt b/apps/desktop/tests/expected/welcome/en-api-key.expected.txt
+deleted file mode 100644
+index 25c5a624b5..0000000000
+--- a/apps/desktop/tests/expected/welcome/en-api-key.expected.txt
++++ /dev/null
+@@ -1,8 +0,0 @@
+-DeepSeek Harness
+-DeepSeek Harness
+-Add an API key to get started
+-Configure official DeepSeek models to start using Harness
+-Enter API key [password]
+-Save and continue [disabled]
+-Set up later
+-Back to sign in
+diff --git a/apps/desktop/tests/expected/welcome/en-expired.expected.txt b/apps/desktop/tests/expected/welcome/en-expired.expected.txt
+deleted file mode 100644
+index 4187486bfe..0000000000
+--- a/apps/desktop/tests/expected/welcome/en-expired.expected.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-You have signed out of your account, please log in again.
+diff --git a/apps/desktop/tests/expected/welcome/en-timeout.expected.txt b/apps/desktop/tests/expected/welcome/en-timeout.expected.txt
+deleted file mode 100644
+index 2fa1f3a300..0000000000
+--- a/apps/desktop/tests/expected/welcome/en-timeout.expected.txt
++++ /dev/null
+@@ -1,6 +0,0 @@
+-DeepSeek Harness
+-DeepSeek Harness
+-Sign in timed out
+-Sign in again
+-Add API Key
+-Sign in again to continue
+diff --git a/apps/desktop/tests/expected/welcome/en-waiting.expected.txt b/apps/desktop/tests/expected/welcome/en-waiting.expected.txt
+deleted file mode 100644
+index f6b5b8c1b2..0000000000
+--- a/apps/desktop/tests/expected/welcome/en-waiting.expected.txt
++++ /dev/null
+@@ -1,7 +0,0 @@
+-DeepSeek Harness
+-DeepSeek Harness
+-Browser didn’t open automatically?
+-Copy sign-in link
+-Completing sign in… [disabled]
+-Cancel
+-Copy the sign-in link and open it in your browser to sign in.
+diff --git a/apps/desktop/tests/expected/welcome/en.expected.txt b/apps/desktop/tests/expected/welcome/en.expected.txt
+index d559755d4e..26a00fa935 100644
+--- a/apps/desktop/tests/expected/welcome/en.expected.txt
++++ b/apps/desktop/tests/expected/welcome/en.expected.txt
+@@ -1,6 +1,5 @@
+-DeepSeek Harness
+-DeepSeek Harness
+-Welcome to DeepSeek Harness
+-Build potential. Explore intelligence.
+-Sign in
+-Add API Key
++AI Shell
++AI Shell
++Welcome to AI Shell
++Set up your Huawei Cloud credentials in the app after entering.
++Enter AI Shell
+diff --git a/apps/desktop/tests/expected/welcome/zh-CN-api-key.expected.txt b/apps/desktop/tests/expected/welcome/zh-CN-api-key.expected.txt
+deleted file mode 100644
+index 676a5505e8..0000000000
+--- a/apps/desktop/tests/expected/welcome/zh-CN-api-key.expected.txt
++++ /dev/null
+@@ -1,8 +0,0 @@
+-DeepSeek Harness
+-DeepSeek Harness
+-添加一个 API Key 开始使用
+-配置 DeepSeek 官方模型，即可开始使用
+-输入 API 密钥 [password]
+-保存并继续 [disabled]
+-稍后配置
+-返回登录
+diff --git a/apps/desktop/tests/expected/welcome/zh-CN-expired.expected.txt b/apps/desktop/tests/expected/welcome/zh-CN-expired.expected.txt
+deleted file mode 100644
+index 7995f21137..0000000000
+--- a/apps/desktop/tests/expected/welcome/zh-CN-expired.expected.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-登录信息已失效，请重新登录
+diff --git a/apps/desktop/tests/expected/welcome/zh-CN-timeout.expected.txt b/apps/desktop/tests/expected/welcome/zh-CN-timeout.expected.txt
+deleted file mode 100644
+index f44aa1dadd..0000000000
+--- a/apps/desktop/tests/expected/welcome/zh-CN-timeout.expected.txt
++++ /dev/null
+@@ -1,6 +0,0 @@
+-DeepSeek Harness
+-DeepSeek Harness
+-登录已超时
+-重新登录
+-添加 API Key
+-请重新登录后继续操作
+diff --git a/apps/desktop/tests/expected/welcome/zh-CN-waiting.expected.txt b/apps/desktop/tests/expected/welcome/zh-CN-waiting.expected.txt
+deleted file mode 100644
+index faa7d73386..0000000000
+--- a/apps/desktop/tests/expected/welcome/zh-CN-waiting.expected.txt
++++ /dev/null
+@@ -1,7 +0,0 @@
+-DeepSeek Harness
+-DeepSeek Harness
+-没有自动打开浏览器？
+-复制登录链接
+-正在完成登录… [disabled]
+-取消
+-复制登录链接，用浏览器手动打开完成登录
+diff --git a/apps/desktop/tests/expected/welcome/zh-CN.expected.txt b/apps/desktop/tests/expected/welcome/zh-CN.expected.txt
+index 7baf913be3..b9c9524a11 100644
+--- a/apps/desktop/tests/expected/welcome/zh-CN.expected.txt
++++ b/apps/desktop/tests/expected/welcome/zh-CN.expected.txt
+@@ -1,6 +1,5 @@
+-DeepSeek Harness
+-DeepSeek Harness
+-欢迎使用 DeepSeek Harness
+-组装无限可能，共探智能上限
+-登录
+-添加 API Key
++AI Shell
++AI Shell
++欢迎使用 AI Shell
++进入应用后即可配置华为云凭证
++进入 AI Shell
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index b6b6fd476f..28439ec1da 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -2193,42 +2193,6 @@ describe('desktop main startup', () => {
+   })
+ })
+ 
+-it.each(['failed', 'expired'] as const)('focuses DSH once when browser authorization becomes %s', async (phase) => {
+-  await import('../src/main.ts')
+-  await harness.preparing.promise
+-  harness.prepared.resolve()
+-  await harness.hostStarted.promise
+-  harness.hosts[0]!.ready.resolve()
+-  await Promise.resolve(invoke(DESKTOP_IPC.boot))
+-  const window = harness.windows[0]!
+-  window.focus.mockClear()
+-  const state: AccountView = {
+-    status: 'signed-out', links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' },
+-    attempt: { id: 'test-failed-attempt' as NonNullable<AccountView['attempt']>['id'], phase },
+-  }
+-  harness.publishAccount(state)
+-  harness.publishAccount(state)
+-  expect(window.focus).toHaveBeenCalledTimes(1)
+-})
+-
+-it.each([['light', false], ['dark', true]] as const)('opens Platform authorization in the effective %s palette', async (theme, shouldUseDarkColors) => {
+-  await import('../src/main.ts')
+-  await harness.preparing.promise
+-  harness.prepared.resolve()
+-  await harness.hostStarted.promise
+-  harness.hosts[0]!.ready.resolve()
+-  await Promise.resolve(invoke(DESKTOP_IPC.boot))
+-  harness.nativeTheme.shouldUseDarkColors = shouldUseDarkColors
+-  const state: AccountView = {
+-    status: 'signed-out', links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' },
+-    attempt: { id: 'test-theme-attempt' as NonNullable<AccountView['attempt']>['id'], phase: 'waiting-browser',
+-      authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?state=state-1' },
+-  }
+-  harness.publishAccount(state)
+-  harness.publishAccount(state)
+-  expect(harness.openExternal).toHaveBeenCalledExactlyOnceWith(`https://platform.deepseek.com/dsh/authorize?state=state-1&theme=${theme}`)
+-})
+-
+ it('disables native product events for a disabled Desktop launch', async () => {
+   harness.analyticsEnabled = false
+   await import('../src/main.ts')
+diff --git a/apps/desktop/tests/welcome-renderer.client.spec.tsx b/apps/desktop/tests/welcome-renderer.client.spec.tsx
+index 575c7423a0..bf9fd994b6 100644
+--- a/apps/desktop/tests/welcome-renderer.client.spec.tsx
++++ b/apps/desktop/tests/welcome-renderer.client.spec.tsx
+@@ -1,152 +1,66 @@
+ // @vitest-environment jsdom
+ import { readFileSync } from 'node:fs'
+ import { join } from 'node:path'
+-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
++import { cleanup, fireEvent, render } from '@testing-library/react'
+ import { Welcome } from '../src/client/WelcomePage.tsx'
+ import { afterEach, describe, expect, it, vi } from 'vitest'
+ import { resolveDesktopLocale } from '../src/locale.ts'
+-import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+-import type { WelcomeSaveResult, WelcomeNotice } from '../src/welcome-api.ts'
+ 
+ const html = readFileSync(join(import.meta.dirname, '../renderer/welcome.html'), 'utf8')
+ afterEach(cleanup)
+ 
+-function mount(language = 'zh-CN', takeNotice = vi.fn<() => Promise<WelcomeNotice | undefined>>().mockResolvedValue(undefined)) {
++function mount(language = 'zh-CN') {
+   cleanup()
+-  const stopAccount = vi.fn()
+   const api = {
+-    takeNotice,
+-    analytics: vi.fn(async (_event: string, _attributes: object) => {}),
+     analyticsEnabled: async () => true,
+-    onAccountState: vi.fn((_listener: (state: AccountView) => void) => stopAccount),
+-    startSignIn: vi.fn(async (): Promise<AccountView> => ({ links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' }, status: 'signed-out', attempt: null })),
+-    cancelSignIn: vi.fn(async (): Promise<AccountView> => ({ links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' }, status: 'signed-out', attempt: null })),
+-    copySignInLink: vi.fn(async () => undefined),
+     ...resolveDesktopLocale(language),
+-    saveApiKey: vi.fn<(value: string) => Promise<WelcomeSaveResult>>().mockResolvedValue({ ok: true }),
+     skip: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+   }
+   const mounted = render(<Welcome api={api} />)
+-  const input = document.querySelector('input')!
+   const button = (id: string) => document.querySelector<HTMLButtonElement>(id)!
+-  const enterKey = (value: string) => {
+-    fireEvent.change(input, { target: { value } })
+-  }
+-  const submit = () => fireEvent.submit(document.querySelector('form')!)
+   const copy = () => {
+     const heading = document.querySelector('main')!.getAttribute('aria-labelledby')!
+     return [
+       document.title, document.querySelector('img')!.alt, document.getElementById(heading)!.textContent,
+-      ...heading === 'welcome-heading' ? [document.querySelector('#welcome-description')!.textContent] : [],
+-      ...heading === 'key-title' ? [document.querySelector('#key-description')!.textContent, `${input.placeholder} [password]`] : [],
++      document.querySelector('#welcome-description')!.textContent,
+       ...[...document.querySelectorAll('button')].filter(item => item.closest('[hidden]') === null)
+         .map(item => `${item.textContent || item.getAttribute('aria-label')}${item.disabled ? ' [disabled]' : ''}`),
+       '',
+     ].join('\n')
+   }
+-  return { document, api, input, button, enterKey, submit, copy, unmount: mounted.unmount, stopAccount }
++  return { document, api, button, copy, unmount: mounted.unmount }
+ }
+ 
+ describe('desktop welcome presentation', () => {
+-  it.each(['zh-CN', 'en'])('renders the %s entry and API-key step', async (language) => {
++  it.each(['zh-CN', 'en'])('renders the %s brand entry', async (language) => {
+     const view = mount(language)
+     expect(view.document.documentElement.lang).toBe(language)
+     expect(view.document.querySelector('img')!.getAttribute('src')).toBe('assets/welcome-brand.svg')
+     await expect(view.copy()).toMatchFileSnapshot(`./expected/welcome/${language}.expected.txt`)
+-    fireEvent.click(view.button('#api-key'))
+-    expect(view.document.activeElement).toBe(view.input)
+-    expect(view.input.type).toBe('password')
+-    await expect(view.copy()).toMatchFileSnapshot(`./expected/welcome/${language}-api-key.expected.txt`)
+   })
+ 
+-  it('sends one trimmed key, prevents competing actions, and clears it after saving', async () => {
+-    const view = mount()
+-    const saved = Promise.withResolvers<WelcomeSaveResult>()
+-    view.api.saveApiKey.mockReturnValue(saved.promise)
+-    fireEvent.click(view.button('#api-key'))
+-    view.enterKey('  sk-desktop-example  ')
+-    view.submit()
+-    view.submit()
+-    fireEvent.click(view.button('#skip-key'))
+-    fireEvent.click(view.button('#back-to-login'))
+-    expect(view.api.saveApiKey).toHaveBeenCalledExactlyOnceWith('sk-desktop-example')
+-    expect(view.api.skip).not.toHaveBeenCalled()
+-    expect(view.button('#save-key').disabled).toBe(true)
+-    expect(view.button('#save-key').textContent).toBe(view.api.messages.welcomeKeySave)
+-    expect(view.button('#back-to-login').disabled).toBe(true)
+-    expect(view.document.querySelector<HTMLElement>('#key-form')!.hidden).toBe(false)
+-    saved.resolve({ ok: true })
+-    await vi.waitFor(() => { expect(view.input.value).toBe('') })
+-    expect(view.document.body.textContent).not.toContain('sk-desktop-example')
+-  })
+-
+-  it.each(['', 'bad key', '密钥', 'DEEPSEEK_API_KEY=sk-example', '"sk-example"', '`sk-example`'])(
+-    'rejects invalid input before sending it: %s', (value) => {
+-      const view = mount()
+-      fireEvent.click(view.button('#api-key'))
+-      view.enterKey(value)
+-      view.submit()
+-      expect(view.api.saveApiKey).not.toHaveBeenCalled()
+-      expect(view.document.querySelector<HTMLElement>('#key-error')!.hidden).toBe(false)
+-      expect(view.input.getAttribute('aria-invalid')).toBe('true')
+-    },
+-  )
+-
+-  it('retains an unsaved draft and allows retry after a refused save', async () => {
++  it('enters the workspace through the single action and disables it while pending', async () => {
+     const view = mount()
+-    view.api.saveApiKey.mockResolvedValue({ ok: false })
+-    fireEvent.click(view.button('#api-key'))
+-    view.enterKey('sk-retry')
+-    view.submit()
+-    await vi.waitFor(() => { expect(view.button('#save-key').disabled).toBe(false) })
+-    expect(view.input.value).toBe('sk-retry')
+-    expect(view.document.querySelector('#key-error')!.textContent).toBe(view.api.messages.welcomeKeyFailed)
+-    view.api.saveApiKey.mockResolvedValue({ ok: true })
+-    view.submit()
+-    await vi.waitFor(() => { expect(view.input.value).toBe('') })
++    const entered = Promise.withResolvers<undefined>()
++    view.api.skip.mockReturnValue(entered.promise)
++    fireEvent.click(view.button('#enter'))
++    fireEvent.click(view.button('#enter'))
++    expect(view.api.skip).toHaveBeenCalledExactlyOnceWith()
++    expect(view.button('#enter').disabled).toBe(true)
++    expect(view.button('#enter').textContent).toBe(view.api.messages.welcomeEnter)
++    entered.resolve(undefined)
++    await vi.waitFor(() => { expect(view.button('#enter').disabled).toBe(false) })
+   })
+ 
+-  it('skips without saving and starts a fresh renderer at the entry again', async () => {
++  it('shows the enter action again after a failed entry', async () => {
+     const view = mount()
+-    const skipped = Promise.withResolvers<undefined>()
+-    view.api.skip.mockReturnValue(skipped.promise)
+-    fireEvent.click(view.button('#api-key'))
+-    view.enterKey('sk-not-saved')
+-    fireEvent.click(view.button('#skip-key'))
+-    try {
+-      expect(view.button('#save-key').textContent).toBe(view.api.messages.welcomeKeySave)
+-      expect(view.button('#skip-key').textContent).toBe(view.api.messages.welcomeKeyLater)
+-      expect(view.button('#save-key').disabled).toBe(true)
+-      expect(view.button('#skip-key').disabled).toBe(true)
+-      expect(view.button('#back-to-login').disabled).toBe(true)
+-      fireEvent.click(view.button('#skip-key'))
+-      view.submit()
+-      expect(view.api.skip).toHaveBeenCalledOnce()
+-      expect(view.api.saveApiKey).not.toHaveBeenCalled()
+-    } finally {
+-      skipped.resolve(undefined)
+-    }
+-    await vi.waitFor(() => { expect(view.input.value).toBe('') })
+-    expect(view.api.skip).toHaveBeenCalledOnce()
+-    expect(view.api.saveApiKey).not.toHaveBeenCalled()
+-    expect(mount().document.querySelector<HTMLElement>('#key-form')!.hidden).toBe(true)
+-  })
+-
+-  it('returns to the entry without saving and clears the draft and validation error', () => {
+-    const view = mount()
+-    fireEvent.click(view.button('#api-key'))
+-    view.enterKey('invalid key')
+-    view.submit()
+-    fireEvent.click(view.button('#back-to-login'))
+-    expect(view.document.querySelector<HTMLElement>('#key-form')!.hidden).toBe(true)
+-    expect(view.document.activeElement).toBe(view.button('#api-key'))
+-    expect(view.input.value).toBe('')
+-    expect(view.api.saveApiKey).not.toHaveBeenCalled()
+-    expect(view.api.skip).not.toHaveBeenCalled()
+-    fireEvent.click(view.button('#api-key'))
+-    expect(view.input.value).toBe('')
+-    expect(view.document.querySelector<HTMLElement>('#key-error')!.hidden).toBe(true)
+-    expect(view.button('#save-key').disabled).toBe(true)
++    view.api.skip.mockRejectedValueOnce(new Error('workspace unavailable'))
++    fireEvent.click(view.button('#enter'))
++    await vi.waitFor(() => { expect(view.button('#enter').disabled).toBe(false) })
++    expect(view.document.querySelector<HTMLElement>('[role="alert"]')!.hidden).toBe(false)
++    expect(view.document.querySelector('[role="alert"]')!.textContent).toBe(view.api.messages.welcomeContinueFailed)
++    fireEvent.click(view.button('#enter'))
++    expect(view.api.skip).toHaveBeenCalledTimes(2)
+   })
+ 
+   it('keeps visible copy in the shell dictionaries and denies network access', () => {
+@@ -155,189 +69,3 @@ describe('desktop welcome presentation', () => {
+     expect(html).toContain("form-action 'none'")
+   })
+ })
+-
+-it.each(['zh-CN', 'en'])('renders %s timeout with manual retry and API-key alternative', async (language) => {
+-  const view = mount(language)
+-  const receive = (state: AccountView) => { act(() => { view.api.onAccountState.mock.calls[0]![0](state) }) }
+-  receive({ status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'expired' as NonNullable<AccountView['attempt']>['id'], phase: 'expired' } })
+-  expect(view.button('#auth-retry').hidden).toBe(false)
+-  expect(view.button('#auth-api-key').hidden).toBe(false)
+-  expect(view.api.startSignIn).not.toHaveBeenCalled()
+-  await expect(view.copy() + view.document.querySelector('#auth-description')!.textContent + '\n').toMatchFileSnapshot(`./expected/welcome/${language}-timeout.expected.txt`)
+-  fireEvent.click(view.button('#auth-api-key'))
+-  expect(view.document.querySelector('#auth-page')!.hasAttribute('hidden')).toBe(true)
+-  expect(view.document.querySelector('#key-form')!.hasAttribute('hidden')).toBe(false)
+-})
+-
+-it.each(['zh-CN', 'en'])('renders %s browser fallback and copies only the active login link', async (language) => {
+-  const view = mount(language)
+-  const receive = (state: AccountView) => { act(() => { view.api.onAccountState.mock.calls[0]![0](state) }) }
+-  const waiting: AccountView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' },
+-    attempt: { id: 'waiting' as NonNullable<AccountView['attempt']>['id'], phase: 'waiting-browser', authorizeUrl: 'https://example.test/login' } }
+-  receive(waiting)
+-  await expect(view.copy() + view.document.querySelector('#auth-description')!.textContent + '\n')
+-    .toMatchFileSnapshot(`./expected/welcome/${language}-waiting.expected.txt`)
+-  fireEvent.click(view.button('#auth-copy'))
+-  await vi.waitFor(() => { expect(view.button('#auth-copy').textContent).toBe(view.api.messages.welcomeAuthCopied) })
+-  expect(view.api.copySignInLink).toHaveBeenCalledWith('waiting')
+-  await vi.waitFor(() => { expect(view.button('#auth-copy').disabled).toBe(false) }, { timeout: 3000 })
+-  view.api.copySignInLink.mockRejectedValueOnce(new Error('clipboard unavailable'))
+-  fireEvent.click(view.button('#auth-copy'))
+-  await vi.waitFor(() => { expect(view.button('#auth-copy').textContent).toBe(view.api.messages.welcomeAuthCopyFailed) })
+-  expect(view.button('#auth-cancel').disabled).toBe(false)
+-  receive({ ...waiting, attempt: { ...waiting.attempt!, phase: 'exchanging' } })
+-  expect(view.button('#auth-copy').hidden).toBe(true)
+-  expect(view.button('#auth-loading').hidden).toBe(false)
+-  receive({ ...waiting, attempt: { ...waiting.attempt!, phase: 'cancelled' } })
+-  expect(view.document.querySelector('main')!.classList.contains('waiting-page')).toBe(false)
+-})
+-
+-it('keeps a newer account notification when the start response arrives late', async () => {
+-  const view = mount()
+-  const started = Promise.withResolvers<AccountView>()
+-  view.api.startSignIn.mockReturnValueOnce(started.promise)
+-  fireEvent.click(view.button('#sign-in'))
+-  expect(view.button('#auth-cancel').disabled).toBe(true)
+-  const state: AccountView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' },
+-    attempt: { id: 'attempt' as NonNullable<AccountView['attempt']>['id'], phase: 'expired' } }
+-  act(() => { view.api.onAccountState.mock.calls[0]![0](state) })
+-  await act(async () => { started.resolve({ ...state, attempt: { ...state.attempt!, phase: 'waiting-browser' } }); await started.promise })
+-  expect(view.document.querySelector('#auth-status')!.textContent).toBe(view.api.messages.welcomeAuthExpired)
+-  expect(view.button('#auth-retry').hidden).toBe(false)
+-})
+-
+-it('does not restore a copied-link status after leaving the waiting phase', async () => {
+-  const view = mount()
+-  const copied = Promise.withResolvers<undefined>()
+-  view.api.copySignInLink.mockReturnValueOnce(copied.promise)
+-  const waiting: AccountView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' },
+-    attempt: { id: 'attempt' as NonNullable<AccountView['attempt']>['id'], phase: 'waiting-browser' } }
+-  act(() => { view.api.onAccountState.mock.calls[0]![0](waiting) })
+-  fireEvent.click(view.button('#auth-copy'))
+-  expect(view.button('#auth-copy').disabled).toBe(true)
+-  act(() => { view.api.onAccountState.mock.calls[0]![0]({ ...waiting, attempt: { ...waiting.attempt!, phase: 'exchanging' } }) })
+-  await act(async () => { copied.resolve(undefined); await copied.promise })
+-  expect(view.button('#auth-copy').hidden).toBe(true)
+-  expect(view.button('#auth-copy').textContent).toBe(view.api.messages.welcomeAuthCopyLink)
+-})
+-
+-it('keeps the key draft while account notifications arrive and releases the subscription on unmount', () => {
+-  const view = mount()
+-  fireEvent.click(view.button('#api-key'))
+-  view.enterKey('sk-draft')
+-  act(() => { view.api.onAccountState.mock.calls[0]![0]({ status: 'signed-out', links: { usageUrl: '', topUpUrl: '' },
+-    attempt: { id: 'expired' as NonNullable<AccountView['attempt']>['id'], phase: 'expired' } }) })
+-  expect(view.document.querySelector<HTMLElement>('#key-form')!.hidden).toBe(false)
+-  expect(view.input.value).toBe('sk-draft')
+-  view.unmount()
+-  expect(view.stopAccount).toHaveBeenCalledOnce()
+-})
+-
+-it.each(['copied', 'failed'] as const)('restores the copy action after %s feedback and cleans up on unmount', async (result) => {
+-  vi.useFakeTimers()
+-  try {
+-    const view = mount('en')
+-    if (result === 'failed') view.api.copySignInLink.mockRejectedValue(new Error('clipboard unavailable'))
+-    const waiting: AccountView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' },
+-      attempt: { id: 'waiting' as NonNullable<AccountView['attempt']>['id'], phase: 'waiting-browser' } }
+-    act(() => { view.api.onAccountState.mock.calls[0]![0](waiting) })
+-    const feedback = result === 'copied' ? view.api.messages.welcomeAuthCopied : view.api.messages.welcomeAuthCopyFailed
+-    const copy = async () => { await act(async () => { fireEvent.click(view.button('#auth-copy')) }) }
+-    await copy()
+-    expect(view.button('#auth-copy').textContent).toBe(feedback)
+-    expect(view.button('#auth-copy').disabled).toBe(result === 'copied')
+-    await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
+-    await copy()
+-    expect(view.api.copySignInLink).toHaveBeenCalledTimes(result === 'copied' ? 1 : 2)
+-    await act(async () => { await vi.advanceTimersByTimeAsync(result === 'copied' ? 499 : 1999) })
+-    expect(view.button('#auth-copy').textContent).toBe(feedback)
+-    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+-    expect(view.button('#auth-copy').textContent).toBe(view.api.messages.welcomeAuthCopyLink)
+-    expect(view.button('#auth-copy').disabled).toBe(false)
+-    await copy()
+-    expect(view.api.copySignInLink).toHaveBeenCalledTimes(result === 'copied' ? 2 : 3)
+-    view.unmount()
+-    expect(vi.getTimerCount()).toBe(0)
+-  } finally {
+-    cleanup()
+-    vi.useRealTimers()
+-  }
+-})
+-
+-it.each(['zh-CN', 'en'])('keeps the expiry notice visible after returning to Welcome: %s', async (language) => {
+-  vi.useFakeTimers()
+-  try {
+-    const takeNotice = vi.fn<() => Promise<WelcomeNotice | undefined>>().mockResolvedValue(undefined).mockResolvedValueOnce('session-expired')
+-    const view = mount(language, takeNotice)
+-    await act(async () => {})
+-    const publish = view.api.onAccountState.mock.calls[0]![0]
+-    const expired: AccountView = { status: 'signed-out', attempt: null,
+-      links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' } }
+-    await act(async () => { publish(expired) })
+-    const notice = screen.getByRole('alert')
+-    expect(notice.textContent).toBe(view.api.messages.welcomeSessionExpired)
+-    await expect(`${notice.textContent}\n`).toMatchFileSnapshot(`./expected/welcome/${language}-expired.expected.txt`)
+-    expect(view.button('#sign-in').closest('[hidden]')).toBeNull()
+-    await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+-    expect(screen.queryByRole('alert')).toBeNull()
+-    await act(async () => { publish(expired) })
+-    expect(screen.queryByRole('alert')).toBeNull()
+-    view.unmount()
+-    mount(language, takeNotice)
+-    await act(async () => {})
+-    expect(screen.queryByRole('alert')).toBeNull()
+-  } finally { cleanup(); vi.useRealTimers() }
+-})
+-
+-it('does not infer a notification from a retained expired account snapshot', async () => {
+-  const view = mount()
+-  await act(async () => {
+-    view.api.onAccountState.mock.calls[0]![0]({ status: 'signed-out', attempt: null,
+-      links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' } })
+-  })
+-  expect(screen.queryByRole('alert')).toBeNull()
+-})
+-
+-it('keeps the entry usable when notification IPC fails', async () => {
+-  const view = mount('en', vi.fn<() => Promise<WelcomeNotice | undefined>>().mockRejectedValue(new Error('closed')))
+-  await act(async () => {})
+-  expect(screen.queryByRole('alert')).toBeNull()
+-  fireEvent.click(view.button('#api-key'))
+-  expect(view.input.closest('[hidden]')).toBeNull()
+-})
+-
+-it('ignores a notification received after its renderer unmounts', async () => {
+-  const pending = Promise.withResolvers<WelcomeNotice | undefined>()
+-  const view = mount('en', vi.fn<() => Promise<WelcomeNotice | undefined>>().mockReturnValue(pending.promise))
+-  view.unmount()
+-  mount('en')
+-  await act(async () => { pending.resolve('session-expired') })
+-  expect(screen.queryByRole('alert')).toBeNull()
+-})
+-
+-
+-it.each(['zh-CN', 'en'])('returns from completed sign-in to the initial page after sign-out: %s', async (language) => {
+-  const view = mount(language)
+-  const publish = view.api.onAccountState.mock.calls[0]![0]
+-  const links = { usageUrl: 'https://example.test/usage', topUpUrl: 'https://example.test/top_up' }
+-  act(() => { publish({ status: 'credential-stored', links,
+-    attempt: { id: 'completed' as NonNullable<AccountView['attempt']>['id'], phase: 'succeeded' } }) })
+-  expect(view.document.querySelector<HTMLElement>('#auth-page')!.hidden).toBe(false)
+-  act(() => { publish({ status: 'signed-out', links, attempt: null }) })
+-  expect(view.button('#sign-in').closest('[hidden]')).toBeNull()
+-  expect(view.document.querySelector<HTMLElement>('#auth-page')!.hidden).toBe(true)
+-  await expect(view.copy()).toMatchFileSnapshot(`./expected/welcome/${language}.expected.txt`)
+-})
+-
+-it('reports each return to the welcome entry once, including account cancellation', async () => {
+-  const view = mount()
+-  expect(view.api.analytics).not.toHaveBeenCalled()
+-  fireEvent.click(view.button('#api-key'))
+-  fireEvent.click(view.button('#back-to-login'))
+-  expect(view.api.analytics.mock.calls.map(([action]) => action)).toEqual(['auth_page_click', 'auth_page_view'])
+-  const pending = Promise.withResolvers<AccountView>()
+-  view.api.startSignIn.mockReturnValueOnce(pending.promise)
+-  fireEvent.click(view.button('#sign-in'))
+-  await act(async () => { pending.resolve({ links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' }, status: 'signed-out', attempt: null }) })
+-  expect(view.api.analytics.mock.calls.map(([action]) => action)).toEqual(['auth_page_click', 'auth_page_view', 'auth_page_click', 'auth_page_view'])
+-})
+diff --git a/apps/desktop/tests/welcome-startup.spec.ts b/apps/desktop/tests/welcome-startup.spec.ts
+index 9848c7fb26..621ae35b50 100644
+--- a/apps/desktop/tests/welcome-startup.spec.ts
++++ b/apps/desktop/tests/welcome-startup.spec.ts
+@@ -217,22 +217,7 @@ it.each([false, true])('starts welcome onboarding without carrying update focus
+   expect(state.showWorkspace).not.toHaveBeenCalled()
+   state.loadWorkspace.mockClear()
+   expect(state.welcomeLocale).toMatchObject({ id: 'zh-CN' })
+-  expect(await state.operations!.takeNotice()).toBeUndefined()
+   expect(state.dialogLocale!().id).toBe('zh-CN')
+-  const attemptId = 'login' as NonNullable<AccountView['attempt']>['id']
+-  const account: AccountView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' },
+-    attempt: { id: attemptId, phase: 'waiting-browser', authorizeUrl: 'https://example.test/login' } }
+-  state.accountState.mockResolvedValue(account)
+-  await state.operations!.copySignInLink(attemptId)
+-  expect(state.copy).toHaveBeenCalledExactlyOnceWith('https://example.test/login?theme=light')
+-  state.nativeTheme.shouldUseDarkColors = true
+-  await state.operations!.copySignInLink(attemptId)
+-  expect(state.copy).toHaveBeenLastCalledWith('https://example.test/login?theme=dark')
+-  state.nativeTheme.shouldUseDarkColors = false
+-  await expect(state.operations!.copySignInLink('stale' as typeof attemptId)).rejects.toThrow('login link is unavailable')
+-  state.accountState.mockResolvedValue({ ...account, attempt: { id: attemptId, phase: 'expired' } })
+-  await expect(state.operations!.copySignInLink(attemptId)).rejects.toThrow('login link is unavailable')
+-  expect(state.copy).toHaveBeenCalledTimes(2)
+   await state.operations!.skip()
+   expect(state.loadWorkspace).not.toHaveBeenCalled()
+   expect(state.showWorkspace).toHaveBeenCalledOnce()
+@@ -263,37 +248,9 @@ it.each([false, true])('starts welcome onboarding without carrying update focus
+   expect(state.dialogLocale!().id).toBe('en')
+   expect(state.menu).toHaveBeenCalledTimes(initialMenus + 1)
+   expect(await bootstrap(event)).toEqual({ languages: ['en-US'], preference: 'en' })
+-  const welcomeCount = state.beforeWelcome.mock.calls.length
+-  state.hasApiKey = true
+-  state.accountListener!({ ...account, status: 'credential-stored', attempt: null })
+-  state.accountListener!({ ...account, status: 'signed-out', attempt: null })
+-  state.expiryListener!()
+-  await vi.advanceTimersByTimeAsync(0)
+-  expect(state.beforeWelcome).toHaveBeenCalledTimes(welcomeCount)
+-  expect(await state.operations!.takeNotice()).toBeUndefined()
+-  state.hasApiKey = false
+-  state.accountListener!({ ...account, status: 'credential-stored', attempt: null })
+-  state.accountListener!({ ...account, status: 'signed-out', attempt: null })
+-  state.expiryListener!()
+-  await vi.waitFor(() => { expect(state.beforeWelcome).toHaveBeenCalledTimes(welcomeCount + 1) })
+-  expect(await state.operations!.takeNotice()).toBe('session-expired')
+-  expect(await state.operations!.takeNotice()).toBeUndefined()
+-  state.accountListener!({ ...account, status: 'signed-out', attempt: null })
+-  await vi.advanceTimersByTimeAsync(0)
+-  expect(await state.operations!.takeNotice()).toBeUndefined()
+-  state.accountListener!({ ...account, status: 'credential-stored', attempt: null })
+-  state.accountListener!({ ...account, status: 'signed-out', attempt: null })
+-  await vi.advanceTimersByTimeAsync(0)
+-  expect(await state.operations!.takeNotice()).toBeUndefined()
+   state.showWorkspace.mockClear()
+   state.focusWorkspace.mockClear()
+   vi.stubEnv('DSH_DESKTOP_OPEN_DEVTOOLS', '1')
+-  state.accountListener!({ ...account, status: 'credential-stored', attempt: { id: attemptId, phase: 'succeeded' } })
+-  await vi.waitFor(() => { expect(state.showInactiveWorkspace).toHaveBeenCalledOnce() })
+-  expect(state.showWorkspace).not.toHaveBeenCalled()
+-  expect(state.focusWorkspace).not.toHaveBeenCalled()
+-  expect(state.moveTopWorkspace).not.toHaveBeenCalled()
+-  expect(state.openDevTools).not.toHaveBeenCalled()
+   state.appListeners.get('open-url')!({ preventDefault: vi.fn() }, 'dsh://open')
+   expect(state.showWorkspace).toHaveBeenCalledOnce()
+   expect(state.focusWorkspace).toHaveBeenCalledOnce()
+diff --git a/apps/desktop/tests/welcome-window.spec.ts b/apps/desktop/tests/welcome-window.spec.ts
+index 6d2807c425..b6a715b542 100644
+--- a/apps/desktop/tests/welcome-window.spec.ts
++++ b/apps/desktop/tests/welcome-window.spec.ts
+@@ -41,11 +41,6 @@ beforeEach(() => { electron.create.mockReset(); electron.handlers.clear() })
+ 
+ const operations = {
+   analyticsEnabled: async () => true,
+-  takeNotice: async () => undefined,
+-  startSignIn: async () => ({ links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' }, status: 'signed-out' as const, attempt: null }),
+-  cancelSignIn: async () => ({ links: { usageUrl: 'http://localhost/usage', topUpUrl: 'http://localhost/top_up' }, status: 'signed-out' as const, attempt: null }),
+-  copySignInLink: async () => undefined,
+-  saveApiKey: () => Promise.resolve({ ok: true as const }),
+   skip: () => Promise.resolve(),
+ }
+ 
+@@ -114,30 +109,12 @@ describe('desktop welcome window', () => {
+   it('accepts actions only from its own top frame and removes handlers on close', async () => {
+     const window = createWindow()
+     electron.create.mockReturnValue(window)
+-    const saveApiKey = vi.fn(operations.saveApiKey)
+     const skip = vi.fn(operations.skip)
+-    const copySignInLink = vi.fn(operations.copySignInLink)
+-    const takeNotice = vi.fn(async () => 'session-expired' as const)
+-    await openWelcomeWindow(resolveDesktopLocale('en'), { ...operations, saveApiKey, skip, copySignInLink, takeNotice })
++    await openWelcomeWindow(resolveDesktopLocale('en'), { ...operations, skip })
+     const own = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+-    const take = electron.handlers.get(WELCOME_IPC.takeNotice)!
+-    await expect(take({ ...own, senderFrame: {} })).rejects.toThrow('unowned frame')
+-    expect(takeNotice).not.toHaveBeenCalled()
+-    expect(await take(own)).toBe('session-expired')
+-    expect(takeNotice).toHaveBeenCalledOnce()
+-    const save = electron.handlers.get(WELCOME_IPC.saveApiKey)!
+-    await expect(save({ sender: {}, senderFrame: {} }, 'sk-test')).rejects.toThrow('unowned frame')
+-    await expect(save({ ...own, senderFrame: {} }, 'sk-test')).rejects.toThrow('unowned frame')
+-    expect(await save(own, 'bad key')).toEqual({ ok: false })
+-    expect(saveApiKey).not.toHaveBeenCalled()
+-    expect(await save(own, 'sk-test')).toEqual({ ok: true })
++    await expect(electron.handlers.get(WELCOME_IPC.skip)!({ sender: {}, senderFrame: {} })).rejects.toThrow('unowned frame')
+     await electron.handlers.get(WELCOME_IPC.skip)!(own)
+     expect(skip).toHaveBeenCalledOnce()
+-    const copy = electron.handlers.get(WELCOME_IPC.copyLink)!
+-    await expect(copy({ ...own, senderFrame: {} }, 'attempt')).rejects.toThrow('unowned frame')
+-    await expect(copy(own, 42)).rejects.toThrow('invalid attempt')
+-    await copy(own, 'attempt')
+-    expect(copySignInLink).toHaveBeenCalledExactlyOnceWith('attempt')
+     window.once.mock.calls[0]![1]()
+     expect(electron.handlers.size).toBe(0)
+   })
+@@ -162,20 +139,20 @@ describe('desktop welcome window', () => {
+     const previous = createWindow()
+     const current = createWindow()
+     electron.create.mockReturnValueOnce(previous).mockReturnValueOnce(current)
+-    const previousStart = vi.fn(operations.startSignIn)
+-    const currentStart = vi.fn(operations.startSignIn)
+-    await openWelcomeWindow(resolveDesktopLocale('en'), { ...operations, startSignIn: previousStart })
+-    const previousHandler = electron.handlers.get(WELCOME_IPC.start)!
++    const previousSkip = vi.fn(operations.skip)
++    const currentSkip = vi.fn(operations.skip)
++    await openWelcomeWindow(resolveDesktopLocale('en'), { ...operations, skip: previousSkip })
++    const previousHandler = electron.handlers.get(WELCOME_IPC.skip)!
+     const previousSender = { sender: previous.webContents, senderFrame: previous.webContents.mainFrame }
+-    await openWelcomeWindow(resolveDesktopLocale('en'), { ...operations, startSignIn: currentStart })
+-    const currentHandler = electron.handlers.get(WELCOME_IPC.start)!
++    await openWelcomeWindow(resolveDesktopLocale('en'), { ...operations, skip: currentSkip })
++    const currentHandler = electron.handlers.get(WELCOME_IPC.skip)!
+     await expect(previousHandler(previousSender)).rejects.toThrow('unowned frame')
+     await expect(currentHandler(previousSender)).rejects.toThrow('unowned frame')
+     previous.once.mock.calls[0]![1]()
+-    expect(electron.handlers.get(WELCOME_IPC.start)).toBe(currentHandler)
++    expect(electron.handlers.get(WELCOME_IPC.skip)).toBe(currentHandler)
+     await currentHandler({ sender: current.webContents, senderFrame: current.webContents.mainFrame })
+-    expect(currentStart).toHaveBeenCalledOnce()
+-    expect(previousStart).not.toHaveBeenCalled()
++    expect(currentSkip).toHaveBeenCalledOnce()
++    expect(previousSkip).not.toHaveBeenCalled()
+     current.once.mock.calls[0]![1]()
+     expect(electron.handlers.size).toBe(0)
+   })
+@@ -187,24 +164,3 @@ describe('desktop welcome window', () => {
+     expect(needsWelcome({ loggedIn: true, hasApiKey: true })).toBe(false)
+   })
+ })
+-
+-it('accepts only permitted event fields and reads the current policy over IPC', async () => {
+-  const window = createWindow()
+-  electron.create.mockReturnValue(window)
+-  const analytics = vi.fn(async () => {})
+-  let enabled = true
+-  await openWelcomeWindow(resolveDesktopLocale('en'), { ...operations, analytics, analyticsEnabled: async () => enabled })
+-  const own = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+-  const policy = electron.handlers.get(WELCOME_IPC.analyticsEnabled)!
+-  expect(await policy(own)).toBe(true)
+-  enabled = false
+-  expect(await policy(own)).toBe(false)
+-  const report = electron.handlers.get(WELCOME_IPC.analytics)!
+-  await report(own, 'auth_page_click', { button_name: 'api-key' })
+-  expect(analytics).toHaveBeenLastCalledWith('auth_page_click', { button_name: 'api-key' })
+-  await expect(report(own, 'auth_page_click', { button_name: 'api-key', token: 'private' })).rejects.toThrow('invalid analytics')
+-  await expect(report(own, 'desktop_app_launch', {})).rejects.toThrow('invalid analytics')
+-  await expect(report(own, 'auth_page_view', null)).rejects.toThrow('invalid analytics')
+-  await report(own, 'api_key_save_click', {})
+-  expect(analytics).toHaveBeenLastCalledWith('api_key_save_click', {})
+-})
 diff --git a/apps/web/index.html b/apps/web/index.html
 index f5c2ffac06..9620b5705f 100644
 --- a/apps/web/index.html
