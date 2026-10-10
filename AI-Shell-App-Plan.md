@@ -27,13 +27,13 @@
 | 需求 | 必须改源码? | 路径(经 0.2.1 代码核验修正) |
 |------|-----------|--------------------------|
 | 品牌文案/图标(壳层) | ❌ | 构建后**产物级资产替换**(实测通过,见 §2.1) |
-| 插件预装 | ❌ | **运行期首启安装**(payload 随产物携带,装进用户 profile) |
+| 插件预装 | ⚠️ 入口半 | **运行期首启安装**(payload 随产物携带,装进用户 profile);首启锁内需要**一个入口缝**(`applyRelease` 内 5 行守卫+调用,见 D5) |
 | 遥测关闭 | ⚠️ 半 | patch 三行禁用(配置层)+ **主进程一行 env 置位**(官方总开关,源码;因打包态 env 不可注入,见下) |
 | 数据目录 ~/.aishell | ✅ | **`DSH_HOME_DIR_NAME` 常量改源码**(核验结论:DSH_HOME env 覆盖仅 dev 态可用——dev.ts 显式注入;打包态主进程由 launchd/explorer 启动,无 env 注入机制) |
-| Welcome 行为 | ✅ | **`needsWelcome` 短路改源码**(核验结论:hasApiKey 查的是凭据后端真实 key 走 HOST RPC,非 settings 配置层——"配置预设短路"机制上不成立) |
+| Welcome 行为 | ✅ | **`needsWelcome` 短路改源码** + 启动读只取 locale(核验结论:hasApiKey 查的是凭据后端真实 key 走 HOST RPC,非 settings 配置层;完整 welcome 读依赖官方账号插件 RPC,我们的 profile 没有——A1 实测修复) |
 | Linux 平台支持 | ✅ | 官方类型/目标集硬编码 mac/win |
 
-**修正后的 D 值:≈ 4**(Linux patch + DSH_HOME_DIR_NAME + Welcome 短路 + 遥测置位一行,均为最小单点改动)。D→0 不可达;**D 最小化仍是优化方向,但以"D≈4 且每处可审计"为工程现实目标**。
+**修正后的 D 值:= 5**(A1 实测定案:Linux patch + DSH_HOME_DIR_NAME + Welcome 短路 + 遥测置位一行 + 预装入口缝,均为最小单点改动,逐一枚举于 `builder/dset/MANIFEST.md`)。D→0 不可达;**D 最小化仍是优化方向,以"D=5 且每处可审计"为工程现实目标**。
 
 **结论:除了 Linux,一切皆可外置。架构由此定为三层。**
 
@@ -116,13 +116,13 @@
   ① **官方总开关**:主进程源码一行 `process.env.DSH_TELEMETRY_DISABLED = '1'`(spawn Host 前置位;不能靠启动 env 注入——打包态无注入机制,与 DSH_HOME 同因);
   ② `session-telemetry-otel` + `desktop-product-telemetry` + `product-analytics` 三行显式 disable(profile patch 层,键级替换,Loader 会 dispose 被禁 fiber);
   验收以**抓包无官方遥测域名**为准;
-- Welcome 行为:官方门槛是 `!loggedIn && !hasApiKey`,其中 hasApiKey 查**凭据后端真实 key**(HOST RPC 的 credentials.describe),非配置层——**配置预设短路已证伪**(0.2.1 代码核验,见 R3),采用源码级短路(并入 D≈4)。
+- Welcome 行为:官方门槛是 `!loggedIn && !hasApiKey`,其中 hasApiKey 查**凭据后端真实 key**(HOST RPC 的 credentials.describe),非配置层——**配置预设短路已证伪**(0.2.1 代码核验,见 R3),采用源码级短路 + 启动读只取 locale(并入 D=5,A1 实测:完整 welcome 读依赖官方账号插件 RPC,我们的 profile 没有,首启必挂)。
 
 ### 2.4 底座跟随:tag + 单 patch
 
 - `base/` 仓 = 官方 tag 只读镜像(自动同步脚本,零人工);
 - Linux patch(唯一源码改动)以 rebase 维护;官方哪天自行支持 Linux,**删 patch 即跟上,零成本响应**(不主动反向贡献——精力优先,不赌上游评审节奏);
-- 每次跟随的动作:拉 tag → rebase 一个 patch → 重跑验证(§4)。
+- 每次跟随的动作:拉 tag → `builder/dset/apply.sh`(哪片失败 rebase 哪片)→ 重跑验证(§4)。
 
 ---
 
@@ -141,7 +141,7 @@ aishell-dsh-plugins   插件源码仓(产出 tgz 供 dist 收录)
 | dist | 常规开发;独立语义化版本线;发版 = 新 payload/资产 |
 | plugins | 分支 → PR → owner 合入(现行规矩) |
 
-**产物命名**:`ai-shell-<dist版本>+base<底座tag>-<平台>.tar.gz`——两个版本正交、可追溯、可回滚组合。
+**产物命名**:`ai-shell-<dist版本>-<平台>.tar.gz`(A2 定案:文件名只带 dist 版本;底座 tag 记录于 payload manifest 与构建日志,组合可追溯性不丢)。
 
 **官方发行机制的硬约束(builder 设计必须遵守,实测教训)**:
 - 官方打包链的发行设置(appId/签名/更新 feed)**只认 `apps/desktop/.env.*` dotenv 文件**,ambient 环境变量中的 `DSH_DESKTOP_*` 会被正则过滤丢弃——builder 注入任何发行配置必须写 dotenv 文件,不走 env;
@@ -170,10 +170,10 @@ aishell-dsh-plugins   插件源码仓(产出 tgz 供 dist 收录)
 |---|------|------|------|
 | R1 | asar 重封体积膨胀(实测 142→370MB) | 中 | 机制已实证;压缩/增量方案在 builder 实现时落地 |
 | R2 | dsh 树 digest 硬边界 | 已消 | 实测确认边界;设计已自洽(不往 dsh 树注入) |
-| R3 | ~~配置注入对 Welcome 短路不生效~~ 已证伪并修正:hasApiKey 查凭据后端非配置层,配置预设短路**机制不成立**(0.2.1 代码核验) | 已消 | Welcome 短路改为源码级 `needsWelcome` 硬编码(并入 D≈4)。注:welcome-backend.ts 中确有 aishell profile 特判注释,但经 `git log -S` 追溯为本方本地定制提交(非上游)——Welcome 改造归入本方案的 D≈4 定制面 |
+| R3 | ~~配置注入对 Welcome 短路不生效~~ 已证伪并修正:hasApiKey 查凭据后端非配置层,配置预设短路**机制不成立**(0.2.1 代码核验) | 已消 | Welcome 短路改为源码级 `needsWelcome` 硬编码 + locale-only 启动读(并入 D=5)。注:welcome-backend.ts 中确有 aishell profile 特判注释,但经 `git log -S` 追溯为本方本地定制提交(非上游)——Welcome 改造归入本方案的 D=5 定制面 |
 | R4 | 官方钩子挂载点(afterPack 等)版本间变动 | 低 | 跟随验证立即暴露;钩子面极小 |
 | R5 | `--offline` payload 自包含清单漂移(插件升级引入新依赖) | 低 | dist 发版流程强制闭包重生成 + 离线安装测试 |
-| R6 | 双版本矩阵管理(dist × base) | 低 | 产物命名双版本;CI 锁定已验证组合 |
+| R6 | 双版本矩阵管理(dist × base) | 低 | dist 版本在文件名,base tag 在 manifest/日志;CI 锁定已验证组合 |
 | R7 | 签名证书周期(EV/Developer ID) | 高(外部依赖) | 证书申请应立即发起,不阻塞主线(先 unsigned 内测) |
 | R8 | 团队从现行形态迁移到本架构的过渡成本 | 中 | 见 §6 迁移注 |
 | R9 | 关键链路单点知识(打包/预装/hcloud 操作在个人脑里) | 中 | C2:知识文档化 + 双人备份 |
@@ -296,6 +296,8 @@ aishell-dsh-plugins   插件源码仓(产出 tgz 供 dist 收录)
 
 ## 10. 一句话总结
 
-> **底座最小改动(D≈4:Linux patch + DSH_HOME 常量 + Welcome 短路 + 遥测置位,每处单点可审计),品牌走产物级资产替换,插件走运行期预装,产品仓独立发版,跟随 = 切 tag + rebase 四点 + 重跑验证。**
+> **底座最小改动(D=5:Linux patch + DSH_HOME 常量 + Welcome 短路 + 遥测置位 + 预装入口缝,每处单点可审计,枚举于 builder/dset/MANIFEST.md),品牌走产物级资产替换,插件走运行期预装,产品仓独立发版,跟随 = 切 tag + apply.sh 重放补丁 + 重跑验证。**
 
 衡量本方案的唯一标尺:**D(官方源码改动文件数)是否趋近于零、每次官方演进我们的响应是否趋近于"重跑"而非"重解冲突"**。
+
+> 实现期修订记录:A1 落地后 D 定案为 5(§0 表);Welcome 短路扩展为 locale-only 启动读(§2.3);产物命名简化为单 dist 版本(§3,2026-10-10)。本方案随实现持续修订,修订处均标注来源阶段。
