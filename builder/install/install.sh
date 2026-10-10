@@ -12,7 +12,7 @@
 #   ai-shell-<dist-version>+base<base-tag>-linux-x64.tar.gz (+ .sha256 sidecar)
 set -euo pipefail
 
-BUCKET_BASE="${AISHELL_BUCKET_BASE:-https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell}"
+BUCKET_BASE="${AISHELL_BUCKET_BASE:-https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell}"
 # Release directory: 'latest' (default) or a dist version directory such as
 # '0.1.0-alpha.1' to pin a specific release. The directory identifies the
 # version; the tarball filename is fixed.
