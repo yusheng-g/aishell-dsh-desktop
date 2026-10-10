@@ -70,7 +70,17 @@ pkg = {
     'dsh': {'profile': {'bundles': ['@huaweicloud/aishell-dsh-base']}},
 }
 open(f'{profile}/package.json', 'w').write(json.dumps(pkg, indent=2) + '\n')
-HOST_STANDIN = os.environ.get('AISHELL_OFFICIAL_TREE', os.path.abspath('resources/runtime/host/node_modules'))
+# The official-tree stand-in for @deepseek-ai/* peers comes from the
+# preinstaller's materialized copy (~/.aishell/.official-tree/<version>/ from
+# any verified artifact); override with AISHELL_OFFICIAL_TREE.
+import os
+HOST_STANDIN = os.environ.get('AISHELL_OFFICIAL_TREE')
+if not HOST_STANDIN:
+    import glob as _g
+    cands = sorted(_g.glob(os.path.expanduser('~/.aishell/.official-tree/*/@deepseek-ai')))
+    HOST_STANDIN = cands[-1] if cands else ''
+if not HOST_STANDIN:
+    raise SystemExit('no official-tree stand-in: run any verified artifact once (preinstall materializes ~/.aishell/.official-tree), or set AISHELL_OFFICIAL_TREE')
 workspace = ['packages:', '  - .', '', 'nodeLinker: hoisted', 'autoInstallPeers: false', '', 'overrides:']
 for name, spec in sorted(manifest['overrides'].items()):
     workspace.append(f"  {json.dumps(name)}: {json.dumps(spec)}")
