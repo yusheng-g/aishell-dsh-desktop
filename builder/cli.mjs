@@ -181,7 +181,17 @@ function swapAsarBrand(args, appDir) {
   cpSync(join(DIST_REPO, 'assets', 'welcome-brand.svg'), brandSvg)
 
   const beforeSize = statSync(asarPath).size
-  execFileSync('node', [asarBin, 'pack', stage, asarPath])
+  // Repack with the official unpack split (electron-builder's asarUnpack rules):
+  // native binaries and the libreoffice-kit platform dir stay OUTSIDE the
+  // archive, or the repack double-stores them (135→355MB measured) and the
+  // desktop-runtime digest layout drifts from the official shape.
+  execFileSync('node', [asarBin, 'pack',
+    '--unpack', '**/*.{node,dylib,dll,so,exe}',
+    '--unpack', '**/*.so.*',
+    '--unpack', '**/spawn-helper',
+    '--unpack', '**/@vscode/ripgrep-*/bin/rg',
+    '--unpack', '**/node_modules/@deepseek-ai/libreoffice-kit-linux-x64/**/*',
+    stage, asarPath])
   const afterSize = statSync(asarPath).size
   rmSync(stage, { recursive: true, force: true })
   record(`  brand: asar swapped (${(beforeSize / 1048576).toFixed(1)} → ${(afterSize / 1048576).toFixed(1)} MB, ${countOccurrences(after, 'AI Shell')} AI Shell strings)`)

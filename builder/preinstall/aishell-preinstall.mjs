@@ -36,10 +36,14 @@ function payloadDir() {
 
 /**
  * Entry from the D5 seam (default or named export).
+ * A1 progress feedback (plan §2.2): every line goes to stdout — the official
+ * startup surfaces main-process console output, so the first-launch install
+ * is observable instead of a silent wait. The full loading-page progress UI
+ * is deferred to the product track (asar renderer layer).
  * @param {{ profileDir: string, node?: string, pnpm?: string, log?: (line: string) => void }} options
  */
 export async function preinstall(options) {
-  const { profileDir, log = () => {} } = options
+  const { profileDir, log = (line) => console.log(line) } = options
   const dir = payloadDir()
   const manifestPath = join(dir, 'aishell-payload-manifest.json')
   if (!existsSync(manifestPath)) throw new Error('aishell preinstall: payload manifest missing')
@@ -78,6 +82,7 @@ export async function preinstall(options) {
   writeProfileManifest(profileDir, pluginDeps, peers, manifest)
   const officialTree = materializeOfficialTree(homeOf(profileDir), manifest.peers)
   writeProfileWorkspace(profileDir, manifest, officialTree)
+  writeCompliancePatch(profileDir)
 
   // Bundled pnpm + node from the packaged runtime (the same ones main.ts
   // resolves for the Host); --offline because the payload is self-contained.
@@ -148,6 +153,55 @@ function copyTree(from, to) {
 
 function dirnameOf(p) { return p.slice(0, p.lastIndexOf('/')) }
 
+/**
+ * Compliance (plan §2.3): disable every telemetry row the official bundles
+ * mount for the desktop profile. The D4 source patch sets the master switch
+ * (DSH_TELEMETRY_DISABLED), which readProfilePatches turns into a disable of
+ * the `session-telemetry-otel` row; the web-app bundle's
+ * `desktop-product-telemetry` and `product-analytics` rows are NOT covered by
+ * that switch (their own `disabled` expressions key off the profile name), so
+ * the profile's user patch layer carries the row-level disables. Rows a future
+ * official base no longer carries are ignored by the loader (id-targeted).
+ * @param {string} profileDir - Desktop plugin profile directory.
+ */
+function writeCompliancePatch(profileDir) {
+  const patchPath = join(profileDir, 'cordis.patch.yml')
+  const rows = [
+    { id: 'session-telemetry-otel', disabled: true },
+    { id: 'desktop-product-telemetry', disabled: true },
+    { id: 'product-analytics', disabled: true },
+  ]
+  // Preserve any user edits made before our first run: merge by row id,
+  // our disable wins only for the three telemetry rows.
+  let existing = []
+  if (existsSync(patchPath)) {
+    try { existing = parseSimpleYamlRows(readFileSync(patchPath, 'utf8')) } catch { existing = [] }
+  }
+  const merged = new Map()
+  for (const row of existing) merged.set(row.id, row)
+  for (const row of rows) merged.set(row.id, { ...merged.get(row.id), ...row })
+  const body = [...merged.values()]
+    .map(row => `- id: ${row.id}\n${row.disabled === true ? '  disabled: true\n' : ''}`)
+    .join('')
+  writeFileSync(patchPath, `# AI Shell compliance layer: telemetry rows disabled at the profile patch level.\n${body}`)
+}
+
+/** Extract `- id: <x>` rows from the user's existing patch file (best effort). */
+function parseSimpleYamlRows(text) {
+  const rows = []
+  let current = undefined
+  for (const line of text.split('\n')) {
+    const m = /^- id:\s*(\S+)\s*$/.exec(line)
+    if (m !== null) {
+      current = { id: m[1] }
+      rows.push(current)
+    } else if (current !== undefined && /^\s+disabled:\s*true\s*$/.test(line)) {
+      current.disabled = true
+    }
+  }
+  return rows.filter(row => row.id !== undefined)
+}
+
 /** aishell home from a profile directory: ~/.aishell/profiles/<name>/. */
 function homeOf(profileDir) {
   return join(profileDir, '..', '..')
@@ -212,7 +266,10 @@ function run(node, args, log) {
     // The bundled bin/node wrapper execs $DSH_DESKTOP_NODE_EXECUTABLE (the
     // Electron binary in Node mode) — the same environment contract the
     // official desktopNodeEnvironment() uses for Host children.
-    execFile(node, args, {
+    // stdio pipe with live listeners: pnpm's package progress lines stream
+    // to the log (first-launch observability) instead of landing in a
+    // buffer the user never sees.
+    const child = execFile(node, args, {
       maxBuffer: 64 << 20,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_DESKTOP_NODE_EXECUTABLE: process.execPath },
     }, (error, _stdout, stderr) => {
@@ -223,6 +280,15 @@ function run(node, args, log) {
       }
       resolvePromise()
     })
+    child.stdout?.on('data', (chunk) => {
+      for (const line of String(chunk).split('\n')) {
+        // Progress lines only (Packages:, Progress:, Done, +/- additions);
+        // full tarball listings would flood the log.
+        if (/^(Packages:|Progress:|Done|[-+]+)/.test(line) && line.trim() !== '') {
+          log(`  ${line.trim()}`)
+        }
+      }
+    })
   })
 }
 
@@ -231,8 +297,17 @@ function run(node, args, log) {
 // module through a dynamic import whose URL is not argv[1]; argv ends with
 // the executable name, which never matches this file's basename.
 if (process.argv[1] !== undefined && process.argv[1].endsWith('aishell-preinstall.mjs')) {
-  const profileDir = process.argv[2]
-  if (profileDir === undefined) throw new Error('usage: aishell-preinstall.mjs <profileDir>')
+  const [profileDir, mode] = [process.argv[2], process.argv[3]]
+  if (profileDir === undefined) throw new Error('usage: aishell-preinstall.mjs <profileDir> [--rollback]')
+  if (mode === '--rollback') {
+    // A1 stub (plan §8): the stamp carries lastGoodDigest from verified-good
+    // sessions; the actual payload rollback lands with the release-governance
+    // track (C3), which owns versioned payload archives to roll back to.
+    const stamp = safeJson(join(profileDir, STAMP_FILENAME))
+    const last = stamp?.lastGoodDigest ?? '(none recorded yet)'
+    console.error(`aishell preinstall --rollback: not implemented in A1 (lastGoodDigest on record: ${String(last).slice(0, 12)}…); see the C3 release-governance task`)
+    process.exit(1)
+  }
   void preinstall({ profileDir, log: line => console.log(line) }).catch(error => {
     console.error(error)
     process.exit(1)
