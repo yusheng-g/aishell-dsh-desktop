@@ -67,7 +67,7 @@ pkg = {
     'private': True,
     'dependencies': deps,
     'peerDependencies': peers,
-    'dsh': {'profile': {'bundles': ['@huaweicloud/aishell-dsh-base']}},
+    'dsh': {'profile': {'bundles': ['@huaweidevtools/aishell-dsh-base']}},
 }
 open(f'{profile}/package.json', 'w').write(json.dumps(pkg, indent=2) + '\n')
 # The official-tree stand-in for @deepseek-ai/* peers comes from the
@@ -98,7 +98,7 @@ rm -rf "$FRESH_HOME"
 
 echo
 echo "== plugin presence =="
-ls node_modules/@huaweicloud/ | sort
-N=$(ls node_modules/@huaweicloud/ | wc -l)
+ls node_modules/@huaweidevtools/ | sort
+N=$(ls node_modules/@huaweidevtools/ | wc -l)
 [ "$N" -ge 6 ] || { echo "expected 6 plugin packages, found $N" >&2; exit 1; }
 echo "offline dry-run OK ($N plugin packages present)"

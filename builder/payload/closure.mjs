@@ -138,7 +138,7 @@ function computeClosure(index, pluginManifests) {
   const direct = new Map()
   for (const manifest of pluginManifests) {
     for (const [name, spec] of Object.entries(manifest.dependencies ?? {})) {
-      if (name.startsWith('@huaweicloud/')) continue
+      if (name.startsWith('@huaweidevtools/')) continue
       // @deepseek-ai/* deps (e.g. dsh-mcp-client declared as a plain dependency)
       // still resolve against the official install tree — record them as peers
       // so the profile manifest never ships a competing version (plan §2.2).
@@ -179,12 +179,12 @@ function computeClosure(index, pluginManifests) {
     const manifest = readManifest(resolved.dir)
     closure.set(name, { version: resolved.version, dir: resolved.dir, spec: direct.get(name) })
     for (const [child, childSpec] of Object.entries(manifest.dependencies ?? {})) {
-      if (child.startsWith('@huaweicloud/') || child.startsWith('@types/')) continue
+      if (child.startsWith('@huaweidevtools/') || child.startsWith('@types/')) continue
       if (PEER_DOMAIN.test(child)) { peerDomainNames.add(child); continue }
       queue.push([child, childSpec])
     }
     for (const [child, childSpec] of Object.entries(manifest.optionalDependencies ?? {})) {
-      if (child.startsWith('@huaweicloud/') || child.startsWith('@types/')) continue
+      if (child.startsWith('@huaweidevtools/') || child.startsWith('@types/')) continue
       if (PEER_DOMAIN.test(child)) { peerDomainNames.add(child); continue }
       queue.push([child, childSpec])
     }

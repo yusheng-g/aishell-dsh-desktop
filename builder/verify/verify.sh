@@ -82,8 +82,8 @@ if grep -q 'dsh web: http' "$LOG"; then ok "smoke: Host ready ($(grep -m1 -o 'ds
 sleep 10
 if grep -q 'Web request failed' "$LOG"; then bad "welcome: Web request failed present"; else ok "welcome: no Web request failed"; fi
 
-if [ -d "$PROFILE/node_modules/@huaweicloud" ] \
-  && [ "$(ls "$PROFILE/node_modules/@huaweicloud" | wc -l)" -ge 6 ]; then
+if [ -d "$PROFILE/node_modules/@huaweidevtools" ] \
+  && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 6 ]; then
   ok "preinstall: six plugin packages present"
 else
   bad "preinstall: plugin packages missing under $PROFILE"

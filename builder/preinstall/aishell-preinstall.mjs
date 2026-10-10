@@ -217,7 +217,7 @@ function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
   }
   // Preserve the official bundle list; ensure the aishell aggregate is mounted.
   const dsh = { ...(pkg.dsh ?? {}), profile: { ...(pkg.dsh?.profile ?? {}) } }
-  dsh.profile.bundles = [...new Set([...(dsh.profile.bundles ?? []), '@huaweicloud/aishell-dsh-base'])]
+  dsh.profile.bundles = [...new Set([...(dsh.profile.bundles ?? []), '@huaweidevtools/aishell-dsh-base'])]
   pkg.dsh = dsh
   writeFileSync(manifestPath, `${JSON.stringify(pkg, undefined, 2)}\n`)
 }
