@@ -1,0 +1,240 @@
+#!/usr/bin/env node
+/**
+ * aishell payload preinstaller (A1 Phase 4).
+ *
+ * Shipped in extraResources next to the payload manifest; called from the D5
+ * seam inside the profile-init lock (applyRelease), before the Host starts.
+ *
+ * Stamp law (plan §2.2, non-negotiable):
+ *   ~/.aishell/profiles/web/.aishell-preinstall-stamp
+ *     absent  → run preinstall, whatever else the profile contains;
+ *     present → compare digest; differs → reinstall (update path);
+ *               equals → skip.
+ * Never read package.json existence — official initProfile creates it inside
+ * the same lock before this call, so existence proves nothing.
+ *
+ * Offline law (plan §2.2): the payload is fully self-contained. Every registry
+ * range is pinned to a payload tgz by workspace overrides, and the
+ * @deepseek-ai/* domain links into the packaged official tree so plugins and
+ * the Host share one version (verified: fresh HOME + bundled pnpm 11.7 +
+ * --offline installs 22 packages, dsh-mcp-client resolves to the tree version).
+ */
+
+import { execFile } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const STAMP_FILENAME = '.aishell-preinstall-stamp'
+
+/** @returns {string} Payload directory; extraResources is stable in the packaged app. */
+function payloadDir() {
+  if (process.resourcesPath === undefined) {
+    throw new Error('aishell preinstall: no resourcesPath — not running inside the packaged app')
+  }
+  return join(process.resourcesPath, 'aishell-payload')
+}
+
+/**
+ * Entry from the D5 seam (default or named export).
+ * @param {{ profileDir: string, node?: string, pnpm?: string, log?: (line: string) => void }} options
+ */
+export async function preinstall(options) {
+  const { profileDir, log = () => {} } = options
+  const dir = payloadDir()
+  const manifestPath = join(dir, 'aishell-payload-manifest.json')
+  if (!existsSync(manifestPath)) throw new Error('aishell preinstall: payload manifest missing')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  const digest = manifest.digest
+
+  const stampPath = join(profileDir, STAMP_FILENAME)
+  if (existsSync(stampPath)) {
+    const stamp = safeJson(stampPath)
+    if (stamp !== undefined && stamp.digest === digest) {
+      log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…), skipping`)
+      return
+    }
+    if (stamp !== undefined) {
+      log(`aishell preinstall: digest changed (${stamp.digest.slice(0, 12)}… → ${digest.slice(0, 12)}…), reinstalling`)
+    }
+  }
+
+  // Profile manifest: official web bundles stay (they are the official profile's
+  // own template), plus plugin file: deps and @deepseek-ai/* peers. The payload
+  // tgz are linked into the profile so the relative file: specs resolve.
+  const profilePayloadDir = join(profileDir, 'aishell-payload')
+  rmSync(profilePayloadDir, { recursive: true, force: true })
+  mkdirSync(profilePayloadDir, { recursive: true })
+  for (const entry of [...manifest.plugins, ...manifest.closure]) {
+    symlinkSync(join(dir, entry.file), join(profilePayloadDir, entry.file))
+  }
+  const pluginDeps = {}
+  for (const entry of manifest.plugins) {
+    pluginDeps[entry.name] = `file:./aishell-payload/${entry.file}`
+  }
+  const peers = {}
+  for (const p of manifest.peers) {
+    if (p.source === 'official-tree') peers[p.name] = '*'
+  }
+  writeProfileManifest(profileDir, pluginDeps, peers, manifest)
+  const officialTree = materializeOfficialTree(homeOf(profileDir), manifest.peers)
+  writeProfileWorkspace(profileDir, manifest, officialTree)
+
+  // Bundled pnpm + node from the packaged runtime (the same ones main.ts
+  // resolves for the Host); --offline because the payload is self-contained.
+  // Run pnpm via the bundled node binary, not process.execPath: this module
+  // runs inside the Electron main process, and spawning the Electron binary
+  // as a child would start another app instance instead of plain Node.
+  const pnpm = options.pnpm ?? join(process.resourcesPath, 'runtime', 'pnpm', 'bin', 'pnpm.mjs')
+  const node = options.node ?? join(process.resourcesPath, 'runtime', 'bin', 'node')
+  log(`aishell preinstall: pnpm --offline into ${profileDir}`)
+  await run(node, [pnpm, 'install', '--offline', '--ignore-scripts', '--dir', profileDir], log)
+
+  writeStamp(stampPath, digest)
+  log(`aishell preinstall: installed ${manifest.plugins.length} plugins (${digest.slice(0, 12)}…)`)
+}
+
+/**
+ * Materialize the @deepseek-ai/* peers from the packaged official tree into
+ * ~/.aishell/.official-tree/<version>/ so pnpm can link real directories.
+ *
+ * The full official tree lives inside app.asar (the Host's install anchor).
+ * This Electron process reads asar fine, but symlinks pointing INTO an asar
+ * do not resolve for the pnpm child (ENOTDIR when the path crosses the
+ * archive file), so the peer packages are copied out once per base version
+ * and linked from there. The Host itself keeps resolving through its own
+ * install-anchor BFS — the copies only serve pnpm's offline resolution.
+ *
+ * @param {string} home - aishell home (~/.aishell).
+ * @param {ReadonlyArray<{name: string, source: string}>} peers - manifest peers.
+ * @returns {string} Directory whose children are the copied packages.
+ */
+function materializeOfficialTree(home, peers) {
+  if (process.resourcesPath === undefined) {
+    throw new Error('aishell preinstall: no resourcesPath — not running inside the packaged app')
+  }
+  const asarTree = join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules')
+  const version = JSON.parse(readFileSync(join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')).version
+  const out = join(home, '.official-tree', version)
+  let complete = false
+  try {
+    complete = peers.every(p => existsSync(join(out, p.name, 'package.json')))
+  } catch { complete = false }
+  if (!complete) {
+    rmSync(out, { recursive: true, force: true })
+    mkdirSync(out, { recursive: true })
+    for (const p of peers) {
+      if (p.source !== 'official-tree') continue
+      const from = join(asarTree, p.name)
+      if (!existsSync(join(from, 'package.json'))) continue
+      const to = join(out, p.name)
+      mkdirSync(dirnameOf(to), { recursive: true })
+      // fs.cpSync cannot recurse from inside an asar (its directory walk
+      // crosses the archive boundary); a manual walk reads and writes file
+      // by file, which the Electron fs layer handles fine.
+      copyTree(from, to)
+    }
+  }
+  return out
+}
+
+/** Recursive copy that works from asar sources: readdir + copyFileSync. */
+function copyTree(from, to) {
+  mkdirSync(to, { recursive: true })
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (entry.isDirectory()) copyTree(join(from, entry.name), join(to, entry.name))
+    else copyFileSync(join(from, entry.name), join(to, entry.name))
+  }
+}
+
+function dirnameOf(p) { return p.slice(0, p.lastIndexOf('/')) }
+
+/** aishell home from a profile directory: ~/.aishell/profiles/<name>/. */
+function homeOf(profileDir) {
+  return join(profileDir, '..', '..')
+}
+
+/** Merge our deps/peers into the profile's existing official manifest (createPluginProfile wrote it first). */
+function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
+  const manifestPath = join(profileDir, 'package.json')
+  let pkg = safeJson(manifestPath) ?? { name: 'dsh-profile-web', private: true, dependencies: {} }
+  pkg = { ...pkg, dependencies: { ...(pkg.dependencies ?? {}), ...pluginDeps } }
+  if (Object.keys(peers).length > 0) {
+    pkg = { ...pkg, peerDependencies: { ...(pkg.peerDependencies ?? {}), ...peers } }
+  }
+  // Preserve the official bundle list; ensure the aishell aggregate is mounted.
+  const dsh = { ...(pkg.dsh ?? {}), profile: { ...(pkg.dsh?.profile ?? {}) } }
+  dsh.profile.bundles = [...new Set([...(dsh.profile.bundles ?? []), '@huaweicloud/aishell-dsh-base'])]
+  pkg.dsh = dsh
+  writeFileSync(manifestPath, `${JSON.stringify(pkg, undefined, 2)}\n`)
+}
+
+/** pnpm settings in the official profile shape, plus offline pinning overrides. */
+function writeProfileWorkspace(profileDir, manifest, officialTreeDir) {
+  const workspacePath = join(profileDir, 'pnpm-workspace.yaml')
+  const existing = existsSync(workspacePath) ? readFileSync(workspacePath, 'utf8') : ''
+  const lines = ['packages:', '  - .', '', 'nodeLinker: hoisted', 'autoInstallPeers: false', '', 'overrides:']
+  for (const [name, spec] of Object.entries(manifest.overrides ?? {})) {
+    lines.push(`  ${JSON.stringify(name)}: ${JSON.stringify(spec)}`)
+  }
+  // The @deepseek-ai/* domain: link into the packaged official tree so the
+  // Host's install-anchor BFS resolves them to the shipped version (no
+  // dual-version split, plan §2.2 / R15).
+  for (const p of manifest.peers ?? []) {
+    if (p.source !== 'official-tree') continue
+    const target = join(officialTreeDir, p.name)
+    if (!existsSync(target)) continue
+    lines.push(`  ${JSON.stringify(p.name)}: ${JSON.stringify('link:' + target)}`)
+  }
+  // Keep settings the official profile template carries that we must not lose
+  // (allowBuilds etc. are re-added by official migrations when needed).
+  const allowBuilds = /^allowBuilds:/m.exec(existing)
+  if (allowBuilds !== null) {
+    lines.push('', ...existing.slice(allowBuilds.index).trimEnd().split('\n'))
+  }
+  writeFileSync(workspacePath, `${lines.join('\n')}\n`)
+}
+
+function writeStamp(stampPath, digest) {
+  const previous = safeJson(stampPath)
+  writeFileSync(stampPath, `${JSON.stringify({
+    digest,
+    installedAt: new Date().toISOString(),
+    ...(previous?.lastGoodDigest !== undefined ? { lastGoodDigest: previous.lastGoodDigest } : {}),
+  }, undefined, 2)}\n`, { mode: 0o600 })
+}
+
+function safeJson(path) {
+  try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return undefined }
+}
+
+function run(node, args, log) {
+  return new Promise((resolvePromise, reject) => {
+    // The bundled bin/node wrapper execs $DSH_DESKTOP_NODE_EXECUTABLE (the
+    // Electron binary in Node mode) — the same environment contract the
+    // official desktopNodeEnvironment() uses for Host children.
+    execFile(node, args, {
+      maxBuffer: 64 << 20,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_DESKTOP_NODE_EXECUTABLE: process.execPath },
+    }, (error, _stdout, stderr) => {
+      if (error !== null) {
+        log(String(stderr))
+        reject(new Error(`aishell preinstall: pnpm failed (${error.message})`))
+        return
+      }
+      resolvePromise()
+    })
+  })
+}
+
+// Called directly (node aishell-preinstall.mjs <profileDir>) for testing.
+// The guard avoids import.meta/resolve: the Electron main process loads this
+// module through a dynamic import whose URL is not argv[1]; argv ends with
+// the executable name, which never matches this file's basename.
+if (process.argv[1] !== undefined && process.argv[1].endsWith('aishell-preinstall.mjs')) {
+  const profileDir = process.argv[2]
+  if (profileDir === undefined) throw new Error('usage: aishell-preinstall.mjs <profileDir>')
+  void preinstall({ profileDir, log: line => console.log(line) }).catch(error => {
+    console.error(error)
+    process.exit(1)
+  })
+}
