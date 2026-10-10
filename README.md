@@ -40,8 +40,11 @@ proved safe:
 - **Shell-layer brand swap** — locale strings, welcome wordmark, and icons in
   the packaged asar (outside the digest-protected dsh tree).
 
-Output: `builder/out/ai-shell-<dist>-<platform>.tar.gz` with a `.sha256`
-sidecar. The base tag travels in the payload manifest and the build log.
+Output: `builder/out/<dist>/ai-shell-<platform>.tar.gz` with a `.sha256`
+sidecar — the directory is the version and the filename is fixed, mirroring
+the OBS layout (`aishell/<version>/ai-shell-<platform>.tar.gz`) so publishing
+is a directory copy. The base tag travels in the payload manifest and the
+build log.
 
 Build-machine recipe (China network): [builder/BUILD-ENV.md](builder/BUILD-ENV.md) —
 mirror prefetch into the content-addressed download caches makes the chain
@@ -102,7 +105,9 @@ rebuild. Each patch dies independently when upstream absorbs its capability.
 
 - Dist versions are independent semver (plan §8); 0.x marks the
   externally-unstable stage. First release: `0.1.0-alpha.1`.
-- OBS channel layout: `aishell/<channel>/<version>/` with `.sha256`
-  sidecars; the installer defaults to the `latest` channel and verifies the
-  checksum before unpacking.
+- OBS layout: version directories side by side with a `latest/` pointer —
+  `aishell/<version>/ai-shell-<platform>.tar.gz` (+ `.sha256`) and the same
+  file set under `aishell/latest/`; the installer defaults to `latest`
+  (`AISHELL_CHANNEL=<version>` pins a release) and verifies the checksum
+  before unpacking.
 - Uploads happen only on explicit maintainer instruction.

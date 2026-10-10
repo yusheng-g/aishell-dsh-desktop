@@ -13,13 +13,12 @@
 set -euo pipefail
 
 BUCKET_BASE="${AISHELL_BUCKET_BASE:-https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell}"
-# Release channel: 'latest' (default) or a dist version directory name such as
-# '0.1.0-alpha.1' to pin a specific release.
+# Release directory: 'latest' (default) or a dist version directory such as
+# '0.1.0-alpha.1' to pin a specific release. The directory identifies the
+# version; the tarball filename is fixed.
 CHANNEL="${AISHELL_CHANNEL:-latest}"
 TARGET="${AISHELL_TARGET:-linux-x64}"
-# Artifact naming contract (builder/cli.mjs): ai-shell-<dist-version>-<platform>.
-# The base tag travels in the payload manifest and build log, not the filename.
-TARBALL="ai-shell-0.1.0-alpha.1-${TARGET}.tar.gz"
+TARBALL="ai-shell-${TARGET}.tar.gz"
 INSTALL_DIR="$HOME/.aishell-app"
 URL="${BUCKET_BASE%/}/${CHANNEL}/${TARBALL}"
 

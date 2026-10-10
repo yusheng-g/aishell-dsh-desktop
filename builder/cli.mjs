@@ -204,10 +204,15 @@ function countOccurrences(haystack, needle) {
 function renameArtifact(args, appDir) {
   const outRoot = join(DIST_REPO, 'builder', 'out')
   mkdirSync(outRoot, { recursive: true })
-  // Artifact naming (user decision 2026-10-10): dist version + platform only.
-  // The base tag stays traceable through the payload manifest and build log.
-  const name = `ai-shell-${args.dist}-${args.target}`
-  const tarPath = join(outRoot, `${name}.tar.gz`)
+  // Artifact layout (user decision 2026-10-10): the directory IS the version
+  // and the tarball filename is fixed per platform, mirroring the OBS shape
+  // (aishell/<version>/ai-shell-<platform>.tar.gz) so publishing is a
+  // directory copy. The base tag stays traceable through the payload
+  // manifest and the build log.
+  const versionDir = join(outRoot, args.dist)
+  mkdirSync(versionDir, { recursive: true })
+  const name = `ai-shell-${args.target}`
+  const tarPath = join(versionDir, `${name}.tar.gz`)
   rmSync(tarPath, { force: true })
   const parent = dirname(appDir)
   const appDirName = appDir.slice(appDir.lastIndexOf('/') + 1)

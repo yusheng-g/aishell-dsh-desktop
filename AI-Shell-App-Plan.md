@@ -141,7 +141,15 @@ aishell-dsh-plugins   插件源码仓(产出 tgz 供 dist 收录)
 | dist | 常规开发;独立语义化版本线;发版 = 新 payload/资产 |
 | plugins | 分支 → PR → owner 合入(现行规矩) |
 
-**产物命名**:`ai-shell-<dist版本>-<平台>.tar.gz`(A2 定案:文件名只带 dist 版本;底座 tag 记录于 payload manifest 与构建日志,组合可追溯性不丢)。
+**产物命名**:OBS 布局**目录即版本,文件名固定**(A2 定案,2026-10-10):
+
+```
+aishell/0.1.0-alpha.1/ai-shell-linux-x64.tar.gz(+.sha256)
+aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
+```
+
+- 压缩包文件名不带版本号——目录已标识版本,文件名恒定使安装器 URL 模板极简、各版本目录自包含(可整目录回滚/删除);
+- 底座 tag 记录于 payload manifest 与构建日志,组合可追溯性不丢。
 
 **官方发行机制的硬约束(builder 设计必须遵守,实测教训)**:
 - 官方打包链的发行设置(appId/签名/更新 feed)**只认 `apps/desktop/.env.*` dotenv 文件**,ambient 环境变量中的 `DSH_DESKTOP_*` 会被正则过滤丢弃——builder 注入任何发行配置必须写 dotenv 文件,不走 env;
@@ -237,8 +245,9 @@ aishell-dsh-plugins   插件源码仓(产出 tgz 供 dist 收录)
 
 **版本规则**:
 - dist 版本独立语义化(breaking.feature.fix);底座 tag 是组合参数不是版本来源;
+- **发布阶梯**(2026-10-10 补):`alpha.N → beta.N → rc.N → 正式`。alpha=功能未齐/接口可变;beta=功能冻结、修问题(内测扩大);rc=发布候选、只修阻塞。**0.x 阶段从简**:alpha 直达正式(0.x 本身已声明不保证兼容,套满三段仪式大于价值);三段完整阶梯留给 1.0.0 之后的正式版本;
 - **兼容矩阵**:每次 dist 发版声明"验证过的 base tag 列表",CI 锁定;产物命名 `ai-shell-<dist>+base<base>(组合可追溯);
-- **灰度**:OBS 目录式灰度(`aishell/stable/` 与 `aishell/canary/`),安装脚本默认 stable,内测用户指 canary。
+- **灰度**:OBS 目录式灰度——版本目录平铺 + `latest/` 指向当前推荐版;内测通道即"另一个目录"(如 `aishell/<beta 版>/`),安装脚本 `AISHELL_CHANNEL` 选目录,默认 `latest`。
 
 **回滚机制(补 R11)**:
 - 预装器 stamp 记录 `lastGoodDigest`——每次预装成功后更新;
