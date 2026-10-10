@@ -1,0 +1,42 @@
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index b4b8153b7f..46d9bc8332 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -1196,12 +1202,18 @@ async function main(): Promise<void> {
+   }
+   const openInitialWindow = async (): Promise<void> => {
+     if (quitting || recovery.active) return
+-    const state = await readWelcomeState()
++    // AI Shell distribution: authentication comes from the preinstalled Huawei
++    // Cloud plugin set, so the welcome entry never shows (needsWelcome is
++    // hardcoded false) and the full welcome read — which requires the official
++    // DeepSeek account plugin's RPCs — is never applicable. Only the locale
++    // preference is needed here; the readLocalePreference path makes no
++    // account or provider requests.
++    const preference = await welcomeBackend?.readLocalePreference() ?? null
+     if (isQuitting() || backend.state.phase !== 'ready') return
+-    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)
++    locale = resolveDesktopStartupLocale(preference, systemLanguages)
+     windowsLanguage = locale.id
+     refreshApplicationMenu()
+-    if (!enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
++    if (!enteredWorkspace && needsWelcome({ loggedIn: false, hasApiKey: true })) {
+       // A later login must retain its own activation policy instead of replaying startup focus.
+       raiseAfterUpdate = false
+       await showWelcome()
+diff --git a/apps/desktop/src/welcome-api.ts b/apps/desktop/src/welcome-api.ts
+index c693f385d6..13ab27e7a9 100644
+--- a/apps/desktop/src/welcome-api.ts
++++ b/apps/desktop/src/welcome-api.ts
+@@ -70,6 +70,9 @@ export interface WelcomeAuthentication {
+  * @param authentication - current account and independently stored API-key facts.
+  * @returns true only when neither authentication route is configured.
+  */
+-export function needsWelcome(authentication: WelcomeAuthentication): boolean {
+-  return !authentication.loggedIn && !authentication.hasApiKey
++export function needsWelcome(_authentication: WelcomeAuthentication): boolean {
++  // AI Shell distribution: credentials are Huawei Cloud AK/SK configured
++  // in-app by the preinstalled plugins, never through the official account or
++  // API-key flows, so the welcome entry is not needed on any route.
++  return false
+ }
