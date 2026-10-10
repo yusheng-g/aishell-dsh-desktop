@@ -66,10 +66,25 @@ chmod +x "$HOME/.local/bin/aishell"
 # Remember which release this install came from (the tarball path on OBS).
 printf '%s\n' "$CHANNEL" > "$INSTALL_DIR/.release-channel"
 
-case ":$PATH:" in
-  *":$HOME/.local/bin:"*) ;;
-  *) echo "note: add ~/.local/bin to your PATH to use the 'aishell' command" ;;
-esac
+# Make the 'aishell' command usable immediately and on future logins:
+# add ~/.local/bin to PATH in the shell profile when it is missing. Idempotent
+# (guarded by the marker comment) and only touches ~/.profile / ~/.bashrc,
+# never system files.
+ensure_path() {
+  local line='export PATH="$HOME/.local/bin:$PATH"'
+  local marker='# aishell-installer PATH'
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*) return 0 ;;
+  esac
+  for rc in "$HOME/.profile" "$HOME/.bashrc"; do
+    [ -f "$rc" ] || touch "$rc"
+    grep -qF "$marker" "$rc" || printf '\n%s\n%s\n' "$marker" "$line" >> "$rc"
+  done
+  # Current session: export so the running shell's children see it too.
+  export PATH="$HOME/.local/bin:$PATH"
+  echo "note: 'aishell' command added to PATH (restart your terminal, or run: source ~/.profile)"
+}
+ensure_path
 
 echo "Installed. Starting AI Shell…"
 exec "$HOME/.local/bin/aishell"
