@@ -204,7 +204,9 @@ function countOccurrences(haystack, needle) {
 function renameArtifact(args, appDir) {
   const outRoot = join(DIST_REPO, 'builder', 'out')
   mkdirSync(outRoot, { recursive: true })
-  const name = `ai-shell-${args.dist}+base${args.base}-${args.target}`
+  // Artifact naming (user decision 2026-10-10): dist version + platform only.
+  // The base tag stays traceable through the payload manifest and build log.
+  const name = `ai-shell-${args.dist}-${args.target}`
   const tarPath = join(outRoot, `${name}.tar.gz`)
   rmSync(tarPath, { force: true })
   const parent = dirname(appDir)

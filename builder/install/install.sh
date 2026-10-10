@@ -2,19 +2,24 @@
 # AI Shell one-click installer.
 #
 # End users run:
-#   curl -fsSL <bucket-url>/install-aishell.sh | bash
+#   curl -fsSL <bucket-url>/install.sh | bash
 #
 # Downloads the artifact tarball from the same bucket, unpacks it under
 # ~/.aishell-app, creates an `aishell` launcher on the PATH, and starts the
 # application. Linux x64 only.
+#
+# Artifact naming contract (builder/cli.mjs):
+#   ai-shell-<dist-version>+base<base-tag>-linux-x64.tar.gz (+ .sha256 sidecar)
 set -euo pipefail
 
 BUCKET_BASE="${AISHELL_BUCKET_BASE:-https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell}"
-# Release channel: 'latest' (default) or a version directory name such as
-# '0.2.1-alpha.1' to pin a specific release.
+# Release channel: 'latest' (default) or a dist version directory name such as
+# '0.1.0-alpha.1' to pin a specific release.
 CHANNEL="${AISHELL_CHANNEL:-latest}"
 TARGET="${AISHELL_TARGET:-linux-x64}"
-TARBALL="ai-shell-${TARGET}.tar.gz"
+# Artifact naming contract (builder/cli.mjs): ai-shell-<dist-version>-<platform>.
+# The base tag travels in the payload manifest and build log, not the filename.
+TARBALL="ai-shell-0.1.0-alpha.1-${TARGET}.tar.gz"
 INSTALL_DIR="$HOME/.aishell-app"
 URL="${BUCKET_BASE%/}/${CHANNEL}/${TARBALL}"
 
@@ -49,12 +54,13 @@ rm -f "/tmp/${TARBALL}"
 APP="$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop"
 chmod +x "$APP" 2>/dev/null || true
 
-# Launcher with root-sandbox handling baked in.
+# Launcher: the --no-sandbox flag is required on root accounts and is more
+# reliable than the ELECTRON_DISABLE_SANDBOX variable (recorded in
+# builder/BUILD-ENV.md).
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/aishell" <<LAUNCHER
 #!/usr/bin/env bash
-export ELECTRON_DISABLE_SANDBOX=1
-exec "$APP" "\$@"
+exec "$APP" --no-sandbox "\$@"
 LAUNCHER
 chmod +x "$HOME/.local/bin/aishell"
 

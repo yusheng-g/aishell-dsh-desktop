@@ -1,8 +1,5 @@
 node_modules/
 dist/
-resources/runtime/
-runtime/*/node_modules/
-runtime/*/pnpm-lock.yaml
-*.log
 builder/payload/out/
 builder/out/
+*.log

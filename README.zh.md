@@ -1,18 +1,32 @@
 # aishell-dsh-desktop — AI Shell 发行仓
 
 本仓是官方 DeepSeek Harness 桌面版(`deepseek-ai/deepseek-harness`)之上的
-**AI Shell 发行层**:从纯净官方 tag 构建华为云 AI Shell 产品,不 fork 官方
+**AI Shell 发行仓**:从纯净官方 tag 构建华为云 AI Shell 产品,不 fork 官方
 打包链。
 
 [English](README.md) | 中文
 
-设计方案:[AI-Shell-App-Plan.md](AI-Shell-App-Plan.md)(三层架构)·
+设计方案:[AI-Shell-App-Plan.md](AI-Shell-App-Plan.md) ·
 A1 构建器设计:[docs/a1-builder-design.md](docs/a1-builder-design.md)
+
+## 我要改…… —— 改动路由表
+
+一张表回答所有"改哪里、怎么生效、怎么验证"(方案 §9):
+
+| 我要改…… | 动哪 | 怎么生效 | 验证 |
+|---|---|---|---|
+| 品牌 / 文案 / 图标 | `assets/` | 重打包 | verify.sh 品牌 |
+| 插件功能 | 插件仓 → PR → 合入 | tgz 钉定进 `builder/payload/in/` → 重打包 | verify.sh 预装 |
+| 合规配置(遥测等) | `builder/preinstall/`(首启时写 profile patch 层) | 重打包 | 抓包检查(CI) |
+| 预装行为 / 闭包 | `builder/preinstall/`、`builder/payload/` | 重打包 + 新用户目录首启 | verify.sh 预装 |
+| 平台支持 | `builder/dset/linux-support.patch`(升 tag 时 rebase) | 重打包 | verify.sh |
+| 底座升级 | `builder/dset/MANIFEST.md`(钉定)→ rebase 补丁 → 重打包 | 重打包 | verify 全套 |
+| 安装器行为 | `builder/install/install.sh` | 发布 | 损坏包拒绝冒烟 |
 
 ## 一条命令出产物
 
 ```bash
-node builder/cli.mjs --dist <版本号>          # 如 0.1.0-a2
+node builder/cli.mjs --dist <版本号>          # 如 0.1.0-alpha.1
 ```
 
 该命令**原样驱动官方打包链**(纯净 tag → 官方构建脚本 → electron-builder),
@@ -24,8 +38,11 @@ node builder/cli.mjs --dist <版本号>          # 如 0.1.0-a2
 - **壳层品牌替换**——产物 asar 内的 locale 字符串、欢迎页字标、图标
   (digest 保护区之外的壳层)。
 
-输出:`builder/out/ai-shell-<dist>+base<base-tag>-linux-x64.tar.gz`,
-附 `.sha256` 校验文件。
+输出:`builder/out/ai-shell-<dist>-<platform>.tar.gz`,附 `.sha256` 校验
+文件。底座 tag 记录在 payload manifest 与构建日志中。
+
+构建机配方(国内网络):[builder/BUILD-ENV.md](builder/BUILD-ENV.md)——
+按内容寻址缓存做镜像预取,让打包链确定性可重跑。
 
 ## 目录结构
 
@@ -40,13 +57,15 @@ builder/
     closure.mjs       # 离线闭包生成器(store 解析、peer 铁律、digest)
     test-offline.sh   # 离线 dry-run:全新 HOME + 官方 pnpm 11.7 + 锚定 peers
   preinstall/         # 随产物 extraResources 分发的预装器(stamp 铁律)
+  install/install.sh  # 终端用户一键安装器(OBS 通道,sha256 强校验)
+  verify/verify.sh    # 方案 §4 检查 1-4 的单脚本(含 --offline 断网模式)
   out/                # 构建产物(gitignored)
 assets/               # 品牌资产:图标、欢迎页字标
-docs/                 # 评审用设计文档
-scripts/              # 旧发行脚本(A2 淘汰;见下)
-patches/              # 旧整体式补丁(已被 builder/dset/ 取代)
-resources/runtime/    # gitignored 实验树(知识已收割;A2 清理)
+docs/                 # 设计文档
 ```
+
+合规内容(遥测禁用)由预装器在首启时生成为 profile patch 层——
+**刻意不设**静态合规目录。
 
 ## D-set:五处可审计的源码偏差
 
@@ -74,24 +93,10 @@ resources/runtime/    # gitignored 实验树(知识已收割;A2 清理)
 - peer 铁律:所有 `@deepseek-ai/*` 包对产物内官方树解析(绝不进
   payload),插件与 Host 永远同版本——无双版本分裂。
 
-## 验证
+## 发版
 
-每次构建的冒烟(实测记录见 `builder/dset/NOTES.md`):
-
-1. 全新 `HOME` 启动 → Host 就绪(`dsh web: http://…`)→ 窗口出现;
-2. 首启把全部 6 个插件装进 desktop profile
-   (`~/.aishell/profiles/desktop/` 下带 digest 的 stamp);
-3. profile 内 `@deepseek-ai/dsh-mcp-client` 解析到产物内官方树版本。
-
-A1 已知边界(任务工件中有跟踪):窗口标题仍显示官方 web 文档标题
-(digest 保护的 dsh 树;产品轨由品牌插件负责)、首启暂无进度反馈 UI、
-断网重跑(§4 验证 2)待正式验证套件。
-
-## 状态
-
-A1(构建器最小原型)——进行中。完整 §4 验证套件(断网重跑、抓包、
-品牌审计)随验证工具落地;仓库重组(淘汰 `patches/`、
-`scripts/apply|build|pack|run`、`resources/runtime/`)在 A1 验收后于
-A2 进行。
-
-遗留说明:`scripts/` 与 `patches/` 早于三层架构,仅作参照保留至 A2 清理。
+- dist 版本独立语义化(方案 §8);0.x 表示对外未稳定阶段。首个版本:
+  `0.1.0-alpha.1`;
+- OBS 通道布局:`aishell/<channel>/<version>/`,附 `.sha256`;安装器默认
+  `latest` 通道,解包前强制校验;
+- 上传仅在维护者明确指令后执行。

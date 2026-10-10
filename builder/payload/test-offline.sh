@@ -32,9 +32,6 @@ PNPM_BIN="$(command -v pnpm)"
 PNPM_VER="$(pnpm --version 2>/dev/null || echo unknown)"
 if [ -f /tmp/aishell-pnpm-11/package/bin/pnpm.mjs ]; then
   PNPM_RUN=(node /tmp/aishell-pnpm-11/package/bin/pnpm.mjs)
-elif [ -x resources/runtime/node-win-x64/bin/pnpm ]; then
-  # Windows runtime pnpm cannot run on linux; keep system pnpm.
-  PNPM_RUN=("$PNPM_BIN")
 else
   PNPM_RUN=("$PNPM_BIN")
 fi
