@@ -1,127 +1,97 @@
-# aishell-dsh-desktop — AI Shell 品牌分发层
+# aishell-dsh-desktop — AI Shell 发行仓
 
-中文 | [English](README.md)
+本仓是官方 DeepSeek Harness 桌面版(`deepseek-ai/deepseek-harness`)之上的
+**AI Shell 发行层**:从纯净官方 tag 构建华为云 AI Shell 产品,不 fork 官方
+打包链。
 
-本仓库是官方 DeepSeek Harness 桌面版(`deepseek-ai/deepseek-harness` 的
-`apps/desktop`)之上的 **AI Shell 品牌分发层**:把上游壳定制为华为云
-AI Shell 的全部改动。
+[English](README.md) | 中文
+
+设计方案:[AI-Shell-App-Plan.md](AI-Shell-App-Plan.md)(三层架构)·
+A1 构建器设计:[docs/a1-builder-design.md](docs/a1-builder-design.md)
+
+## 一条命令出产物
+
+```bash
+node builder/cli.mjs --dist <版本号>          # 如 0.1.0-a2
+```
+
+该命令**原样驱动官方打包链**(纯净 tag → 官方构建脚本 → electron-builder),
+只追加两处设计验证过的安全注入:
+
+- **Payload**——华为云插件集的完全自包含离线闭包
+  (`resources/aishell-payload/`),首启时由预装器在官方 profile 初始化锁内
+  完成安装;
+- **壳层品牌替换**——产物 asar 内的 locale 字符串、欢迎页字标、图标
+  (digest 保护区之外的壳层)。
+
+输出:`builder/out/ai-shell-<dist>+base<base-tag>-linux-x64.tar.gz`,
+附 `.sha256` 校验文件。
 
 ## 目录结构
 
 ```
-patches/text-customization.patch   # 品牌与插件预置改动(相对 upstream/master)
-patches/linux-support.patch         # linux-x64/arm64 目标支持(官方只发 mac/win)
-assets/                            # 二进制品牌资产(图标、欢迎页字标)
-scripts/apply.sh                   # 把本层应用到基座检出
+builder/
+  cli.mjs             # 构建编排:dset 应用 → 官方链 → 产物后处理
+  dset/               # 相对钉定官方 tag 的五个单点补丁
+    apply.sh          # 准备纯净 tag 工作树并贴上全部补丁(幂等)
+    MANIFEST.md       # D-set 审计:官方源码偏差全量清单,计数 = 5
+  payload/
+    in/               # 来自插件仓的钉定插件 tgz(输入契约)
+    closure.mjs       # 离线闭包生成器(store 解析、peer 铁律、digest)
+    test-offline.sh   # 离线 dry-run:全新 HOME + 官方 pnpm 11.7 + 锚定 peers
+  preinstall/         # 随产物 extraResources 分发的预装器(stamp 铁律)
+  out/                # 构建产物(gitignored)
+assets/               # 品牌资产:图标、欢迎页字标
+docs/                 # 评审用设计文档
+scripts/              # 旧发行脚本(A2 淘汰;见下)
+patches/              # 旧整体式补丁(已被 builder/dset/ 取代)
+resources/runtime/    # gitignored 实验树(知识已收割;A2 清理)
 ```
 
-## 本层包含的改动(相对官方 15 个文件)
+## D-set:五处可审计的源码偏差
 
-| 领域 | 文件 | 内容 |
-|------|------|------|
-| 插件预置 | `apps/desktop/src/project-manager.ts` | dev 项目的 bundles 加入 `@huaweicloud/aishell-dsh-base`;五个插件包从同盘的 `aishell-dsh-plugins` 检出链接(存在时) |
-| 文案与品牌 | `apps/desktop/src/locale.ts`、`apps/desktop/src/main.ts` | 双语的关于/菜单/托盘/更新/欢迎页文案、About 面板名称 |
-| 文档标题 | `apps/web/vite.config.ts`、`apps/web/index.html`、`scripts/client-build-environment.ts` | 客户端默认标题 `AI Shell` |
-| 构建身份 | `apps/desktop/scripts/electron-builder-config.mjs` | productName、协议名、麦克风权限描述 |
-| 品牌资产 | `apps/desktop/resources/*`、`apps/desktop/renderer/assets/welcome-brand.svg` | AI Shell 应用图标、重渲染的 Windows 托盘图标、合成的欢迎页字标 |
+对官方源码的每一处改动都是最小单点补丁,全量枚举于
+[builder/dset/MANIFEST.md](builder/dset/MANIFEST.md):
 
-## 基座仓库
+| # | 补丁 | 要点 |
+|---|---|---|
+| D1 | linux-support | Linux 打包链 + 平台类型 |
+| D2 | home-dir | 用户数据落在 `~/.aishell` 而非 `~/.dsh` |
+| D3 | welcome | 禁用欢迎页;启动只读 locale |
+| D4 | telemetry | Host 启动前置位 `DSH_TELEMETRY_DISABLED=1` |
+| D5 | preinstall-entry | profile 初始化锁内的离线 payload 安装 |
 
-基座位于上游 `deepseek-ai/deepseek-harness` 的 fork(当前为
-`Web-Ton/deepseek-harness`)。保持 fork 的 `master` 干净,AI Shell 构建时
-在其上应用本层;上游发版先合入基线 fork,再把本层 rebase(或重新生成
-patch)到新基座上。
+跟随官方演进 = 拉新 tag → `apply.sh`(某个补丁失败就单独 rebase 它)→
+重新构建。每个补丁在官方吸收对应能力后独立删除。
 
-## 安装(最终用户)
+## 插件 payload 契约
 
-Linux x64 用户无需克隆仓库,一行命令从团队 OBS 桶安装并启动:
+- 输入:`aishell-dsh-plugins/packed/aishell/*.tgz`(tgz 生产归插件仓,
+  本仓只在 `builder/payload/in/` 钉定副本);
+- 离线铁律:所有 registry range(插件互依、外部依赖、平台子包)经
+  workspace overrides 钉到 payload 内 tgz;pnpm 11.7 的 `--offline`
+  不读缓存;
+- peer 铁律:所有 `@deepseek-ai/*` 包对产物内官方树解析(绝不进
+  payload),插件与 Host 永远同版本——无双版本分裂。
 
-```sh
-curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
-```
+## 验证
 
-安装器默认拉取 `latest/` 渠道,下载后先校验 SHA256 再解压。要钉死某个
-版本(如 `0.2.1-alpha.1`):
+每次构建的冒烟(实测记录见 `builder/dset/NOTES.md`):
 
-```sh
-AISHELL_CHANNEL=0.2.1-alpha.1 curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
-```
+1. 全新 `HOME` 启动 → Host 就绪(`dsh web: http://…`)→ 窗口出现;
+2. 首启把全部 6 个插件装进 desktop profile
+   (`~/.aishell/profiles/desktop/` 下带 digest 的 stamp);
+3. profile 内 `@deepseek-ai/dsh-mcp-client` 解析到产物内官方树版本。
 
-欢迎页只有一个"进入 AI Shell"按钮:华为云凭证不在这里配置——进入应用后,
-空白会话 hero 上的凭证入口(读取 keyring 的 AK/SK)负责认证。DeepSeek 的
-账号登录、账号 LLM、官方 API-Key LLM 五个插件行在 aishell bundle 里被
-禁用,设置页与模型页不再出现 DeepSeek 身份入口。
+A1 已知边界(任务工件中有跟踪):窗口标题仍显示官方 web 文档标题
+(digest 保护的 dsh 树;产品轨由品牌插件负责)、首启暂无进度反馈 UI、
+断网重跑(§4 验证 2)待正式验证套件。
 
-## 快速开始(构建者)
+## 状态
 
-真正重要的只有一条命令——把三个仓库克隆为同级目录(见下),然后:
+A1(构建器最小原型)——进行中。完整 §4 验证套件(断网重跑、抓包、
+品牌审计)随验证工具落地;仓库重组(淘汰 `patches/`、
+`scripts/apply|build|pack|run`、`resources/runtime/`)在 A1 验收后于
+A2 进行。
 
-```sh
-bash aishell-dsh-desktop/scripts/build.sh linux-x64 --apply
-```
-
-它会自动把本层应用到基座并产出一个可分享的 AI Shell 产物。接着:
-
-```sh
-bash aishell-dsh-desktop/scripts/run.sh linux-x64    # 启动产物做验证
-bash aishell-dsh-desktop/scripts/pack.sh linux-x64    # 封装为 ai-shell-linux-x64.tar.gz
-```
-
-如果要的是开发环境而不是产物:
-
-```sh
-bash aishell-dsh-desktop/scripts/apply.sh deepseek-harness aishell-dsh-plugins
-cd deepseek-harness
-pnpm install
-pnpm run dev:desktop        # 开发模式启动
-```
-
-以下命令在三个检出的父目录中执行(或全程使用绝对路径)。
-
-一个可工作的环境由三个仓库组成——本层、基座、插件。克隆下面的
-**团队钦定基线 fork**(基线保证所有人构建同一份已验证代码;基线切换时
-以 owner 通知为准):
-
-```sh
-# 1) 本层(即本仓库)
-git clone https://github.com/yusheng-g/aishell-dsh-desktop.git -b twb
-# 2) 基座 —— 上游 deepseek-ai/deepseek-harness 的 fork
-git clone https://github.com/Web-Ton/deepseek-harness.git
-# 3) 插件 —— 团队仓库的 fork(私有;clone 被拒时请 owner yusheng-g 邀请)
-git clone https://github.com/Web-Ton/aishell-dsh-plugins.git
-```
-
-三个检出保持为**同级的兄弟目录**(插件预置从基座链接
-`../aishell-dsh-plugins`)。
-
-国内网络提示:依赖安装与首次构建会从 GitHub、nodejs.org 下载
-Electron/Node/Python 物料;建议设置
-`COREPACK_NPM_REGISTRY=https://registry.npmmirror.com`、
-`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`,下载失败时对
-primary-runtime 物料使用镜像源。
-
-## 应用
-
-```sh
-bash scripts/apply.sh ~/project/deepseek-harness ~/project/aishell-dsh-plugins
-cd ~/project/deepseek-harness
-pnpm run dev:desktop
-```
-
-应用后验证:窗口标题 *AI Shell*、欢迎页字标居中、侧栏品牌显示 aishell 标识、
-认证后的 index 中包含 aishell 条目(`aishell×10`)。
-
-## 插件仓库
-
-插件来自同盘的 `aishell-dsh-plugins` 检出(peer 依赖锚定基座版本线)。团队
-正仓为私有(`yusheng-g` 所有,邀请制),读取使用基线 fork。对插件的改动走
-"个人 fork 建分支 → PR → owner 合入",绝不在基座检出内直接改。
-
-## Linux 支持
-
-已随 `patches/linux-support.patch` 交付:linux-x64 与 linux-arm64 加入桌面
-构建/打包/上传目标、Electron 二进制路径分支、Platform 客户端平台联合(类型 +
-schema)、打包环境(`.env.linux`,无签名)。runtime 锁在上游本就带有完整的
-Linux 物料。原生 linux-x64 的 dev 与打包均已端到端验证(Host 起动、boot 清单
-aishell×10;`package:linux:x64` 产出可分享产物)。linux-arm64 条目已就位,
-等待真机验证。
+遗留说明:`scripts/` 与 `patches/` 早于三层架构,仅作参照保留至 A2 清理。

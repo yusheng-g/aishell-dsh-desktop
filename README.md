@@ -1,140 +1,103 @@
-# aishell-dsh-desktop — AI Shell brand distribution
+# aishell-dsh-desktop — AI Shell distribution
 
-This repository is the **AI Shell brand-distribution layer** over the official
-DeepSeek Harness desktop (`deepseek-ai/deepseek-harness`, `apps/desktop`):
-the customizations that turn the upstream shell into Huawei Cloud AI Shell.
+This repository is the **AI Shell distribution layer** over the official DeepSeek
+Harness desktop (`deepseek-ai/deepseek-harness`). It builds the Huawei Cloud
+AI Shell product from a pristine official tag without forking the upstream
+packaging chain.
 
 English | [中文](README.zh.md)
+
+Design: [AI-Shell-App-Plan.md](AI-Shell-App-Plan.md) (three-layer architecture) ·
+A1 builder design: [docs/a1-builder-design.md](docs/a1-builder-design.md)
+
+## One command to a distributable artifact
+
+```bash
+node builder/cli.mjs --dist <version>            # e.g. 0.1.0-a2
+```
+
+This runs the **official packaging chain as-is** (pristine tag → official
+build scripts → electron-builder) and adds the two injections the design
+proved safe:
+
+- **Payload** — the Huawei Cloud plugin set as a fully self-contained offline
+  closure (`resources/aishell-payload/`), installed on first launch by the
+  preinstaller inside the official profile-init lock;
+- **Shell-layer brand swap** — locale strings, welcome wordmark, and icons in
+  the packaged asar (outside the digest-protected dsh tree).
+
+Output: `builder/out/ai-shell-<dist>+base<base-tag>-linux-x64.tar.gz` with a
+`.sha256` sidecar.
 
 ## Layout
 
 ```
-patches/text-customization.patch   # brand + plugin-preload changes vs upstream/master
-patches/linux-support.patch         # linux-x64/arm64 target support (upstream ships mac/win only)
-assets/                            # binary brand assets (icons, wordmark)
-scripts/apply.sh                   # apply the layer onto a base checkout
+builder/
+  cli.mjs             # build orchestration: dset apply → official chain → post-build
+  dset/               # the five single-point patches vs the pinned official tag
+    apply.sh          # prepare a pristine-tag worktree with all patches (idempotent)
+    MANIFEST.md       # D-set audit: every official-source deviation, count = 5
+  payload/
+    in/               # pinned plugin tgz from the plugins repo (input contract)
+    closure.mjs       # offline closure generator (store resolution, peer law, digest)
+    test-offline.sh   # offline dry-run: fresh HOME + bundled pnpm 11.7 + anchored peers
+  preinstall/         # runtime preinstaller shipped in extraResources (stamp law)
+  out/                # build artifacts (gitignored)
+assets/               # brand assets: icons, welcome wordmark
+docs/                 # design docs for review
+scripts/              # legacy distribution scripts (to be retired in A2; see below)
+patches/              # legacy monolithic patches (superseded by builder/dset/)
+resources/runtime/    # gitignored experiment trees (knowledge harvested; A2 cleanup)
 ```
 
-## What the layer contains (15 files over upstream)
+## The D-set: five audited source deviations
 
-| Area | Files | Content |
-|------|-------|---------|
-| Plugin preload | `apps/desktop/src/project-manager.ts` | dev project bundles gain `@huaweicloud/aishell-dsh-base`; the five plugin packages are linked from the sibling `aishell-dsh-plugins` checkout when present |
-| Copy & branding | `apps/desktop/src/locale.ts`, `apps/desktop/src/main.ts` | About/menu/tray/update/welcome strings in both locales, About panel name |
-| Document title | `apps/web/vite.config.ts`, `apps/web/index.html`, `scripts/client-build-environment.ts` | default client title `AI Shell` |
-| Builder identity | `apps/desktop/scripts/electron-builder-config.mjs` | productName, protocol name, mic usage description |
-| Assets | `apps/desktop/resources/*`, `apps/desktop/renderer/assets/welcome-brand.svg` | AI Shell application icons, re-rendered Windows tray icon, composed welcome wordmark |
+Every change to official source is a single, minimal patch, enumerated in
+[builder/dset/MANIFEST.md](builder/dset/MANIFEST.md):
 
-## Base repository
+| # | Patch | Point |
+|---|---|---|
+| D1 | linux-support | Linux packaging chain + platform types |
+| D2 | home-dir | user data under `~/.aishell` instead of `~/.dsh` |
+| D3 | welcome | welcome entry disabled; locale-only startup read |
+| D4 | telemetry | `DSH_TELEMETRY_DISABLED=1` before any Host spawn |
+| D5 | preinstall-entry | offline payload install inside the profile-init lock |
 
-The base lives in a fork of upstream `deepseek-ai/deepseek-harness`
-(currently `Web-Ton/deepseek-harness`). Keep the fork's `master` clean and
-apply this layer on top for AI Shell builds; upstream releases are merged into
-the baseline fork first, then this layer is rebased (or the patch regenerated)
-against the new base.
+Base follow-up = pull a new tag → `apply.sh` (rebase one patch if it fails) →
+rebuild. Each patch dies independently when upstream absorbs its capability.
 
-## Install (end users)
+## Plugin payload contract
 
-Linux x64 users do not need to clone anything — one line installs and starts
-AI Shell from the team OBS bucket:
+- Input: `aishell-dsh-plugins/packed/aishell/*.tgz` (tgz production is owned
+  by the plugins repo; this repo only pins copies in `builder/payload/in/`);
+- Offline law: every registry range (plugin-to-plugin, external, platform
+  subpackages) is pinned to a payload tgz via workspace overrides; pnpm 11.7
+  `--offline` reads no cache;
+- Peer law: every `@deepseek-ai/*` package resolves against the packaged
+  official tree (never shipped in the payload), so plugins and the Host share
+  one version — no dual-version split.
 
-```sh
-curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
-```
+## Verification
 
-The installer pulls the `latest/` channel by default and verifies the SHA256
-checksum of the download before unpacking. To pin a specific release
-(e.g. `0.2.1-alpha.1`):
+Per-build smoke (see `builder/dset/NOTES.md` for the recorded runs):
 
-```sh
-AISHELL_CHANNEL=0.2.1-alpha.1 curl -fsSL https://t-web.obs.cn-north-4.myhuaweicloud.com/aishell/install-aishell.sh | bash
-```
+1. Fresh `HOME` launch → Host ready (`dsh web: http://…`) → window appears;
+2. First launch installs all 6 plugins into the desktop profile (stamp with
+   digest under `~/.aishell/profiles/desktop/`);
+3. `@deepseek-ai/dsh-mcp-client` in the profile resolves to the packaged
+   official-tree version.
 
-The welcome page has a single "Enter AI Shell" action — Huawei Cloud
-credentials are not configured there. After entering, the credential entry on
-a blank session's hero (AK/SK from the keyring) handles authentication. The
-five DeepSeek identity plugin rows (account login, account LLM, and the
-official API-key LLM) are disabled in the aishell bundle, so the settings and
-models pages carry no DeepSeek identity entry either.
+Known A1 boundaries (tracked in the task artifacts): window title still reads
+the official web-document title (digest-protected dsh tree; the brand plugin
+owns this in the product track), first-launch has no progress UI yet, and the
+offline-network rerun (§4 check 2) is pending the formal verify suite.
 
-## Quick start (builders)
+## Status
 
-The one command that matters — clone the three repositories as sibling
-directories (below), then:
+A1 (builder minimal prototype) — in progress. The full §4 verification suite
+(offline rerun, packet capture, brand audit) lands with the verify tooling;
+repo reorganization (retiring `patches/`, `scripts/apply|build|pack|run`,
+`resources/runtime/`) happens in A2 once A1 is accepted.
 
-```sh
-bash aishell-dsh-desktop/scripts/build.sh linux-x64 --apply
-```
-
-That applies this layer to the base and produces a shareable AI Shell
-artifact. Then:
-
-```sh
-bash aishell-dsh-desktop/scripts/run.sh linux-x64    # launch the artifact to verify
-bash aishell-dsh-desktop/scripts/pack.sh linux-x64    # wrap it into ai-shell-linux-x64.tar.gz
-```
-
-For development instead of an artifact:
-
-```sh
-bash aishell-dsh-desktop/scripts/apply.sh deepseek-harness aishell-dsh-plugins
-cd deepseek-harness
-pnpm install
-pnpm run dev:desktop        # development launch
-```
-
-Run the commands above from the parent directory holding the three checkouts
-(or use absolute paths everywhere).
-
-Three repositories make a working environment — this layer, the base, and the
-plugins. Clone the **team-designated baseline forks** below (the baseline is
-what guarantees everyone builds the same verified code; when the baseline
-moves, the owner announces the new fork):
-
-```sh
-# 1) the layer (this repository)
-git clone https://github.com/yusheng-g/aishell-dsh-desktop.git -b twb
-# 2) the base — fork of upstream deepseek-ai/deepseek-harness
-git clone https://github.com/Web-Ton/deepseek-harness.git
-# 3) the plugins — fork of the team repository (private; ask the owner
-#    yusheng-g for access if the clone is rejected)
-git clone https://github.com/Web-Ton/aishell-dsh-plugins.git
-```
-
-Keep the three checkouts as **sibling directories** (the plugin preload links
-`../aishell-dsh-plugins` from the base).
-
-China-network note: dependency installs and the first build download
-Electron/Node/Python payloads from GitHub and nodejs.org; set
-`COREPACK_NPM_REGISTRY=https://registry.npmmirror.com`,
-`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`, and mirror the
-primary-runtime assets when fetches fail.
-
-## Apply
-
-```sh
-bash scripts/apply.sh ~/project/deepseek-harness ~/project/aishell-dsh-plugins
-cd ~/project/deepseek-harness
-pnpm run dev:desktop
-```
-
-Verify after applying: window title *AI Shell*, welcome wordmark centered,
-sidebar brand shows the aishell mark, and the boot manifest contains the
-aishell entries (`aishell×10` over the authenticated index).
-
-## Plugin repository
-
-Plugins come from the sibling `aishell-dsh-plugins` checkout (peer-pinned to
-the base version line). The team repository is private (`yusheng-g` owns it;
-access by invitation) and the baseline fork is used for reads. Changes to
-plugins go through a branch on the personal fork → PR → owner merge; never
-edit them inside the base checkout.
-
-## Linux support
-
-Shipped in `patches/linux-support.patch`: linux-x64 and linux-arm64 join the
-desktop build/package/upload targets, the Electron binary path, the Platform
-client-header platform union, and the packaging environment (`.env.linux`,
-unsigned). The runtime lock already carried full Linux payloads upstream.
-Native linux-x64 dev and packaging verified end to end (Host up, aishell×10 in boot; package:linux:x64 produces the shareable artifact).
-linux-arm64 entries are in place but await real-hardware verification.
+Legacy note: the `scripts/` and `patches/` trees predate the three-layer
+architecture and are kept only as reference until A2 cleanup.
