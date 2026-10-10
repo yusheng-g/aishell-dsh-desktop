@@ -1,0 +1,328 @@
+#!/usr/bin/env node
+/**
+ * aishell payload closure generator (A1 Phase 2).
+ *
+ * Reads the pinned plugin tgz set (builder/payload/in), resolves the external
+ * dependency closure against the plugins repo's pnpm store, packs every closure
+ * package as a tgz, and emits the payload manifest the preinstaller consumes.
+ *
+ * Output contract (aishell-payload-manifest.json):
+ *   plugins   — the six Huawei Cloud plugin entries (name, version, file, sha256)
+ *   closure   — external packages shipped as tgz (name, version, file, sha256)
+ *   peers     — packages intentionally NOT shipped: they resolve against the
+ *               official installation tree (@deepseek-ai/* domain) via the
+ *               profile's pnpm resolution, so the payload never forks versions
+ *   overrides — exact `file:` specs for the profile's pnpm-workspace.yaml
+ *   digest    — sha256 over the canonical manifest (without the digest field)
+ *
+ * Offline law (plan §2.2): pnpm 11.7 --offline reads no registry and no cache,
+ * so every registry range dep (^/~) must be pinned to a shipped tgz via
+ * workspace overrides. Anything not shippable must be a peer.
+ *
+ * Usage:
+ *   node builder/payload/closure.mjs [--in <dir>] [--out <dir>] [--repo <plugins-repo>] [--target linux-x64]
+ */
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+
+const HERE = resolve(dirname(fileURLToPath(import.meta.url)))
+function dirname(p) { return p.slice(0, p.lastIndexOf('/')) }
+
+// ---------- args ----------
+const args = process.argv.slice(2)
+function arg(name, fallback) {
+  const i = args.indexOf(`--${name}`)
+  return i >= 0 && args[i + 1] ? resolve(args[i + 1]) : fallback
+}
+const IN_DIR = arg('in', join(HERE, 'in'))
+const OUT_DIR = arg('out', join(HERE, 'out'))
+const REPO = arg('repo', resolve(HERE, '..', '..', '..', 'aishell-dsh-plugins'))
+const TARGET = args.includes('--target') ? args[args.indexOf('--target') + 1] : 'linux-x64'
+
+/** Package domain resolved against the official install tree, never shipped. */
+const PEER_DOMAIN = /^@deepseek-ai\//
+
+/** Optional platform binaries trimmed to the build target (plan §2.2: 冷门平台子包可裁剪). */
+const PLATFORM_PACKAGES = /^@napi-rs\/keyring-(.+)$/
+const PLATFORM_FOR_TARGET = {
+  'linux-x64': ['linux-x64-gnu'],
+  'linux-arm64': ['linux-arm64-gnu', 'linux-arm64-musl'],
+  'mac-x64': ['darwin-x64'],
+  'mac-arm64': ['darwin-arm64'],
+  'win-x64': ['win32-x64-msvc'],
+}
+
+// ---------- pnpm store index ----------
+function buildStoreIndex(repo) {
+  const storeDir = join(repo, 'node_modules', '.pnpm')
+  if (!existsSync(storeDir)) throw new Error(`no pnpm store at ${storeDir} — run pnpm install in the plugins repo`)
+  const index = new Map()
+  for (const entry of readdirSync(storeDir)) {
+    const entryPath = join(storeDir, entry)
+    if (entry === 'node_modules' || !statSync(entryPath).isDirectory()) continue
+    let name, version
+    if (entry.includes('+')) {
+      const [scope, rest] = entry.split('+')
+      const at = rest.lastIndexOf('@')
+      name = `${scope}/${rest.slice(0, at)}`
+      version = rest.slice(at + 1)
+    } else if (entry.includes('@')) {
+      const at = entry.lastIndexOf('@')
+      name = entry.slice(0, at)
+      version = entry.slice(at + 1)
+    } else {
+      continue
+    }
+    const packageDir = join(entryPath, 'node_modules', name)
+    if (!existsSync(join(packageDir, 'package.json'))) continue
+    const versions = index.get(name) ?? []
+    versions.push({ version, dir: packageDir })
+    index.set(name, versions)
+  }
+  return index
+}
+
+function resolveInStore(index, name, spec) {
+  const versions = index.get(name)
+  if (versions === undefined) return undefined
+  if (versions.length === 1) return versions[0]
+  // Multi-version stores are normal (different consumers pin different ranges).
+  // Resolve by the spec this closure edge actually declares; exact-version specs
+  // match directly, range specs prefer the highest satisfying version.
+  const satisfying = versions.filter(v => spec !== undefined && satisfiesSpec(spec, v.version))
+  if (satisfying.length > 0) return satisfying.sort((a, b) => a.version.localeCompare(b.version)).at(-1)
+  const list = versions.map(v => v.version).join(', ')
+  throw new Error(`no store version of ${name} satisfies ${spec ?? '(no spec)'} (have ${list}) — run pnpm install in the plugins repo`)
+}
+
+/** Minimal semver satisfaction for the shapes our manifests use: exact, ^range, ~range. */
+function satisfiesSpec(spec, version) {
+  if (spec === undefined) return false
+  if (spec === version) return true
+  const caret = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(spec)
+  if (caret !== null) {
+    const [_, major, minor] = caret
+    const v = /^(\d+)\.(\d+)\.(\d+)/.exec(version)
+    if (v === null) return false
+    return v[1] === major && (Number(major) > 0 || v[2] === minor) && cmp(version, spec) >= 0
+  }
+  const tilde = /^~(\d+\.\d+\.\d+)$/.exec(spec)
+  if (tilde !== null) {
+    const base = tilde[1]
+    const v = /^(\d+\.\d+)\./.exec(version)
+    return v !== null && v[1] === base.slice(0, base.lastIndexOf('.')) && cmp(version, spec) >= 0
+  }
+  return false
+}
+
+function cmp(a, b) {
+  const pa = /^(\d+)\.(\d+)\.(\d+)/.exec(a), pb = /^(\d+)\.(\d+)\.(\d+)/.exec(b)
+  if (pa === null || pb === null) return 0
+  for (let i = 1; i <= 3; i++) {
+    if (Number(pa[i]) !== Number(pb[i])) return Number(pa[i]) - Number(pb[i])
+  }
+  return 0
+}
+
+function readManifest(dir) {
+  return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+}
+
+// ---------- closure walk ----------
+/** External closure reachable from the plugin tgz set, resolved against the store. */
+function computeClosure(index, pluginManifests) {
+  const direct = new Map()
+  for (const manifest of pluginManifests) {
+    for (const [name, spec] of Object.entries(manifest.dependencies ?? {})) {
+      if (name.startsWith('@huaweicloud/')) continue
+      // @deepseek-ai/* deps (e.g. dsh-mcp-client declared as a plain dependency)
+      // still resolve against the official install tree — record them as peers
+      // so the profile manifest never ships a competing version (plan §2.2).
+      if (PEER_DOMAIN.test(name)) continue
+      direct.set(name, spec)
+    }
+  }
+  /** Pending edges: [childName, specTheParentDeclared]. */
+  const queue = [...direct].map(([name, spec]) => [name, spec])
+  const closure = new Map()
+  const peers = new Map()
+  const trimmed = []
+  const keepPlatforms = PLATFORM_FOR_TARGET[TARGET] ?? PLATFORM_FOR_TARGET['linux-x64']
+  /**
+   * @deepseek-ai/* packages encountered anywhere in the walk. They are never
+   * shipped: the profile resolves them against the official installation tree
+   * so plugin and Host always share one version (plan §2.2 dual-version law).
+   */
+  const peerDomainNames = new Set()
+  for (const manifest of pluginManifests) {
+    for (const name of Object.keys(manifest.dependencies ?? {})) {
+      if (PEER_DOMAIN.test(name)) peerDomainNames.add(name)
+    }
+  }
+  while (queue.length > 0) {
+    const [name, spec] = queue.pop()
+    if (closure.has(name) || peers.has(name)) continue
+    if (PEER_DOMAIN.test(name)) { peerDomainNames.add(name); continue }
+    const platformMatch = PLATFORM_PACKAGES.exec(name)
+    if (platformMatch !== null && !keepPlatforms.includes(platformMatch[1])) {
+      trimmed.push(name)
+      continue
+    }
+    const resolved = resolveInStore(index, name, spec)
+    if (resolved === undefined) {
+      throw new Error(`closure package not in store: ${name} — run pnpm install in the plugins repo`)
+    }
+    const manifest = readManifest(resolved.dir)
+    closure.set(name, { version: resolved.version, dir: resolved.dir, spec: direct.get(name) })
+    for (const [child, childSpec] of Object.entries(manifest.dependencies ?? {})) {
+      if (child.startsWith('@huaweicloud/') || child.startsWith('@types/')) continue
+      if (PEER_DOMAIN.test(child)) { peerDomainNames.add(child); continue }
+      queue.push([child, childSpec])
+    }
+    for (const [child, childSpec] of Object.entries(manifest.optionalDependencies ?? {})) {
+      if (child.startsWith('@huaweicloud/') || child.startsWith('@types/')) continue
+      if (PEER_DOMAIN.test(child)) { peerDomainNames.add(child); continue }
+      queue.push([child, childSpec])
+    }
+  }
+  for (const name of peerDomainNames) peers.set(name, 'official-tree')
+  // Peers declared by the plugins themselves stay peers even when the store has them.
+  for (const manifest of pluginManifests) {
+    for (const name of Object.keys(manifest.peerDependencies ?? {})) {
+      if (!closure.has(name)) peers.set(name, 'plugin-declared-peer')
+    }
+  }
+  return { closure, peers, trimmed, directSpecs: direct }
+}
+
+// ---------- tgz packing ----------
+/**
+ * Pack one store package as a tgz.
+ *
+ * Copy-then-pack: `npm pack --ignore-scripts` on a temp copy of the package.
+ * Both steps are load-bearing, verified against the real store:
+ * - `--ignore-scripts`: prepack hooks (eventsource's `npm run build`) must not
+ *   run — we ship the installed artifact as-is, and the build machine lacks
+ *   their toolchains.
+ * - temp copy: npm 11.16 hits an internal "Exit handler never called" failure
+ *   packing zod inside deep .pnpm store paths; the same package packs cleanly
+ *   from a normal directory. pnpm pack avoids that bug but always runs
+ *   lifecycle scripts, so the temp-copy + npm route is the one that satisfies
+ *   both constraints.
+ */
+function packTgz(dir, name, version, outDir) {
+  const file = `${name.replace('/', '-')}-${version}.tgz`
+  const destination = join(outDir, file)
+  if (existsSync(destination)) return file
+  const staging = mkdtempSync(join(tmpdir(), 'aishell-pack-'))
+  try {
+    cpSync(dir, join(staging, 'pkg'), { recursive: true })
+    execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', resolve(outDir)],
+      { cwd: join(staging, 'pkg'), stdio: ['ignore', 'ignore', 'ignore'] })
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+  // npm names scoped-package archives with the scope kept but '@' and '/'
+  // stripped (@modelcontextprotocol/client -> modelcontextprotocol-client-2.0.0.tgz);
+  // rename to our own predictable name, then record BOTH names as seen.
+  const unscoped = `${name.replace(/^@/, '').replace(/\//g, '-')}-${version}.tgz`
+  const produced = existsSync(join(outDir, file)) ? file
+    : existsSync(join(outDir, unscoped)) ? unscoped : undefined
+  if (produced === undefined) throw new Error(`npm pack produced no archive for ${name} (expected ${file})`)
+  EXISTS_BEFORE_PACK.add(file)
+  EXISTS_BEFORE_PACK.add(unscoped)
+  if (produced !== file) {
+    cpSync(join(outDir, produced), destination)
+    rmSync(join(outDir, produced))
+  }
+  return file
+}
+
+function sha256(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex')
+}
+
+// ---------- main ----------
+const inFiles = readdirSync(IN_DIR).filter(f => f.endsWith('.tgz'))
+if (inFiles.length === 0) throw new Error(`no tgz in ${IN_DIR} — see builder/payload/in/PAYLOAD-IN.md`)
+mkdirSync(OUT_DIR, { recursive: true })
+/** Files present in OUT_DIR before any store packing; used to spot fresh archives. */
+const EXISTS_BEFORE_PACK = new Set(readdirSync(OUT_DIR))
+
+const index = buildStoreIndex(REPO)
+const pluginEntries = []
+const pluginManifests = []
+for (const file of inFiles) {
+  // Copy the plugin tgz as-is: the plugins repo owns their production.
+  cpSync(join(IN_DIR, file), join(OUT_DIR, file))
+  const manifest = JSON.parse(execFileSync('tar', ['-xOf', join(IN_DIR, file), 'package/package.json'], { encoding: 'utf8', maxBuffer: 32 << 20 }))
+  pluginManifests.push(manifest)
+  pluginEntries.push({
+    name: manifest.name, version: manifest.version, file,
+    sha256: sha256(join(OUT_DIR, file)),
+  })
+}
+
+const { closure, peers, trimmed, directSpecs } = computeClosure(index, pluginManifests)
+const closureEntries = []
+const tgzFiles = new Map()
+for (const entry of pluginEntries) tgzFiles.set(entry.name, entry.file)
+for (const [name, info] of [...closure].sort(([a], [b]) => a.localeCompare(b))) {
+  const file = packTgz(info.dir, name, info.version, OUT_DIR)
+  tgzFiles.set(name, file)
+  closureEntries.push({ name, version: info.version, file, sha256: sha256(join(OUT_DIR, file)) })
+}
+
+/**
+ * Offline pinning (plan §2.2): pnpm 11.7 --offline resolves nothing from the
+ * registry, so EVERY registry spec reachable in the shipped tree — including
+ * plugin-to-plugin ranges and the closure's internal ranges — must be pinned
+ * to a payload tgz via workspace overrides. @deepseek-ai/* specs stay
+ * unpinned: the profile's install anchor resolves them against the official
+ * tree (the peer law), and unsatisfied peers do not block --offline.
+ */
+const overrides = {}
+for (const [name, file] of tgzFiles) {
+  const manifest = JSON.parse(execFileSync('tar', ['-xOf', join(OUT_DIR, file), 'package/package.json'], { encoding: 'utf8', maxBuffer: 32 << 20 }))
+  for (const section of ['dependencies', 'optionalDependencies']) {
+    for (const [child, spec] of Object.entries(manifest[section] ?? {})) {
+      if (PEER_DOMAIN.test(child)) continue
+      if (spec.startsWith('file:') || spec.startsWith('workspace:') || spec.startsWith('link:')) continue
+      const target = tgzFiles.get(child)
+      if (target === undefined) {
+        // Exact-version platform subpackages trimmed for this target are the
+        // only expected unshipped children; anything else is a closure gap.
+        if (trimmed.includes(child)) continue
+        throw new Error(`range dep ${child}@${spec} (from ${name}) is neither in the payload nor a peer — offline install would fail`)
+      }
+      overrides[child] = `file:./aishell-payload/${target}`
+    }
+  }
+}
+
+const manifest = {
+  format: 1,
+  target: TARGET,
+  generatedAt: new Date().toISOString(),
+  plugins: pluginEntries,
+  closure: closureEntries,
+  peers: [...peers.keys()].sort().map(name => ({ name, source: peers.get(name) })),
+  trimmedPlatforms: trimmed.sort(),
+  overrides,
+}
+// The runtime preinstaller ships beside the manifest: the D5 seam in
+// project-manager.ts imports it from this directory.
+cpSync(join(HERE, '..', 'preinstall', 'aishell-preinstall.mjs'), join(OUT_DIR, 'aishell-preinstall.mjs'))
+const digestInput = JSON.stringify({ ...manifest, digest: undefined })
+manifest.digest = createHash('sha256').update(digestInput).digest('hex')
+writeFileSync(join(OUT_DIR, 'aishell-payload-manifest.json'), `${JSON.stringify(manifest, undefined, 2)}\n`)
+
+console.error(`payload: ${pluginEntries.length} plugins + ${closureEntries.length} closure packages (${TARGET})`)
+console.error(`peers (official-tree): ${[...peers.keys()].sort().join(', ') || 'none'}`)
+console.error(`trimmed platforms: ${trimmed.sort().join(', ') || 'none'}`)
+console.error(`digest: ${manifest.digest}`)
+console.error(`out: ${OUT_DIR}`)
