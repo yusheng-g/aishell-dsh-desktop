@@ -23,13 +23,22 @@ A1 构建器设计:[docs/a1-builder-design.md](docs/a1-builder-design.md)
 | 底座升级 | `builder/dset/MANIFEST.md`(钉定)→ rebase 补丁 → 重打包 | 重打包 | verify 全套 |
 | 安装器行为 | `builder/install/install.sh` | 发布 | 损坏包拒绝冒烟 |
 
-## 一条命令出产物
+## 构建产物
+
+前置条件(一次性):同级目录有底座仓克隆(`deepseek-harness`,已拉上游
+tag)和插件仓(`aishell-dsh-plugins`),并按
+[builder/BUILD-ENV.md](builder/BUILD-ENV.md) 完成镜像预取——官方链的
+node/python/wheels 三类下载不走镜像变量,预取进内容寻址缓存才能在国内
+网络确定性构建(有缓存约 10 分钟;无缓存首次约 40 分钟且看网络脸色)。
 
 ```bash
-node builder/cli.mjs --dist <版本号>          # 如 0.1.0-alpha.1
+node builder/payload/closure.mjs                # ① 重新生成插件 payload
+node builder/cli.mjs --dist 0.0.1-alpha.1       # ② 构建(版本号按发布阶梯)
+bash builder/verify/verify.sh <解压目录>         # ③ 在线验证(9 项)
+bash builder/verify/verify.sh <解压目录> --offline   # ④ 断网验证(unshare -n)
 ```
 
-该命令**原样驱动官方打包链**(纯净 tag → 官方构建脚本 → electron-builder),
+第 ② 步**原样驱动官方打包链**(纯净 tag → 官方构建脚本 → electron-builder),
 只追加两处设计验证过的安全注入:
 
 - **Payload**——华为云插件集的完全自包含离线闭包
@@ -98,7 +107,7 @@ docs/                 # 设计文档
 ## 发版
 
 - dist 版本独立语义化(方案 §8);0.x 表示对外未稳定阶段。首个版本:
-  `0.1.0-alpha.1`;
+  `0.0.1-alpha.1`;
 - OBS 布局:版本目录平铺 + `latest/` 指针——
   `aishell/<版本>/ai-shell-<平台>.tar.gz`(附 `.sha256`),同一套文件复制到
   `aishell/latest/`;安装器默认 `latest`(`AISHELL_CHANNEL=<版本>` 钉定

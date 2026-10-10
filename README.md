@@ -24,13 +24,25 @@ The one table that maps every change to where it lives (plan §9):
 | Base upgrade | `builder/dset/MANIFEST.md` (pin) → rebase patches → rebuild | rebuild | full verify suite |
 | Installer behavior | `builder/install/install.sh` | publish | corrupted-tarball smoke |
 
-## One command to a distributable artifact
+## Building an artifact
+
+Prerequisites (one-time): sibling checkouts of the base repo
+(`deepseek-harness`, upstream tags fetched) and the plugins repo
+(`aishell-dsh-plugins`), plus the mirror prefetch recipe in
+[builder/BUILD-ENV.md](builder/BUILD-ENV.md) — the official chain downloads
+node/python/wheels from sources that ignore the mirror variables, and
+prefetching into the content-addressed caches is what makes builds
+deterministic on a China-network machine (~10 min cached; first build
+without caches is ~40 min and network-dependent).
 
 ```bash
-node builder/cli.mjs --dist <version>            # e.g. 0.1.0-alpha.1
+node builder/payload/closure.mjs                # ① regenerate the plugin payload
+node builder/cli.mjs --dist 0.0.1-alpha.1       # ② build (version per the release ladder)
+bash builder/verify/verify.sh <unpacked>        # ③ verify online (9 checks)
+bash builder/verify/verify.sh <unpacked> --offline   # ④ verify offline (unshare -n)
 ```
 
-This runs the **official packaging chain as-is** (pristine tag → official
+Step ② runs the **official packaging chain as-is** (pristine tag → official
 build scripts → electron-builder) and adds the two injections the design
 proved safe:
 
@@ -104,7 +116,7 @@ rebuild. Each patch dies independently when upstream absorbs its capability.
 ## Releases
 
 - Dist versions are independent semver (plan §8); 0.x marks the
-  externally-unstable stage. First release: `0.1.0-alpha.1`.
+  externally-unstable stage. First release: `0.0.1-alpha.1`.
 - OBS layout: version directories side by side with a `latest/` pointer —
   `aishell/<version>/ai-shell-<platform>.tar.gz` (+ `.sha256`) and the same
   file set under `aishell/latest/`; the installer defaults to `latest`
