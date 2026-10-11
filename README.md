@@ -121,8 +121,9 @@ rebuild. Each patch dies independently when upstream absorbs its capability.
 # closing a running instance):
 curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/install.sh | bash
 
-# One-line uninstall (removes the app, launcher, and PATH lines; user
-# data in ~/.aishell is kept unless --purge-data is passed):
+# One-line uninstall (removes the app, launcher, and PATH lines; asks
+# whether to also delete user data in ~/.aishell — declining, or no
+# answer, keeps it; --purge-data skips the question):
 curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/uninstall.sh | bash
 ```
 
