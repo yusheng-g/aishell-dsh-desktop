@@ -113,6 +113,19 @@ rebuild. Each patch dies independently when upstream absorbs its capability.
   official tree (never shipped in the payload), so plugins and the Host share
   one version — no dual-version split.
 
+## Install / Uninstall (end users)
+
+```bash
+# One-line install (downloads from the OBS latest channel, verifies the
+# checksum before unpacking, sets up the aishell command; asks before
+# closing a running instance):
+curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/install.sh | bash
+
+# One-line uninstall (removes the app, launcher, and PATH lines; user
+# data in ~/.aishell is kept unless --purge-data is passed):
+curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/uninstall.sh | bash
+```
+
 ## Releases
 
 - Dist versions are independent semver (plan §8); 0.x marks the

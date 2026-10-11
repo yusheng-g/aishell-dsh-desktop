@@ -104,6 +104,18 @@ docs/                 # 设计文档
 - peer 铁律:所有 `@deepseek-ai/*` 包对产物内官方树解析(绝不进
   payload),插件与 Host 永远同版本——无双版本分裂。
 
+## 安装 / 卸载(终端用户)
+
+```bash
+# 一键安装(从 OBS latest 通道下载,解包前校验 sha256,配置 aishell 命令;
+# 检测到正在运行的实例会先询问):
+curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/install.sh | bash
+
+# 一键卸载(移除应用、启动器与 PATH 配置;~/.aishell 用户数据默认保留,
+# 加 --purge-data 才一并删除):
+curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/uninstall.sh | bash
+```
+
 ## 发版
 
 - dist 版本独立语义化(方案 §8);0.x 表示对外未稳定阶段。首个版本:
