@@ -28,6 +28,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 APP=""
 HOME_DIR=""
 OFFLINE=0
+PREV_APP="${PREV_APP:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --home) HOME_DIR="${2:?}"; shift 2 ;;
