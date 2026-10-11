@@ -27,22 +27,25 @@ command -v curl >/dev/null || { echo "curl is required" >&2; exit 1; }
 
 # A running instance must stop before its files can be replaced (the app
 # holds a single-instance lock, and unpacking over a live binary is
-# unreliable). The design's "never interrupt a running task" rule is for
-# background updates; this script runs on an explicit user action, so the
-# user decides: a 20-second warning with a Ctrl+C escape, honoring both.
+# unreliable). Ask the user; a refused question aborts the install.
 if pgrep -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
-  echo "NOTE: AI Shell is currently running."
-  echo "  Installation must stop it to replace the app files."
-  if [ -t 0 ]; then
-    echo "  Press Ctrl+C to abort (e.g. a task is running), or wait 20s to continue…"
-    for _ in $(seq 20 -1 1); do printf '\r  continuing in %2ss…' "$_"; sleep 1; done
-    printf '\n'
-  else
-    echo "  Continuing in 5 seconds (no terminal to prompt)…"
-    sleep 5
+  echo "AI Shell 正在运行。安装需要先关闭它。"
+  # read from /dev/tty: under `curl | bash` stdin is the pipe, not the keyboard
+  answer=""
+  if [ -r /dev/tty ]; then
+    printf '是否关闭并继续安装? [y/N] '
+    read -r answer < /dev/tty || answer=""
   fi
-  pkill -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
-  sleep 1
+  case "$answer" in
+    y|Y|yes|YES)
+      pkill -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
+      sleep 1
+      ;;
+    *)
+      echo "已取消安装(未做任何改动)。"
+      exit 1
+      ;;
+  esac
 fi
 
 echo "Downloading AI Shell ($URL)…"
