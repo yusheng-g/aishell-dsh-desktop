@@ -207,19 +207,65 @@ function homeOf(profileDir) {
   return join(profileDir, '..', '..')
 }
 
-/** Merge our deps/peers into the profile's existing official manifest (createPluginProfile wrote it first). */
+/**
+ * Write the profile manifest with the payload's plugin set as the authority.
+ *
+ * createPluginProfile wrote the official template first; we overlay the
+ * payload deps. The overlay REPLACES every prior aishell-plugin dependency
+ * (matched by our known scopes) instead of merging: an upgrade that changed
+ * the plugin set (e.g. the @huaweicloud → @huaweidevtools scope move) must
+ * not leave the old packages in the manifest — two aggregate bundles in one
+ * profile double-register their rows and the Host fails to start ("AI Shell
+ * is unavailable", found on the real upgrade path). The same replacement
+ * applies to the bundle list and to the leftover packages on disk.
+ */
+const AISHELL_SCOPES = ['@huaweicloud/', '@huaweidevtools/']
+function isAishellPlugin(name) {
+  return AISHELL_SCOPES.some(scope => name.startsWith(scope))
+}
+
+/** Package names a previous preinstall may have installed under our scopes. */
+const RETIRED_PLUGIN_HINTS = ['aishell-dsh-base', 'aishell-dsh-brand', 'aishell-dsh-client-credentials',
+  'aishell-dsh-credentials-store', 'aishell-dsh-tokenhub', 'aishell-dsh-llm', 'aishell-dsh-ops-deploy']
+
 function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
   const manifestPath = join(profileDir, 'package.json')
   let pkg = safeJson(manifestPath) ?? { name: 'dsh-profile-web', private: true, dependencies: {} }
-  pkg = { ...pkg, dependencies: { ...(pkg.dependencies ?? {}), ...pluginDeps } }
+  // Replace (not merge) every prior aishell-plugin dependency: the payload
+  // set is the authority, and stale entries from another scope double-load.
+  const dependencies = {}
+  for (const [name, spec] of Object.entries(pkg.dependencies ?? {})) {
+    if (!isAishellPlugin(name)) dependencies[name] = spec
+  }
+  pkg = { ...pkg, dependencies: { ...dependencies, ...pluginDeps } }
   if (Object.keys(peers).length > 0) {
     pkg = { ...pkg, peerDependencies: { ...(pkg.peerDependencies ?? {}), ...peers } }
   }
-  // Preserve the official bundle list; ensure the aishell aggregate is mounted.
+  // The bundle list gets the same treatment: keep official bundles, replace
+  // any prior aishell aggregate with the current one.
   const dsh = { ...(pkg.dsh ?? {}), profile: { ...(pkg.dsh?.profile ?? {}) } }
-  dsh.profile.bundles = [...new Set([...(dsh.profile.bundles ?? []), '@huaweidevtools/aishell-dsh-base'])]
+  dsh.profile.bundles = [
+    ...(dsh.profile.bundles ?? []).filter(name => !isAishellPlugin(name)),
+    ...pluginDeps['@huaweidevtools/aishell-dsh-base'] !== undefined ? ['@huaweidevtools/aishell-dsh-base'] : [],
+  ]
   pkg.dsh = dsh
   writeFileSync(manifestPath, `${JSON.stringify(pkg, undefined, 2)}\n`)
+
+  // Remove leftover package directories from prior scopes: a hoisted
+  // node_modules keeps them resolvable even after the manifest drops them,
+  // and the loader's row names (package names) would still match.
+  const nodeModules = join(profileDir, 'node_modules')
+  for (const scope of AISHELL_SCOPES) {
+    const scopeDir = join(nodeModules, scope)
+    if (!existsSync(scopeDir)) continue
+    const current = pluginDeps === undefined ? [] : Object.keys(pluginDeps).filter(n => n.startsWith(scope))
+    for (const entry of readdirSync(scopeDir)) {
+      const name = `${scope}${entry}`
+      if (current.includes(name)) continue
+      if (!RETIRED_PLUGIN_HINTS.some(hint => entry === hint)) continue
+      rmSync(join(scopeDir, entry), { recursive: true, force: true })
+    }
+  }
 }
 
 /** pnpm settings in the official profile shape, plus offline pinning overrides. */
