@@ -17,9 +17,12 @@ PURGE_DATA=0
 [ "${1:-}" = "--purge-data" ] && PURGE_DATA=1
 
 # Symmetric with the installer's close-app question: deleting credentials
-# and session history touches user assets, so the user decides. The flag
-# stays for scripts; an unanswered or unreadable prompt keeps the data
-# (a kept directory is recoverable, a deleted one is not).
+# and session history touches user assets, so the user decides — twice for
+# the destructive side. The first question offers the choice; consent
+# triggers a second confirmation that names what is lost and requires
+# typing "yes" (a deliberate word, not a reflexive y). The flag stays for
+# scripts; an unanswered or unreadable prompt keeps the data (a kept
+# directory is recoverable, a deleted one is not).
 DATA_DIR="$HOME/.aishell"
 if [ "$PURGE_DATA" = 0 ] && [ -d "$DATA_DIR" ]; then
   answer=""
@@ -29,7 +32,17 @@ if [ "$PURGE_DATA" = 0 ] && [ -d "$DATA_DIR" ]; then
     read -r answer < /dev/tty || answer=""
   fi
   case "$answer" in
-    y|Y) PURGE_DATA=1 ;;
+    y|Y)
+      confirm=""
+      echo "将永久删除:华为云凭据(AK/SK)、全部会话记录、插件配置。此操作不可恢复。"
+      printf '输入 yes 确认删除: '
+      read -r confirm < /dev/tty || confirm=""
+      if [ "$confirm" = "yes" ]; then
+        PURGE_DATA=1
+      else
+        echo "未确认,保留 ~/.aishell 数据。"
+      fi
+      ;;
     *) : ;;
   esac
 fi

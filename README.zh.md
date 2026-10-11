@@ -111,8 +111,9 @@ docs/                 # 设计文档
 # 检测到正在运行的实例会先询问):
 curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/install.sh | bash
 
-# 一键卸载(移除应用、启动器与 PATH 配置;会询问是否一并删除
-# ~/.aishell 用户数据——拒绝或未应答则保留;--purge-data 跳过询问直接删):
+# 一键卸载(移除应用、启动器与 PATH 配置;删除 ~/.aishell 用户数据需
+# 两步确认——同意后第二问列出将失去的内容并要求输入 yes;拒绝或未应答
+# 则保留;--purge-data 跳过两问直接删):
 curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/uninstall.sh | bash
 ```
 
