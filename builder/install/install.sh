@@ -25,6 +25,26 @@ URL="${BUCKET_BASE%/}/${CHANNEL}/${TARBALL}"
 command -v curl >/dev/null || { echo "curl is required" >&2; exit 1; }
 [ "$(uname -m)" = "x86_64" ] || { echo "this build is x64 only (found $(uname -m))" >&2; exit 1; }
 
+# A running instance must stop before its files can be replaced (the app
+# holds a single-instance lock, and unpacking over a live binary is
+# unreliable). The design's "never interrupt a running task" rule is for
+# background updates; this script runs on an explicit user action, so the
+# user decides: a 20-second warning with a Ctrl+C escape, honoring both.
+if pgrep -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
+  echo "NOTE: AI Shell is currently running."
+  echo "  Installation must stop it to replace the app files."
+  if [ -t 0 ]; then
+    echo "  Press Ctrl+C to abort (e.g. a task is running), or wait 20s to continue…"
+    for _ in $(seq 20 -1 1); do printf '\r  continuing in %2ss…' "$_"; sleep 1; done
+    printf '\n'
+  else
+    echo "  Continuing in 5 seconds (no terminal to prompt)…"
+    sleep 5
+  fi
+  pkill -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
+  sleep 1
+fi
+
 echo "Downloading AI Shell ($URL)…"
 mkdir -p "$INSTALL_DIR"
 curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL"

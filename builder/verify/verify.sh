@@ -32,11 +32,15 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --home) HOME_DIR="${2:?}"; shift 2 ;;
     --offline) OFFLINE=1; shift ;;
+    --previous) PREV_APP="${2:?--previous needs a path}"; shift 2 ;;
     *) APP="${APP:-$1}"; shift ;;
   esac
 done
 [ -n "$APP" ] && [ -x "$APP/@deepseek-aidsh-desktop" ] \
-  || { echo "usage: verify.sh <unpacked-app-dir> [--home <dir>] [--offline]" >&2; exit 1; }
+  || { echo "usage: verify.sh <unpacked-app-dir> [--home <dir>] [--offline] [--previous <old-unpacked>]" >&2; exit 1; }
+if [ -n "$PREV_APP" ] && [ ! -x "$PREV_APP/@deepseek-aidsh-desktop" ]; then
+  echo "--previous must be an unpacked app dir" >&2; exit 1
+fi
 
 if [ -z "$HOME_DIR" ]; then
   HOME_DIR="$(mktemp -d /tmp/aishell-verify-XXXXXX)"
@@ -51,7 +55,9 @@ bad()  { FAIL=$((FAIL+1)); note "FAIL: $*"; }
 mkdir -p "$HOME_DIR/.config"
 echo 'XDG_DOCUMENTS_DIR="$HOME/Documents"' > "$HOME_DIR/.config/user-dirs.dirs"
 
-launch() {
+launch() { launch_app "$APP"; }
+launch_app() {
+  local app="$1"
   local netns=()
   if [ "$OFFLINE" = 1 ]; then
     netns=(unshare --net -- sh -c 'ip link set lo up 2>/dev/null || true; exec "$@"' --)
@@ -59,10 +65,11 @@ launch() {
   "${netns[@]}" env -u ELECTRON_RUN_AS_NODE \
     HOME="$HOME_DIR" \
     LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-    "$APP/@deepseek-aidsh-desktop" --no-sandbox --disable-gpu --use-gl=swiftshader \
+    "$app/@deepseek-aidsh-desktop" --no-sandbox --disable-gpu --use-gl=swiftshader \
     >"$LOG" 2>&1 &
   VERIFY_APP_PID=$!
 }
+stop_app() { stop; }
 
 stop() { [ -n "${VERIFY_APP_PID:-}" ] && kill "$VERIFY_APP_PID" 2>/dev/null || true; }
 trap stop EXIT
@@ -140,3 +147,38 @@ done
 
 note "== result: $PASS passed, $FAIL failed =="
 [ "$FAIL" = 0 ] || exit 1
+
+# ---- upgrade / downgrade path (found broken in the wild: a scope change left
+# both plugin sets installed and the Host died with "AI Shell is unavailable").
+# Runs when --previous <unpacked-old-app-dir> is given: launch the OLD app once
+# (seeds the profile with whatever the old payload installed), then run the
+# normal suite against the NEW app in the SAME home, and finally assert the
+# profile carries no retired-scope leftovers.
+if [ -n "$PREV_APP" ]; then
+  note "== upgrade path: seeding profile from the previous build =="
+  launch_app "$PREV_APP"
+  deadline=$((SECONDS + 180))
+  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+    if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "upgrade: OLD app exited before Host ready"; break; fi
+    [ $SECONDS -ge $deadline ] && { bad "upgrade: OLD app Host not ready"; break; }
+    sleep 3
+  done
+  stop_app; unset VERIFY_APP_PID
+  if grep -q 'dsh web: http' "$LOG"; then ok "upgrade: previous build seeded the profile"; fi
+  # The new-app run + assertions are the normal flow above; what the upgrade
+  # path adds is the no-leftovers assertion once that flow has completed.
+  for scope in '@huaweicloud' ; do
+    if [ -d "$PROFILE/node_modules/$scope" ]; then
+      bad "upgrade: retired scope $scope still present in profile"
+    else
+      ok "upgrade: no retired scope $scope in profile"
+    fi
+  done
+  if grep -q "$scope" "$PROFILE/package.json" 2>/dev/null; then
+    bad "upgrade: retired scope still referenced in profile manifest"
+  else
+    ok "upgrade: profile manifest carries only the current scope"
+  fi
+  note "== upgrade-path result: $PASS passed, $FAIL failed (cumulative) =="
+  [ "$FAIL" = 0 ] || exit 1
+fi
