@@ -120,18 +120,39 @@ function materializeOfficialTree(home, peers) {
   const asarTree = join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules')
   const version = JSON.parse(readFileSync(join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')).version
   const out = join(home, '.official-tree', version)
+  // Materialize the peers AND their official-tree dependency closure: a
+  // profile copy of dsh-mcp-client resolves its own imports (schemastery,
+  // ...) inside this tree — copying only the six peer packages left every
+  // transitive dep unresolvable and the plugins that import them failed to
+  // activate ("aishell-ops-deploy: failed to import", found on a real
+  // desktop). Closure walk: read each asar-side package.json's dependencies,
+  // keep the vendored scopes the official tree ships, recurse to a fixed point.
+  const VENDORED_SCOPES = ['@deepseek-ai/', '@earendil-works/', '@koromix/']
+  const wanted = new Set()
+  const queue = peers.filter(p => p.source === 'official-tree').map(p => p.name)
+  while (queue.length > 0) {
+    const name = queue.pop()
+    if (wanted.has(name)) continue
+    const from = join(asarTree, name)
+    if (!existsSync(join(from, 'package.json'))) continue
+    wanted.add(name)
+    const manifest = safeJson(join(from, 'package.json')) ?? {}
+    for (const child of Object.keys(manifest.dependencies ?? {})) {
+      if (VENDORED_SCOPES.some(scope => child.startsWith(scope)) && !wanted.has(child)) {
+        queue.push(child)
+      }
+    }
+  }
   let complete = false
   try {
-    complete = peers.every(p => existsSync(join(out, p.name, 'package.json')))
+    complete = [...wanted].every(name => existsSync(join(out, name, 'package.json')))
   } catch { complete = false }
   if (!complete) {
     rmSync(out, { recursive: true, force: true })
     mkdirSync(out, { recursive: true })
-    for (const p of peers) {
-      if (p.source !== 'official-tree') continue
-      const from = join(asarTree, p.name)
-      if (!existsSync(join(from, 'package.json'))) continue
-      const to = join(out, p.name)
+    for (const name of wanted) {
+      const from = join(asarTree, name)
+      const to = join(out, name)
       mkdirSync(dirnameOf(to), { recursive: true })
       // fs.cpSync cannot recurse from inside an asar (its directory walk
       // crosses the archive boundary); a manual walk reads and writes file
