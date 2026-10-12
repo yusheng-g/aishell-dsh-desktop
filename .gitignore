@@ -4,3 +4,4 @@ builder/payload/out/
 builder/out/
 *.log
 .workbuddy/
+tools/

@@ -154,6 +154,86 @@ function injectPayloadPreChain(args) {
   record(`  payload (pre-chain): ${readdirSync(dst).length} entries -> win-x64/aishell-payload/ (NSIS seals in-chain)`)
 }
 
+// ---------- step 3.6: pre-chain brand assets (icons + installer images) ----------
+/**
+ * Replace upstream DSH brand assets at source level BEFORE the official chain
+ * runs.  NSIS seals the .exe in one electron-builder call, so every resource
+ * that ends up compiled into the .exe — the PE icon, tray .ico, installer UI
+ * brand images, and the artifactName template — must already be in place.
+ *
+ * Three groups of replacements:
+ *
+ * 1. Icon resources (resources/icon-windows.png, icon.png, tray-windows.ico)
+ *    electron-builder reads win.icon from the PNG and embeds it as the .exe PE
+ *    icon (what Windows Explorer shows).  The ICO is copied via extraResources
+ *    into the runtime tray icon.  Both are sealed at compile time.
+ *
+ * 2. Installer brand PNGs (installer/assets/brand*.png, uninstaller-sidebar.png)
+ *    prepare-windows-installer.ps1 (beforeBuild hook) rasterises these 5 PNGs
+ *    to 24bpp BMP and embeds them in the NSIS installer UI — the sidebar,
+ *    progress-page brand image, and uninstaller sidebar.
+ *
+ * 3. artifactName template in electron-builder-config.mjs
+ *    "deepseek-harness-${version}…" → "ai-shell-${version}…" so the NSIS window
+ *    title and product metadata no longer carry the upstream name.
+ *
+ * Linux also benefits from (1) (extraResources copies icon.png).  (2) is
+ * win-x64 only because Linux has no NSIS installer.  (3) applies to both.
+ */
+function injectBrandAssets(args) {
+  const isWin = args.target === 'win-x64'
+  const desktop = join(args.keep, 'apps/desktop')
+
+  // 1. Icon resources at source level
+  const iconSwaps = [
+    ['icon-windows.png', join(desktop, 'resources', 'icon-windows.png')],
+    ['icon-windows.png', join(desktop, 'resources', 'icon.png')],
+  ]
+  if (isWin) {
+    iconSwaps.push(['tray-windows.ico', join(desktop, 'resources', 'tray-windows.ico')])
+  }
+  for (const [src, dst] of iconSwaps) {
+    const from = join(DIST_REPO, 'assets', src)
+    if (!existsSync(from)) throw new Error(`brand asset missing: ${from}`)
+    cpSync(from, dst)
+  }
+  record(`  brand: icon resources swapped at source (${iconSwaps.length} files)`)
+
+  // 2. Installer brand PNGs (Windows only — Linux has no NSIS installer)
+  if (isWin) {
+    const installerAssetsDir = join(desktop, 'installer', 'assets')
+    if (!existsSync(installerAssetsDir)) throw new Error(`installer assets dir missing: ${installerAssetsDir}`)
+    const installerSrcDir = join(DIST_REPO, 'assets', 'installer')
+    const brandSwaps = [
+      'brand.png',
+      'brand-2x.png',
+      'brand-dark.png',
+      'brand-dark-2x.png',
+      'uninstaller-sidebar.png',
+    ]
+    for (const f of brandSwaps) {
+      const from = join(installerSrcDir, f)
+      if (!existsSync(from)) throw new Error(`installer brand asset missing: ${from}`)
+      cpSync(from, join(installerAssetsDir, f))
+    }
+    record(`  brand: installer assets swapped at source (${brandSwaps.length} files)`)
+  }
+
+  // 3. artifactName template: deepseek-harness → ai-shell
+  const configPath = join(desktop, 'scripts', 'electron-builder-config.mjs')
+  if (existsSync(configPath)) {
+    const before = readFileSync(configPath, 'utf8')
+    const after = before.replaceAll(
+      'deepseek-harness-${version}-${os}-${arch}',
+      'ai-shell-${version}-${os}-${arch}',
+    )
+    if (after !== before) {
+      writeFileSync(configPath, after)
+      record('  brand: artifactName patched (deepseek-harness -> ai-shell)')
+    }
+  }
+}
+
 // ---------- step 4: official chain ----------
 function runOfficialChain(args) {
   // Windows: package:win:x64 (no :dir) → NSIS single-call seals the .exe.
@@ -339,16 +419,20 @@ function renameArtifact(args, appDir) {
 }
 
 /**
- * Locate the NSIS .exe the official chain produced. electron-builder's artifactName
- * template yields deepseek-harness-<ver>-win-x64-unsigned.exe in unsigned mode
- * (the -unsigned suffix is added by the template when DSH_DESKTOP_UNSIGNED=1). The
- * .exe lives alongside win-unpacked/ in unsigned-artifacts/ (or artifacts/ for signed).
+ * Locate the NSIS .exe the official chain produced.
+ *
+ * After injectBrandAssets patches the artifactName template, the product is
+ * ai-shell-<ver>-win-x64-unsigned.exe (unsigned) or ai-shell-<ver>-win-x64.exe
+ * (signed).  For backward compatibility with unpatched worktrees, also match
+ * the original deepseek-harness-* prefix.
  */
 function findNsisExe(args, appDir) {
   const targets = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', args.target)
   for (const root of [join(targets, 'unsigned-artifacts'), join(targets, 'artifacts')]) {
     if (!existsSync(root)) continue
-    const exe = readdirSync(root).find(f => f.endsWith('-win-x64-unsigned.exe') || f.endsWith('-win-x64.exe'))
+    const exe = readdirSync(root).find(f =>
+      (f.startsWith('ai-shell-') || f.startsWith('deepseek-harness-')) &&
+      (f.endsWith('-win-x64-unsigned.exe') || f.endsWith('-win-x64.exe')))
     if (exe !== undefined) return join(root, exe)
   }
   throw new Error(`no NSIS .exe under ${targets} — the official chain may not have produced one`)
@@ -361,6 +445,7 @@ prepareBase(args)
 ensurePayload(args)
 writeDotenv(args)
 injectPayloadPreChain(args)  // Windows NSIS: payload before the chain (seals into the .exe)
+injectBrandAssets(args)     // Source-level brand swap: icons + installer PNGs + artifactName
 runOfficialChain(args)
 const appDir = findUnpackedApp(args)
 const baselineSize = totalSize(appDir)
