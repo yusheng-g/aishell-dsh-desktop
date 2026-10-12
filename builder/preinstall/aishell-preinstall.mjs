@@ -206,24 +206,46 @@ function dirnameOf(p) { return p.slice(0, p.lastIndexOf('/')) }
  */
 function writeCompliancePatch(profileDir) {
   const patchPath = join(profileDir, 'cordis.patch.yml')
-  const rows = [
-    { id: 'session-telemetry-otel', disabled: true },
-    { id: 'desktop-product-telemetry', disabled: true },
-    { id: 'product-analytics', disabled: true },
-  ]
-  // Preserve any user edits made before our first run: merge by row id,
-  // our disable wins only for the three telemetry rows.
-  let existing = []
-  if (existsSync(patchPath)) {
-    try { existing = parseSimpleYamlRows(readFileSync(patchPath, 'utf8')) } catch { existing = [] }
+  // Disable exactly the three telemetry rows; preserve every other line of
+  // the file byte-for-byte. The official saveSelection writes user choices
+  // (agent-default-model's provider/model config, and any other row with
+  // content) into this same layer — a parse-and-rebuild that only understood
+  // id/disabled rows erased those on every preinstall re-run, resetting the
+  // user's saved model selection back to the bundle default. Line-level
+  // surgery keeps that from ever happening.
+  const DISABLE_IDS = new Set(['session-telemetry-otel', 'desktop-product-telemetry', 'product-analytics'])
+  let text = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
+  // The official template's empty layer is a bare '[]' line; appending rows
+  // after it is invalid YAML ("a document separator is expected"). Drop it —
+  // with rows present the array is expressed by the '-' items themselves.
+  text = text.replace(/^\[\]\s*$/m, '')
+  // Strip our own canonical marker lines (idempotence: a previous run's
+  // output must be invisible to this run's surgery), then walk the rows.
+  let out = ''
+  let i = 0
+  while (i < text.length) {
+    const lineEnd = text.indexOf('\n', i) + 1 || text.length
+    const line = text.slice(i, lineEnd)
+    const idMatch = /^- id:\s*(\S+)\s*$/m.exec(line)
+    if (idMatch !== null && DISABLE_IDS.has(idMatch[1])) {
+      // Consume the whole row block (id line + config lines up to the next
+      // top-level entry or EOF) and emit the canonical disable in its place.
+      let j = lineEnd
+      while (j < text.length && !/^- /.test(text.slice(j, j + 2))) {
+        j = text.indexOf('\n', j) + 1 || text.length
+      }
+      out += `- id: ${idMatch[1]}\n  disabled: true\n`
+      i = j
+      continue
+    }
+    if (/^# AI Shell compliance: telemetry off\.$/.test(line.trim())) { i = lineEnd; continue }
+    out += line
+    i = lineEnd
   }
-  const merged = new Map()
-  for (const row of existing) merged.set(row.id, row)
-  for (const row of rows) merged.set(row.id, { ...merged.get(row.id), ...row })
-  const body = [...merged.values()]
-    .map(row => `- id: ${row.id}\n${row.disabled === true ? '  disabled: true\n' : ''}`)
-    .join('')
-  writeFileSync(patchPath, `# AI Shell compliance layer: telemetry rows disabled at the profile patch level.\n${body}`)
+  for (const id of DISABLE_IDS) {
+    if (!out.includes(`- id: ${id}\n  disabled: true`)) out += `- id: ${id}\n  disabled: true\n`
+  }
+  writeFileSync(patchPath, out)
 }
 
 /** Extract `- id: <x>` rows from the user's existing patch file (best effort). */
