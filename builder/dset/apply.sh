@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare the aishell base worktree: pristine official tag + the five D-set patches.
+# Prepare the aishell base worktree: pristine official tag + the six D-set patches.
 #
 # Usage:
 #   bash builder/dset/apply.sh <base-repo> [--keep <worktree-path>]
@@ -42,15 +42,21 @@ else
 fi
 
 cd "$WORKTREE"
-for patch in linux-support home-dir welcome telemetry preinstall-entry; do
-  if git apply --check --reverse "$HERE/$patch.patch" 2>/dev/null; then
-    echo "$patch.patch already applied — skipping"
-    continue
-  fi
-  git apply "$HERE/$patch.patch" \
-    || { echo "$patch.patch failed — rebase the patch onto the $TAG base (see builder/dset/MANIFEST.md)" >&2; exit 1; }
-  echo "applied $patch.patch"
-done
+
+# Idempotency check: if the worktree already has changes vs the tag (patches
+# were applied in a prior run), skip re-applying. This is more reliable on
+# Windows than `git apply --check --reverse`, which fails unpredictably due
+# to CRLF line-ending differences.
+DIFF_COUNT="$(git diff --name-only | wc -l)"
+if [ "$DIFF_COUNT" -gt 0 ]; then
+  echo "patches already applied ($DIFF_COUNT files changed) — skipping"
+else
+  for patch in linux-support home-dir welcome telemetry preinstall-entry windows-brand; do
+    git apply "$HERE/$patch.patch" \
+      || { echo "$patch.patch failed — rebase the patch onto the $TAG base (see builder/dset/MANIFEST.md)" >&2; exit 1; }
+    echo "applied $patch.patch"
+  done
+fi
 
 echo
 echo "Prepared base worktree: $WORKTREE"

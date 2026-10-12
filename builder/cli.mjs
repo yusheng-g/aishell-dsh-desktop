@@ -2,35 +2,65 @@
 /**
  * aishell-builder CLI (A1 Phase 3).
  *
- *   node builder/cli.mjs --base <tag> --dist <version> [--target linux-x64] [--keep-worktree <path>]
+ *   node builder/cli.mjs --base <tag> --dist <version> [--target linux-x64|win-x64] [--keep-worktree <path>]
  *
  * One command from a clean official tag to a distributable AI Shell artifact:
- *   1. dset apply   — pristine base tag + the five D-set patches (builder/dset/apply.sh)
+ *   1. dset apply   — pristine base tag + the six D-set patches (builder/dset/apply.sh)
  *   2. payload      — regenerate the plugin closure unless already present
- *   3. dotenv       — write apps/desktop/.env.linux (release settings; the official
+ *   3. dotenv       — write apps/desktop/.env.<platform> (release settings; the official
  *                     chain reads ONLY dotenv files, ambient env is regex-dropped)
- *   4. official chain — pnpm run package:linux:x64:dir -- --unsigned, as-is
- *   5. post-build   — payload → extraResources, brand asset swap inside the asar,
- *                     dual-version rename, tarball + sha256
+ *   4. official chain — pnpm run package:<target> -- --unsigned, as-is
+ *   5. post-build   — Windows NSIS seals the .exe in one electron-builder call, so
+ *                     payload is injected pre-chain via extraResources (D6 patch) and
+ *                     the .exe is located + renamed; Linux injects payload post-chain
+ *                     into the unpacked directory, swaps asar brand, and tars it.
  *
  * The official chain is driven, never forked: every step above runs the stock
- * scripts in the prepared worktree. All injection happens after electron-builder
- * finishes, at the two points the plan proved safe (shell-layer asar files and
- * extraResources — never the digest-protected dsh tree).
+ * scripts in the prepared worktree. All injection happens at the two points the
+ * plan proved safe (shell-layer asar files and extraResources — never the
+ * digest-protected dsh tree), and Windows payload injection moves pre-chain only
+ * because NSIS compiles the .exe in the same electron-builder call that builds
+ * win-unpacked/ (a post-inject cannot reach a sealed .exe).
  */
 import { createHash } from 'node:crypto'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, resolve, dirname, basename } from 'node:path'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
-const HERE = resolve(dirname(fileURLToPath(import.meta.url)))
-function dirname(p) { const i = p.lastIndexOf('/'); return i === -1 ? '.' : p.slice(0, i) }
+const HERE = dirname(fileURLToPath(import.meta.url))
 const DIST_REPO = resolve(HERE, '..')
+// Use a path without 8.3 short names — TypeScript project references break when
+// the same file appears as both C:\Users\WangZhaosen\... and C:\Users\WANGZH~1\...
+// (the Temp dir resolves to the short form). Keeping it next to the dist repo
+// avoids the issue entirely.
+const DEFAULT_KEEP = join(DIST_REPO, '..', 'aishell-base-worktree')
+
+// ---------- cross-platform exec ----------
+/**
+ * execFileSync wrapper that works on Windows AND Linux.
+ *
+ * Node.js execFileSync uses CreateProcess on Windows, which does NOT resolve
+ * .cmd/.bat extensions — so `execFileSync('npm'/'pnpm', ...)` fails with ENOENT
+ * even though npm.cmd/pnpm.cmd is in PATH. `shell: true` makes spawn go through
+ * cmd.exe (Windows) / /bin/sh (Linux), which resolves extensions and PATH.
+ */
+function execSync(cmd, args, opts = {}) {
+  const r = spawnSync(cmd, args, { ...opts, shell: true, encoding: opts.encoding ?? 'utf8' })
+  if (r.error) throw r.error
+  if (r.status !== 0) {
+    const err = new Error(`Command failed: ${cmd} ${args.join(' ')} (exit ${r.status})`)
+    err.status = r.status
+    err.stderr = r.stderr
+    throw err
+  }
+  return r.stdout
+}
 
 // ---------- args ----------
 function parseArgs(argv) {
-  const out = { base: 'dsh-v0.2.1-alpha.1', dist: undefined, target: 'linux-x64', baseRepo: undefined, keep: '/tmp/aishell-base-worktree', skipPayload: false }
+  const out = { base: 'dsh-v0.2.1-alpha.1', dist: undefined, target: 'linux-x64', baseRepo: undefined, keep: DEFAULT_KEEP, skipPayload: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--base') out.base = argv[++i]
@@ -43,7 +73,8 @@ function parseArgs(argv) {
   }
   if (out.dist === undefined) throw new Error('--dist <version> is required (e.g. 0.1.0)')
   if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(out.dist)) throw new Error(`--dist must be semver, got ${out.dist}`)
-  if (out.target !== 'linux-x64') throw new Error('A1 supports linux-x64 only')
+  const SUPPORTED = new Set(['linux-x64', 'win-x64'])
+  if (!SUPPORTED.has(out.target)) throw new Error(`unsupported target ${out.target}; expected ${[...SUPPORTED].join(', ')}`)
   out.baseRepo ??= resolve(DIST_REPO, '..', 'deepseek-harness')
   return out
 }
@@ -55,7 +86,7 @@ function record(line) { log.push(line); console.log(line) }
 // ---------- step 1: prepared base worktree ----------
 function prepareBase(args) {
   record(`[1/5] dset apply: base ${args.base} -> ${args.keep}`)
-  const output = execFileSync('bash', [join(HERE, 'dset', 'apply.sh'), args.baseRepo, '--keep', args.keep], { encoding: 'utf8' })
+  const output = execSync('bash', [join(HERE, 'dset', 'apply.sh'), args.baseRepo, '--keep', args.keep])
   process.stdout.write(output)
   if (!existsSync(join(args.keep, 'apps/desktop'))) throw new Error('prepared worktree missing apps/desktop')
 }
@@ -68,17 +99,19 @@ function ensurePayload(args) {
     return
   }
   record('[2/5] payload: generating closure')
-  const output = execFileSync('node', [join(HERE, 'payload', 'closure.mjs'), '--target', args.target], { encoding: 'utf8', cwd: DIST_REPO })
+  const output = execSync('node', [join(HERE, 'payload', 'closure.mjs'), '--target', args.target], { cwd: DIST_REPO })
   process.stdout.write(output)
 }
 
 // ---------- step 3: release dotenv ----------
 function writeDotenv(args) {
-  const envPath = join(args.keep, 'apps/desktop', '.env.linux')
-  // The official chain refuses to run without the platform dotenv, and the
-  // key whitelist rejects unknown names. Unsigned internal builds carry the
-  // minimum: appId + mirror registry. The version triple-check means the
-  // dist version lives only in artifact naming, never in the base manifests.
+  // The official chain reads ONLY the platform dotenv (loadDesktopPackageEnvironment:
+  // win32 → .env.windows, linux → .env.linux). Ambient env is regex-dropped, so every
+  // release setting must land in this file. Unsigned internal builds carry the
+  // minimum: appId + mirror registry. The version triple-check means the dist
+  // version lives only in artifact naming, never in the base manifests.
+  const envName = args.target === 'win-x64' ? '.env.windows' : '.env.linux'
+  const envPath = join(args.keep, 'apps/desktop', envName)
   const appId = 'com.huaweicloud.aishell'
   writeFileSync(envPath, [
     '# aishell-builder generated (unsigned internal build).',
@@ -90,32 +123,76 @@ function writeDotenv(args) {
     // until electron-updater is configured.
     'DSH_DESKTOP_AUTO_UPDATE_ENV=production',
     'DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN=https://t-web.obs.cn-north-4.myhuaweicloud.com',
+    // W2 signing stage appends (W1 unsigned leaves these unset):
+    // DSH_DESKTOP_WINDOWS_CER_FILE=
+    // DSH_DESKTOP_WINDOWS_SIGNTOOL=
+    // DSH_DESKTOP_WINDOWS_KEY_CONTAINER=
+    // DSH_DESKTOP_WINDOWS_TOKEN_PIN=
     '',
   ].join('\n'))
   record(`[3/5] dotenv: ${envPath} (appId ${appId}, npmmirror registry, production policy)`)
 }
 
+// ---------- step 3.5: Windows pre-chain payload (NSIS timing) ----------
+/**
+ * Windows NSIS seals the .exe in one electron-builder call (it builds win-unpacked/
+ * and compiles the .exe in the same invocation), so payload must land in extraResources
+ * BEFORE the chain runs — a post-inject into win-unpacked/ cannot reach the sealed .exe.
+ * The D6 patch adds the extraResources entry pointing at buildPaths.root/aishell-payload;
+ * this step copies the generated payload there before the chain starts.
+ *
+ * Linux uses --dir (no seal), so it keeps the existing post-chain inject path and this
+ * is a no-op.
+ */
+function injectPayloadPreChain(args) {
+  if (args.target !== 'win-x64') return
+  const payloadSrc = join(HERE, 'payload', 'out')
+  if (!existsSync(payloadSrc)) throw new Error('payload not generated — run ensurePayload first')
+  const dst = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', 'win-x64', 'aishell-payload')
+  rmSync(dst, { recursive: true, force: true })
+  cpSync(payloadSrc, dst, { recursive: true })
+  record(`  payload (pre-chain): ${readdirSync(dst).length} entries -> win-x64/aishell-payload/ (NSIS seals in-chain)`)
+}
+
 // ---------- step 4: official chain ----------
 function runOfficialChain(args) {
-  record('[4/5] official chain: pnpm run package:linux:x64:dir -- --unsigned')
+  // Windows: package:win:x64 (no :dir) → NSIS single-call seals the .exe.
+  // Linux:   package:linux:x64:dir → --dir, unpacked directory only (no seal).
+  const cmd = args.target === 'win-x64'
+    ? ['run', 'package:win:x64', '--', '--unsigned']
+    : ['run', 'package:linux:x64:dir', '--', '--unsigned']
+  record(`[4/5] official chain: pnpm ${cmd.join(' ')}`)
   const desktop = join(args.keep, 'apps/desktop')
+
+  // On Windows, pnpm.cmd sets npm_execpath to pnpm.exe (a native binary).
+  // package-target.ts does spawn(node, [npm_execpath, ...args]) — node cannot
+  // load a .exe as an ESM module (ERR_UNKNOWN_FILE_EXTENSION). Fix: point
+  // npm_execpath at the JS entry (bin/pnpm.mjs) so node can require it.
+  const pnpmMjs = join(dirname(process.execPath), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
+  const npmExecpath = existsSync(pnpmMjs) ? pnpmMjs : process.env.npm_execpath
+
   const env = {
     ...process.env,
+    ...(npmExecpath !== undefined ? { npm_execpath: npmExecpath } : {}),
     // China-network mirrors, same conventions as scripts/build.sh.
     ELECTRON_MIRROR: process.env.ELECTRON_MIRROR ?? 'https://npmmirror.com/mirrors/electron/',
     COREPACK_NPM_REGISTRY: process.env.COREPACK_NPM_REGISTRY ?? 'https://registry.npmmirror.com',
     DSH_DESKTOP_NPM_REGISTRY: process.env.DSH_DESKTOP_NPM_REGISTRY ?? 'https://registry.npmmirror.com',
   }
-  const result = spawnSync('pnpm', ['run', 'package:linux:x64:dir', '--', '--unsigned'], { cwd: desktop, env, stdio: 'inherit' })
+  const result = spawnSync('pnpm', cmd, { cwd: desktop, env, stdio: 'inherit', shell: true })
   if (result.status !== 0) throw new Error(`official chain failed with exit ${result.status}`)
 }
 
 /** Locate the unpacked application directory the official chain just produced. */
 function findUnpackedApp(args) {
-  const targets = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', 'linux-x64')
-  const unsigned = join(targets, 'unsigned-artifacts')
-  for (const root of [unsigned, join(targets, 'artifacts')]) {
-    const candidates = existsSync(root) ? readdirSync(root).filter(f => f.startsWith('linux-unpacked')) : []
+  const isWin = args.target === 'win-x64'
+  const targets = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', args.target)
+  const prefix = isWin ? 'win-unpacked' : 'linux-unpacked'
+  // NSIS mode still leaves win-unpacked/ on disk (electron-builder keeps it; smoke
+  // reads it). The builder no longer injects into it (payload is pre-chain), but
+  // needs it for icon swapping and to locate the sibling .exe.
+  for (const root of [join(targets, 'unsigned-artifacts'), join(targets, 'artifacts')]) {
+    const candidates = existsSync(root) ? readdirSync(root).filter(f => f.startsWith(prefix)) : []
     for (const c of candidates) {
       const dir = join(root, c)
       if (statSync(dir).isDirectory() && existsSync(join(dir, 'resources'))) return dir
@@ -126,6 +203,13 @@ function findUnpackedApp(args) {
 
 // ---------- step 5: post-build ----------
 function injectPayload(args, appDir) {
+  // Windows payload was sealed into the .exe pre-chain (injectPayloadPreChain + D6
+  // extraResources); nothing to do here. Linux injects post-chain because --dir
+  // leaves linux-unpacked/ as a plain directory the builder can still write into.
+  if (args.target === 'win-x64') {
+    record('[5/5] post-build: (win-x64 payload sealed pre-chain — skipping post-inject)')
+    return
+  }
   record('[5/5] post-build: payload injection + brand swap + rename')
   const payloadSrc = join(HERE, 'payload', 'out')
   const payloadDst = join(appDir, 'resources', 'aishell-payload')
@@ -136,14 +220,18 @@ function injectPayload(args, appDir) {
 
 /** Replace icon files (extraResources level — no asar work needed for these). */
 function swapIcons(args, appDir) {
-  for (const [src, dst] of [
+  const isWin = args.target === 'win-x64'
+  // icon.png ships for both platforms; Windows additionally swaps tray.ico.
+  const swaps = [
     ['icon.png', join(appDir, 'resources', 'icon.png')],
-  ]) {
+    ...(isWin ? [['tray-windows.ico', join(appDir, 'resources', 'tray.ico')]] : []),
+  ]
+  for (const [src, dst] of swaps) {
     const from = join(DIST_REPO, 'assets', src)
     if (!existsSync(from)) throw new Error(`brand asset missing: ${from}`)
     cpSync(from, dst)
   }
-  record('  brand: icon.png swapped (extraResources level)')
+  record(`  brand: icon.png swapped${isWin ? ' + tray.ico swapped' : ''} (extraResources level)`)
 }
 
 /**
@@ -167,7 +255,7 @@ function swapAsarBrand(args, appDir) {
   if (!existsSync(asarBin)) throw new Error('no @electron/asar in the worktree pnpm store')
   const stage = join(appDir, '..', 'asar-brand-stage')
   rmSync(stage, { recursive: true, force: true })
-  execFileSync('node', [asarBin, 'extract', asarPath, stage])
+  execSync('node', [asarBin, 'extract', asarPath, stage])
 
   // 1. Locale brand strings (22 UI occurrences, en + zh) plus code comments.
   const mainJs = join(stage, 'lib', 'main.js')
@@ -185,7 +273,7 @@ function swapAsarBrand(args, appDir) {
   // native binaries and the libreoffice-kit platform dir stay OUTSIDE the
   // archive, or the repack double-stores them (135→355MB measured) and the
   // desktop-runtime digest layout drifts from the official shape.
-  execFileSync('node', [asarBin, 'pack',
+  execSync('node', [asarBin, 'pack',
     '--unpack', '**/*.{node,dylib,dll,so,exe}',
     '--unpack', '**/*.so.*',
     '--unpack', '**/spawn-helper',
@@ -201,24 +289,47 @@ function countOccurrences(haystack, needle) {
   return haystack.split(needle).length - 1
 }
 
+/**
+ * Windows: the NSIS .exe is the terminal product — locate it in unsigned-artifacts/
+ * (electron-builder names it deepseek-harness-<ver>-win-x64-unsigned.exe via the
+ * artifactName template), rename to ai-shell-win-x64-setup.exe, and write the sha256
+ * sidecar. No tar step (the .exe is self-installing, unlike Linux's directory tarball).
+ *
+ * Linux: tar the unpacked directory into ai-shell-linux-x64.tar.gz + sha256 sidecar.
+ */
 function renameArtifact(args, appDir) {
   const outRoot = join(DIST_REPO, 'builder', 'out')
   mkdirSync(outRoot, { recursive: true })
-  // Artifact layout (user decision 2026-10-10): the directory IS the version
-  // and the tarball filename is fixed per platform, mirroring the OBS shape
-  // (aishell/<version>/ai-shell-<platform>.tar.gz) so publishing is a
-  // directory copy. The base tag stays traceable through the payload
+  // Artifact layout (user decision 2026-10-10): the directory IS the version and the
+  // filename is fixed per platform, mirroring the OBS shape (aishell/<version>/ai-shell-<platform>)
+  // so publishing is a directory copy. The base tag stays traceable through the payload
   // manifest and the build log.
   const versionDir = join(outRoot, args.dist)
   mkdirSync(versionDir, { recursive: true })
+
+  if (args.target === 'win-x64') {
+    const srcExe = findNsisExe(args, appDir)
+    const name = 'ai-shell-win-x64-setup'
+    const exePath = join(versionDir, `${name}.exe`)
+    rmSync(exePath, { force: true })
+    cpSync(srcExe, exePath)
+    const sha = createHash('sha256').update(readFileSync(exePath)).digest('hex')
+    writeFileSync(`${exePath}.sha256`, `${sha}  ${name}.exe\n`)
+    const sizeMb = (statSync(exePath).size / 1024 / 1024).toFixed(1)
+    record(`  artifact: ${exePath} (${sizeMb} MB)`)
+    record(`  sha256: ${sha}`)
+    return exePath
+  }
+
+  // Linux: tar package (the unpacked directory is the product; the .tar.gz wraps it).
   const name = `ai-shell-${args.target}`
   const tarPath = join(versionDir, `${name}.tar.gz`)
   rmSync(tarPath, { force: true })
   const parent = dirname(appDir)
-  const appDirName = appDir.slice(appDir.lastIndexOf('/') + 1)
+  const appDirName = basename(appDir)
   // tar from the parent so the archive unpacks to linux-unpacked/... like the
   // existing install-aishell.sh contract expects.
-  execFileSync('tar', ['-czf', tarPath, appDirName], { cwd: parent })
+  execSync('tar', ['-czf', tarPath, appDirName], { cwd: parent })
   const sha = createHash('sha256').update(readFileSync(tarPath)).digest('hex')
   writeFileSync(`${tarPath}.sha256`, `${sha}  ${name}.tar.gz\n`)
   const sizeMb = (statSync(tarPath).size / 1024 / 1024).toFixed(1)
@@ -227,18 +338,37 @@ function renameArtifact(args, appDir) {
   return tarPath
 }
 
+/**
+ * Locate the NSIS .exe the official chain produced. electron-builder's artifactName
+ * template yields deepseek-harness-<ver>-win-x64-unsigned.exe in unsigned mode
+ * (the -unsigned suffix is added by the template when DSH_DESKTOP_UNSIGNED=1). The
+ * .exe lives alongside win-unpacked/ in unsigned-artifacts/ (or artifacts/ for signed).
+ */
+function findNsisExe(args, appDir) {
+  const targets = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', args.target)
+  for (const root of [join(targets, 'unsigned-artifacts'), join(targets, 'artifacts')]) {
+    if (!existsSync(root)) continue
+    const exe = readdirSync(root).find(f => f.endsWith('-win-x64-unsigned.exe') || f.endsWith('-win-x64.exe'))
+    if (exe !== undefined) return join(root, exe)
+  }
+  throw new Error(`no NSIS .exe under ${targets} — the official chain may not have produced one`)
+}
+
 // ---------- main ----------
 const args = parseArgs(process.argv.slice(2))
 record(`aishell-builder: dist ${args.dist}, base ${args.base}, target ${args.target}`)
 prepareBase(args)
 ensurePayload(args)
 writeDotenv(args)
+injectPayloadPreChain(args)  // Windows NSIS: payload before the chain (seals into the .exe)
 runOfficialChain(args)
 const appDir = findUnpackedApp(args)
 const baselineSize = totalSize(appDir)
-injectPayload(args, appDir)
+injectPayload(args, appDir)                  // Linux post-inject (no-op for win-x64)
 swapIcons(args, appDir)
-swapAsarBrand(args, appDir)
+// Windows brand is source-level (D6 patch) — the official chain's asar is already
+// AI Shell. Linux swaps asar brand post-build because --dir leaves it editable.
+if (args.target === 'linux-x64') swapAsarBrand(args, appDir)
 const finalSize = totalSize(appDir)
 const payloadSize = totalSize(join(appDir, 'resources', 'aishell-payload'))
 record(`  size evidence: official chain ${mb(baselineSize)} MB + payload ${mb(payloadSize)} MB = final ${mb(finalSize)} MB`)
