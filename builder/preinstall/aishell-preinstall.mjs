@@ -93,6 +93,11 @@ export async function preinstall(options) {
   const node = options.node ?? join(process.resourcesPath, 'runtime', 'bin', 'node')
   log(`aishell preinstall: pnpm --offline into ${profileDir}`)
   await run(node, [pnpm, 'install', '--offline', '--ignore-scripts', '--dir', profileDir], log)
+  linkManifestPeers(profileDir, manifest, officialTree)
+  // After install: the profile's external packages exist, so the tree's own
+  // imports can now bridge to them (before the install they were absent and
+  // the bridge would no-op).
+  bridgeTreeExternalDeps(profileDir, officialTree, manifest)
 
   writeStamp(stampPath, digest)
   log(`aishell preinstall: installed ${manifest.plugins.length} plugins (${digest.slice(0, 12)}…)`)
@@ -119,7 +124,12 @@ function materializeOfficialTree(home, peers) {
   }
   const asarTree = join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules')
   const version = JSON.parse(readFileSync(join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')).version
-  const out = join(home, '.official-tree', version)
+  // Layout: .official-tree/<version>/node_modules/<scope>/<pkg> — a proper
+  // node_modules root, because Node resolves a symlinked package's own imports
+  // relative to its real path: the tree's internal @deepseek-ai/* siblings
+  // must be discoverable by walking up from the package, exactly like the
+  // asar tree they were copied from.
+  const out = join(home, '.official-tree', version, 'node_modules')
   // Materialize the peers AND their official-tree dependency closure: a
   // profile copy of dsh-mcp-client resolves its own imports (schemastery,
   // ...) inside this tree — copying only the six peer packages left every
@@ -130,6 +140,14 @@ function materializeOfficialTree(home, peers) {
   const VENDORED_SCOPES = ['@deepseek-ai/', '@earendil-works/', '@koromix/']
   const wanted = new Set()
   const queue = peers.filter(p => p.source === 'official-tree').map(p => p.name)
+  // The peer list comes from the payload manifest, which the closure generator
+  // seeds from plugin tgz peerDependencies. Anything a plugin imports from the
+  // @deepseek-ai domain at runtime but failed to declare anywhere (the
+  // dsh-client-connection case: declared as a devDependency, invisible to
+  // dependencies and peers alike) would be missing here AND from the profile,
+  // and its loader entry dies with "failed to import". The defense: walk BOTH
+  // dependencies and peerDependencies of every asar-side package, so any
+  // official-tree package the peers reach through either edge materializes.
   while (queue.length > 0) {
     const name = queue.pop()
     if (wanted.has(name)) continue
@@ -137,7 +155,8 @@ function materializeOfficialTree(home, peers) {
     if (!existsSync(join(from, 'package.json'))) continue
     wanted.add(name)
     const manifest = safeJson(join(from, 'package.json')) ?? {}
-    for (const child of Object.keys(manifest.dependencies ?? {})) {
+    const children = [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {})]
+    for (const child of children) {
       if (VENDORED_SCOPES.some(scope => child.startsWith(scope)) && !wanted.has(child)) {
         queue.push(child)
       }
@@ -289,6 +308,65 @@ function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
   }
 }
 
+/**
+ * Bridge the materialized tree's external dependencies into the profile.
+ *
+ * Packages in the tree (the copied official-tree peers) import external
+ * packages (@modelcontextprotocol/client, schemastery is vendored but others
+ * are not). Inside the product the asar tree resolves those through its own
+ * node_modules; the materialized copy is a node_modules ROOT with only the
+ * vendored closure, so from the tree the external imports fail (ESM resolves
+ * against the real path of the symlink). Bridge: symlink every profile-level
+ * package (the payload's installed set) into the tree's node_modules when the
+ * tree does not already provide that name — the tree then resolves external
+ * imports the way the asar tree would, and the profile stays authoritative.
+ * @param {string} profileDir - Desktop plugin profile directory.
+ * @param {string} officialTreeDir - materialized node_modules root.
+ * @param {{ closure: ReadonlyArray<{name: string}> }} manifest - payload manifest.
+ */
+function bridgeTreeExternalDeps(profileDir, officialTreeDir, manifest) {
+  const profileModules = join(profileDir, 'node_modules')
+  if (!existsSync(officialTreeDir) || !existsSync(profileModules)) return
+  for (const entry of manifest.closure ?? []) {
+    const name = entry.name
+    const inTree = join(officialTreeDir, name)
+    if (existsSync(inTree)) continue
+    const inProfile = join(profileModules, name)
+    if (!existsSync(inProfile)) continue
+    mkdirSync(dirnameOf(inTree), { recursive: true })
+    rmSync(inTree, { force: true })
+    symlinkSync(inProfile, inTree, 'dir')
+  }
+}
+
+/**
+ * Symlink every manifest peer into the profile's node_modules.
+ *
+ * pnpm's override mechanism cannot carry pure-peer names (the peer-diamond
+ * resolver crashes on them), so only true dependencies link through the
+ * workspace. The plugin-declared peers (cordis, dsh-llm, dsh-settings, ...)
+ * still need to be resolvable from the profile for plugin imports — the Host
+ * resolves them from the shipped tree via its install anchor, and this gives
+ * any profile-side resolution the same view: a plain node_modules entry
+ * pointing into the materialized tree, exactly where pnpm puts a linked
+ * dependency. Idempotent: an existing correct symlink is left alone.
+ * @param {string} profileDir - Desktop plugin profile directory.
+ * @param {{ peers: ReadonlyArray<{name: string, source: string}> }} manifest - payload manifest.
+ * @param {string} officialTreeDir - materialized node_modules root.
+ */
+function linkManifestPeers(profileDir, manifest, officialTreeDir) {
+  const modules = join(profileDir, 'node_modules')
+  if (!existsSync(modules) || !existsSync(officialTreeDir)) return
+  for (const p of manifest.peers ?? []) {
+    const target = join(officialTreeDir, p.name)
+    if (!existsSync(target)) continue
+    const link = join(modules, p.name)
+    if (existsSync(link)) continue
+    mkdirSync(dirnameOf(link), { recursive: true })
+    symlinkSync(target, link, 'dir')
+  }
+}
+
 /** pnpm settings in the official profile shape, plus offline pinning overrides. */
 function writeProfileWorkspace(profileDir, manifest, officialTreeDir) {
   const workspacePath = join(profileDir, 'pnpm-workspace.yaml')
@@ -301,6 +379,12 @@ function writeProfileWorkspace(profileDir, manifest, officialTreeDir) {
   // Host's install-anchor BFS resolves them to the shipped version (no
   // dual-version split, plan §2.2 / R15).
   for (const p of manifest.peers ?? []) {
+    // Only true dependencies may ride the override mechanism: pnpm's peer-diamond
+    // resolver crashes ('Cannot convert undefined or null to object') when an
+    // override targets a name that is a pure peer and never a dependency edge
+    // (cordis, dsh-llm). Those resolve in the Host from the shipped tree; the
+    // profile gets them as direct node_modules symlinks after install instead
+    // (linkManifestPeers).
     if (p.source !== 'official-tree') continue
     const target = join(officialTreeDir, p.name)
     if (!existsSync(target)) continue

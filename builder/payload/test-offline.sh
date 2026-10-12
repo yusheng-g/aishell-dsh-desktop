@@ -77,7 +77,7 @@ import os
 HOST_STANDIN = os.environ.get('AISHELL_OFFICIAL_TREE')
 if not HOST_STANDIN:
     import glob as _g
-    cands = sorted(_g.glob(os.path.expanduser('~/.aishell/.official-tree/*/@deepseek-ai')))
+    cands = sorted(_g.glob(os.path.expanduser('~/.aishell/.official-tree/*/node_modules/@deepseek-ai')))
     HOST_STANDIN = cands[-1] if cands else ''
 if not HOST_STANDIN:
     raise SystemExit('no official-tree stand-in: run any verified artifact once (preinstall materializes ~/.aishell/.official-tree), or set AISHELL_OFFICIAL_TREE')

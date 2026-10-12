@@ -90,6 +90,44 @@ if grep -q 'dsh web: http' "$LOG"; then ok "smoke: Host ready ($(grep -m1 -o 'ds
 sleep 10
 if grep -q 'Web request failed' "$LOG"; then bad "welcome: Web request failed present"; else ok "welcome: no Web request failed"; fi
 
+# Loader entry activation: the Host prints "N entry did not activate" /
+# "package: failed to import" to stderr at STARTUP (the crash-recovery dialog
+# only surfaces it at exit, which a clean-launched verify never reaches — the
+# dsh-client-connection hole shipped exactly because of that blind spot).
+# The renderer's web boot ("N entry did not activate") only runs when a window
+# loads the Host page — a headless launch never reaches it (the dsh-client-
+# connection hole shipped because of exactly that gap). Drive the equivalent
+# directly: import every installed plugin entry from the profile, the way the
+# loader would.
+ACT_FAIL=""
+for entry in "$PROFILE/node_modules/@huaweidevtools"/*/package.json; do
+  [ -f "$entry" ] || continue
+  pkg_dir="$(dirname "$entry")"
+  pkg_main="$(python3 -c "import json;print(json.load(open('$entry')).get('main') or '')" 2>/dev/null || true)"
+  # A bundle carrier (aishell-dsh-base) has no code entry — nothing to import.
+  [ -n "$pkg_main" ] || continue
+  probe="$(mktemp /tmp/aishell-verify-import-XXXXXX.mjs)"
+  printf 'try { await import("file://%s/%s"); } catch (e) { console.error(e.message.split("\\n")[0]); process.exit(1); }\n' "$pkg_dir" "$pkg_main" > "$probe"
+  # Plain Node cannot resolve the materialized official-tree packages the way
+  # the Host does; put the tree on NODE_PATH so peer/official-domain imports
+  # resolve the same way the profile's hoisted layout serves them.
+  TREE="$HOME_DIR/.aishell/.official-tree"
+  TREES=""
+  for vdir in "$TREE"/*/node_modules; do [ -d "$vdir" ] && TREES="$TREES:$vdir"; done
+  if env -u ELECTRON_RUN_AS_NODE NODE_PATH="${TREES#:}" node "$probe" >/dev/null 2>&1; then
+    :
+  else
+    err="$(env -u ELECTRON_RUN_AS_NODE NODE_PATH="${TREES#:}" node "$probe" 2>&1 | head -1 || true)"
+    ACT_FAIL="$ACT_FAIL ${pkg_dir##*/} ($err)"
+  fi
+  rm -f "$probe"
+done
+if [ -n "$ACT_FAIL" ]; then
+  bad "activation: import failures:$ACT_FAIL"
+else
+  ok "activation: all plugin entries import cleanly"
+fi
+
 if [ -d "$PROFILE/node_modules/@huaweidevtools" ] \
   && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 6 ]; then
   ok "preinstall: six plugin packages present"
