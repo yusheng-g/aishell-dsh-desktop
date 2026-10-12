@@ -100,5 +100,9 @@ echo
 echo "== plugin presence =="
 ls node_modules/@huaweidevtools/ | sort
 N=$(ls node_modules/@huaweidevtools/ | wc -l)
-[ "$N" -ge 6 ] || { echo "expected 6 plugin packages, found $N" >&2; exit 1; }
-echo "offline dry-run OK ($N plugin packages present)"
+[ "$N" -ge 7 ] || { echo "expected 7 plugin packages (6 plugins + the MCP server), found $N" >&2; exit 1; }
+# The MCP server must be present as a package with a runnable entry: the
+# ops-deploy plugin spawns its dist entry directly (offline-launch fix).
+[ -f node_modules/@huaweidevtools/mcp-huaweicloud-ops-deploy/dist/index.js ] \
+  || { echo "MCP server entry (dist/index.js) missing from the offline install" >&2; exit 1; }
+echo "offline dry-run OK ($N plugin packages present, MCP server entry present)"

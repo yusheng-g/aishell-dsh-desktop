@@ -11,7 +11,8 @@
 #
 # Checks (each prints PASS/FAIL with evidence):
 #   1 smoke      — app starts, Host becomes ready
-#   2 preinstall — six plugins in the profile, stamp digest matches the
+#   2 preinstall — seven packages in the profile (6 plugins + the MCP server),
+#                  server entry present, stamp digest matches the
 #                  shipped manifest, peer resolved to the official tree
 #   3 brand      — no official identity strings in the shell asar bundle
 #   4 compliance — profile patch layer carries the three telemetry disables
@@ -129,10 +130,18 @@ else
 fi
 
 if [ -d "$PROFILE/node_modules/@huaweidevtools" ] \
-  && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 6 ]; then
-  ok "preinstall: six plugin packages present"
+  && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 7 ]; then
+  ok "preinstall: seven plugin packages present (6 plugins + the MCP server)"
 else
-  bad "preinstall: plugin packages missing under $PROFILE"
+  bad "preinstall: plugin packages missing under $PROFILE (expected 7: 6 plugins + mcp-huaweicloud-ops-deploy)"
+fi
+
+# The MCP server entry the ops-deploy plugin spawns directly (offline-launch
+# fix): without it the permission switch greys out permanently.
+if [ -f "$PROFILE/node_modules/@huaweidevtools/mcp-huaweicloud-ops-deploy/dist/index.js" ]; then
+  ok "preinstall: MCP server entry present in the profile"
+else
+  bad "preinstall: MCP server entry (mcp-huaweicloud-ops-deploy/dist/index.js) missing from the profile"
 fi
 
 STAMP="$PROFILE/.aishell-preinstall-stamp"

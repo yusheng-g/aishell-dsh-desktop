@@ -66,14 +66,24 @@ function buildStoreIndex(repo) {
     if (entry === 'node_modules' || !statSync(entryPath).isDirectory()) continue
     let name, version
     if (entry.includes('+')) {
+      // Scoped entry `@scope+name@version[_peer@ver...]`: the version block is
+      // the segment between the first '@' (after the scope) and the '_'
+      // peer-suffix, so `lastIndexOf('@')` is wrong the moment pnpm appends a
+      // peer suffix (`@jsep-plugin+regex@1.0.4_jsep@1.4.0` would parse as
+      // name `regex@1.0.4_jsep`, version `1.4.0` — found via the MCP server's
+      // jsonpath-plus edge; the six-plugin closure never hit a peer-suffixed
+      // scoped package).
       const [scope, rest] = entry.split('+')
-      const at = rest.lastIndexOf('@')
-      name = `${scope}/${rest.slice(0, at)}`
-      version = rest.slice(at + 1)
+      const first = rest.indexOf('@') + 1
+      const suffix = rest.indexOf('_', first)
+      name = `${scope}/${rest.slice(0, first - 1)}`
+      version = suffix === -1 ? rest.slice(first) : rest.slice(first, suffix)
     } else if (entry.includes('@')) {
-      const at = entry.lastIndexOf('@')
-      name = entry.slice(0, at)
-      version = entry.slice(at + 1)
+      // Unscoped `name@version[_peer@ver...]`: same first-@ rule.
+      const first = entry.indexOf('@') + 1
+      const suffix = entry.indexOf('_', first)
+      name = entry.slice(0, first - 1)
+      version = suffix === -1 ? entry.slice(first) : entry.slice(first, suffix)
     } else {
       continue
     }
