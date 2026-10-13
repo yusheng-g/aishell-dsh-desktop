@@ -356,6 +356,67 @@ function writeCompliancePatch(profileDir) {
     if (!out.includes(`- id: ${id}\n  disabled: true`)) out += `- id: ${id}\n  disabled: true\n`
   }
   writeFileSync(patchPath, out)
+  writeWelcomeSuppression(profileDir, patchPath, out)
+}
+
+/**
+ * Suppress the official preview-notice dialog (plan §1.5 brand consistency;
+ * found on a real `aishell web` first run). The official web UI shows a
+ * "Preview Notice" modal ("预览版说明") whose body is DeepSeek's own community
+ * message — rebranding the strings would put words in DeepSeek's mouth, and
+ * editing them lives in the digest-protected dsh tree anyway. The dialog's own
+ * skip mechanism is the clean seam: it stays hidden while the
+ * `ui-settings-general` entry's `welcomeNoticeVersion` equals the version the
+ * bundle expects (verified against the shipped client bundle: the show
+ * condition is `scope.value?.welcomeNoticeVersion === WELCOME_NOTICE_VERSION`
+ * with WELCOME_NOTICE_VERSION = "2026-09-28.1", exact equality). Pre-seeding
+ * the acknowledgement in the profile patch layer (the same layer the
+ * compliance rows live in) makes the notice never appear; a future official
+ * notice bump (version literal changes) simply makes the row stale — the new
+ * notice shows, the next base-bump verify surfaces it, and this constant gets
+ * updated. The official desktop form already skips its own welcome via D3;
+ * this row extends that "no onboarding friction" law to the web form without
+ * a source patch.
+ *
+ * Idempotent line-surgery in the same style as the telemetry rows: a previous
+ * row (any version literal) is replaced with the current one; user-authored
+ * rows for other ids are untouched. The version literal must be updated when
+ * the official base bumps it — grep the client bundle for
+ * WELCOME_NOTICE_VERSION if the notice reappears in verify.
+ * @param {string} profileDir - profile whose patch layer carries the row.
+ * @param {string} patchPath - the profile's cordis.patch.yml path.
+ * @param {string} text - the patch-layer content after compliance surgery.
+ */
+const WELCOME_SUPPRESS_ID = 'ui-settings-general'
+const WELCOME_SUPPRESS_VERSION = '2026-09-28.1'
+function writeWelcomeSuppression(profileDir, patchPath, text) {
+  let out = ''
+  let i = 0
+  let replaced = false
+  while (i < text.length) {
+    const lineEnd = text.indexOf('\n', i) + 1 || text.length
+    const line = text.slice(i, lineEnd)
+    const idMatch = /^- id:\s*(\S+)\s*$/m.exec(line)
+    if (idMatch !== null && idMatch[1] === WELCOME_SUPPRESS_ID) {
+      // Consume the row block (id + config lines) and emit the canonical
+      // acknowledgement row in its place — whatever version a previous run
+      // (or an older official ack) wrote.
+      let j = lineEnd
+      while (j < text.length && !/^- /.test(text.slice(j, j + 2))) {
+        j = text.indexOf('\n', j) + 1 || text.length
+      }
+      out += `- id: ${WELCOME_SUPPRESS_ID}\n  config:\n    welcomeNoticeVersion: "${WELCOME_SUPPRESS_VERSION}"\n`
+      replaced = true
+      i = j
+      continue
+    }
+    out += line
+    i = lineEnd
+  }
+  if (!replaced) {
+    out += `- id: ${WELCOME_SUPPRESS_ID}\n  config:\n    welcomeNoticeVersion: "${WELCOME_SUPPRESS_VERSION}"\n`
+  }
+  writeFileSync(patchPath, out)
 }
 
 /** Extract `- id: <x>` rows from the user's existing patch file (best effort). */

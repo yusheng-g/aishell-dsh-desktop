@@ -359,6 +359,26 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
     bad "cli: web template bundles incomplete ($WEB_BUNDLES)"
   fi
 
+  # V-welcome: the official preview-notice dialog ("预览版说明", DeepSeek's
+  # community message) is suppressed by a pre-seeded acknowledgement in the
+  # profile patch layer (same mechanism the official "continue" button uses:
+  # the notice stays hidden while ui-settings-general's welcomeNoticeVersion
+  # equals the bundle's expected literal — see aishell-preinstall.mjs
+  # writeWelcomeSuppression). Row present in the patch layer + value live in
+  # the composed config = the dialog's own skip condition holds.
+  if grep -q '^- id: ui-settings-general' "$WEB_PROFILE/cordis.patch.yml" 2>/dev/null \
+    && grep -A2 '^- id: ui-settings-general' "$WEB_PROFILE/cordis.patch.yml" | grep -q 'welcomeNoticeVersion:'; then
+    ok "cli: preview-notice suppression row in web profile patch"
+  else
+    bad "cli: preview-notice suppression row missing (dialog will show on first run)"
+  fi
+  DUMP_VAL="$(cli --profile web --dump-config 2>/dev/null | grep -A3 '^- id: ui-settings-general' | grep -c 'welcomeNoticeVersion')"
+  if [ "$DUMP_VAL" -ge 1 ]; then
+    ok "cli: welcome acknowledgement live in composed config"
+  else
+    bad "cli: welcome acknowledgement not composed (dump-config shows no value)"
+  fi
+
   # V-domain: the official ~/.dsh was never touched (canary absent).
   if [ ! -e "$HOME_DIR/.dsh" ]; then
     ok "cli: ~/.dsh canary untouched (data domain isolated)"

@@ -359,4 +359,5 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 > - §1.5 CLI 行与 §6 A5 行落地:启动器为产物级文件(`builder/launcher/aishell`,随产物发 `resources/aishell-launcher/`),照抄官方启动器骨架但自写 Linux exec 行(官方模板 exec 路径 macOS 写死,Linux 产物上是坏的;官方 PATH 安装 Linux 直接 EUNSUPPORTED——实测);数据域走官方 `DSH_HOME` 旋钮(修订自"HOME 注入",提交 498b6995);
 > - 预装双 profile:CLI 门卫(启动器每次调用)复用 D5 同一预装器模块处理 web profile(不加源码补丁,D 维持 8):fresh profile 预种子官方 web 模板 bundle、profile 级锁序列化并发首启、spec 漂移健康检查(§2.2"一致性是健康量"落地);
 > - `aishell` 命令语义变更:PATH 命令 = CLI 入口(与官方 macOS 对 `dsh` 的分配同构),桌面走图标;README 成对写明升级后的行为变更;
-> - 验证电池再扩容:在线 23 项(14 项存量 + 7 项 cli-form + 2 项 restore 计入)、断网 20 项;顺带修复 verify.sh 两个存量缺陷(brand 段残缺 worktree 无声终止电池、bundle 相邻词 case glob 永不匹配——详见任务 journal)。
+> - 验证电池再扩容:在线 24 项(14 项存量 + 8 项 cli-form 含 offline netns 变体 + 2 项 restore 计入)、断网 22 项;顺带修复 verify.sh 两个存量缺陷(brand 段残缺 worktree 无声终止电池、bundle 相邻词 case glob 永不匹配——详见任务 journal)。
+> - 首真机实测补充(用户发现):web 形态首启有官方"预览版说明"弹窗(DeepSeek 社区文案,D3 管不到的 Host web 页组件)——抑制走弹窗自身跳过机制(预装器预置 `ui-settings-general` 确认状态,与遥测合规同层),产物级;官方将来 bump 版本字面量时该行过期、新弹窗再现,由 verify 的 welcome 检查暴露。渲染层行为是电池盲区(无头模式不加载客户端页面),首次真人过屏不可省。

@@ -19,6 +19,7 @@ A1 构建器设计:[docs/a1-builder-design.md](docs/a1-builder-design.md)
 | 插件功能 | 插件仓 → PR → 合入 | tgz 钉定进 `builder/payload/in/` → 重打包 | verify.sh 预装 |
 | 合规配置(遥测等) | `builder/preinstall/`(首启时写 profile patch 层) | 重打包 | 抓包检查(CI) |
 | 预装行为 / 闭包 | `builder/preinstall/`、`builder/payload/` | 重打包 + 新用户目录首启 | verify.sh 预装 |
+| 预览版弹窗抑制 | `aishell-preinstall.mjs` `writeWelcomeSuppression`(版本字面量——官方 bump `WELCOME_NOTICE_VERSION` 时同步改) | 重打包 | verify.sh cli welcome 检查 |
 | 平台支持 | `builder/dset/linux-support.patch`(升 tag 时 rebase) | 重打包 | verify.sh |
 | 底座升级 | `builder/dset/MANIFEST.md`(钉定)→ rebase 补丁 → 重打包 | 重打包 | verify 全套 |
 | 插件管理边界(内化) | `builder/dset/internalize-plugins.patch` + `builder/preinstall/aishell-preinstall.mjs`(stamp 选中态校验) | 重打包 | verify.sh internalize/restore 检查 |

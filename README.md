@@ -20,6 +20,7 @@ The one table that maps every change to where it lives (plan §9):
 | Plugin features | plugins repo → PR → merge | tgz pinned in `builder/payload/in/` → rebuild | verify.sh preinstall |
 | Compliance (telemetry…) | `builder/preinstall/` (profile patch layer at first launch) | rebuild | capture check (CI) |
 | Preinstall behavior / closure | `builder/preinstall/`, `builder/payload/` | rebuild + fresh-home launch | verify.sh preinstall |
+| Preview-notice suppression | `aishell-preinstall.mjs` `writeWelcomeSuppression` (version literal — bump when the official base bumps `WELCOME_NOTICE_VERSION`) | rebuild | verify.sh cli welcome checks |
 | Platform support | `builder/dset/linux-support.patch` (rebase on tag bumps) | rebuild | verify.sh |
 | Base upgrade | `builder/dset/MANIFEST.md` (pin) → rebase patches → rebuild | rebuild | full verify suite |
 | Plugin management boundary (internalization) | `builder/dset/internalize-plugins.patch` + `builder/preinstall/aishell-preinstall.mjs` (stamp selection check) | rebuild | verify.sh internalize/restore checks |
