@@ -123,11 +123,50 @@ ensure_path() {
   done
   # Current session: export so the running shell's children see it too.
   export PATH="$HOME/.local/bin:$PATH"
-  echo "note: 'aishell' command added to PATH (restart your terminal, or run: source ~/.profile)"
+  echo "note: 'aishell' command ready in this terminal and in new terminals"
+}
+
+# The three entries of the dual-form product (plan §1.5): menu icon for the
+# desktop, `aishell` for the CLI. Terminal-to-GUI is `aishell web` (the web
+# form IS that path — no separate desktop command, user decision 2026-10-13).
+print_usage() {
+  cat <<'USAGE'
+用法 / Usage:
+  aishell web           启动网页版(浏览器打开即完整界面) / start the web form
+  aishell --version     查看版本 / print the version
+  应用菜单 → AI Shell   桌面版 / applications menu → AI Shell for the desktop
+USAGE
 }
 ensure_path
 
-echo "Installed. Starting AI Shell…"
-# Desktop launch uses the artifact binary directly (the `aishell` command is
-# the CLI entry now); --no-sandbox per builder/BUILD-ENV.md for root accounts.
-exec "$APP" --no-sandbox
+# XDG menu entry (plan §1.5, graphical form's launcher): the official base
+# never built a Linux command/menu installation (EUNSUPPORTED), and the
+# desktop form had no entry point beyond the installer's own auto-start.
+# Applications-menu entry per the freedesktop spec; ~/, never system dirs.
+# Idempotent overwrite. Reuses the appId already wired through dotenv (D6).
+DESKTOP_DIR="$HOME/.local/share/applications"
+mkdir -p "$DESKTOP_DIR"
+cat > "$DESKTOP_DIR/com.huaweicloud.aishell.desktop" <<DESKTOP_ENTRY
+[Desktop Entry]
+Type=Application
+Name=AI Shell
+Comment=Huawei Cloud AI Shell
+Exec=$APP --no-sandbox
+Icon=$INSTALL_DIR/linux-unpacked/resources/icon.png
+Terminal=false
+Categories=Development;
+StartupWMClass=@deepseek-aidsh-desktop
+DESKTOP_ENTRY
+# Refresh the menu cache where the tool exists (absent on minimal WSL).
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
+
+# No launch, ever (user decision 2026-10-13, second round — the first fix
+# still asked-and-launched, which imported GUI-installer etiquette into a
+# terminal context; terminal installers across the Linux ecosystem print
+# next steps and stop: apt, rustup, homebrew, VS Code's .deb all behave
+# this way, and none of them start anything). A fresh first launch also
+# runs the offline preinstall — the user launching it deliberately beats
+# an installer-fired one they didn't ask for and may misread as breakage.
+# The prompt returns immediately; the usage block names every entry.
+echo "Installed."
+print_usage

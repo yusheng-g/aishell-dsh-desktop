@@ -13,6 +13,7 @@ set -euo pipefail
 
 INSTALL_DIR="$HOME/.aishell-app"
 LAUNCHER="$HOME/.local/bin/aishell"
+DESKTOP_ENTRY="$HOME/.local/share/applications/com.huaweicloud.aishell.desktop"
 PURGE_DATA=0
 [ "${1:-}" = "--purge-data" ] && PURGE_DATA=1
 
@@ -53,6 +54,8 @@ sleep 1
 
 rm -rf "$INSTALL_DIR"
 rm -f "$LAUNCHER"
+rm -f "$DESKTOP_ENTRY"
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
 # Undo the installer's PATH lines (marked, idempotent in reverse).
 for rc in "$HOME/.profile" "$HOME/.bashrc"; do
@@ -62,9 +65,9 @@ done
 
 if [ "$PURGE_DATA" = 1 ]; then
   rm -rf "$DATA_DIR"
-  echo "Removed: $INSTALL_DIR, $LAUNCHER, PATH lines, ~/.aishell (data purged)"
+  echo "Removed: $INSTALL_DIR, $LAUNCHER, menu entry, PATH lines, ~/.aishell (data purged)"
 else
-  echo "Removed: $INSTALL_DIR, $LAUNCHER, PATH lines"
+  echo "Removed: $INSTALL_DIR, $LAUNCHER, menu entry, PATH lines"
   [ -d "$DATA_DIR" ] && echo "Kept:    ~/.aishell (credentials and history; delete manually or re-run with --purge-data)"
 fi
 echo "Uninstalled. (This terminal keeps its old PATH; others pick the change up immediately.)"
