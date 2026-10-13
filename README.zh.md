@@ -66,9 +66,9 @@ tag 记录在 payload manifest 与构建日志中。
 ```
 builder/
   cli.mjs             # 构建编排:dset 应用 → 官方链 → 产物后处理
-  dset/               # 相对钉定官方 tag 的六个单点补丁
+  dset/               # 相对钉定官方 tag 的七个单点补丁
     apply.sh          # 准备纯净 tag 工作树并贴上全部补丁(幂等)
-    MANIFEST.md       # D-set 审计:官方源码偏差全量清单,计数 = 6
+    MANIFEST.md       # D-set 审计:官方源码偏差全量清单,计数 = 7
   payload/
     in/               # 来自插件仓的钉定插件 tgz(输入契约)
     closure.mjs       # 离线闭包生成器(store 解析、peer 铁律、digest)
@@ -84,7 +84,7 @@ docs/                 # 设计文档
 合规内容(遥测禁用)由预装器在首启时生成为 profile patch 层——
 **刻意不设**静态合规目录。
 
-## D-set:六处可审计的源码偏差
+## D-set:七处可审计的源码偏差
 
 对官方源码的每一处改动都是最小单点补丁,全量枚举于
 [builder/dset/MANIFEST.md](builder/dset/MANIFEST.md):
@@ -96,7 +96,8 @@ docs/                 # 设计文档
 | D3 | welcome | 禁用欢迎页;启动只读 locale |
 | D4 | telemetry | Host 启动前置位 `DSH_TELEMETRY_DISABLED=1` |
 | D5 | preinstall-entry | profile 初始化锁内的离线 payload 安装 |
-| D6 | internalize-plugins | 预装的 `@huaweidevtools/*` 集合在 Plugins 页隐藏,写路径一律拒绝(`management-required`) |
+| D6 | windows-brand | Windows 品牌:NSIS 字符串、locale、欢迎页字标、安装器资产(exe 内嵌,产物级替换够不着) |
+| D7 | internalize-plugins | 预装的 `@huaweidevtools/*` 集合在 Plugins 页隐藏,写路径一律拒绝(`management-required`) |
 
 跟随官方演进 = 拉新 tag → `apply.sh`(某个补丁失败就单独 rebase 它)→
 重新构建。每个补丁在官方吸收对应能力后独立删除。
