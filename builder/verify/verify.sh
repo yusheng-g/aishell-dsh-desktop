@@ -182,9 +182,9 @@ fi
 # management-required refusals. V-hide is real observations, not a predicate
 # replica (replicating the page's filter and searching the filtered list for
 # what the filter removed is a tautology that passes on any build — including
-# one whose client half of D6 never shipped): the Host list must still carry
+# one whose client half of D7 never shipped): the Host list must still carry
 # the set (installed, so hiding is meaningful), and the compiled scope filter
-# must be present in the artifact's client bundle (the D6 client half
+# must be present in the artifact's client bundle (the D7 client half
 # actually shipped). A live-DOM probe via the remote debugging port would
 # observe the rendered page directly; this pair is the harness-sized honest
 # version.
@@ -210,7 +210,7 @@ elif [ -n "$WEB_URL" ]; then
   #   (a) the Host list over the wire DOES carry the @huaweidevtools packages —
   #       they are installed, so hiding is meaningful, not vacuous;
   #   (b) the compiled Plugins-page scope filter is present in the artifact —
-  #       the D6 client half actually shipped (fixed-string grep; works because
+  #       the D7 client half actually shipped (fixed-string grep; works because
   #       the builder ships the asar uncompressed, and fails loud, not silent,
   #       if that ever changes).
   PRESENT="$(BUNDLES_JSON="$BUNDLES_JSON" python3 - <<'PYEOF' 2>/dev/null || echo parse-error
@@ -227,7 +227,7 @@ PYEOF
   elif [ -z "$PRESENT" ]; then
     bad "internalize: Host list carries no @huaweidevtools packages — hide check vacuous (set not installed?)"
   else
-    bad "internalize: Plugins-page scope filter missing from the client bundle (D6 client half not shipped)"
+    bad "internalize: Plugins-page scope filter missing from the client bundle (D7 client half not shipped)"
   fi
 
   for attempt in "setBundleEnabled {\"name\":\"@huaweidevtools/aishell-dsh-base\",\"enabled\":false}" \
