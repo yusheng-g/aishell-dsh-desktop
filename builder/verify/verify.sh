@@ -256,8 +256,12 @@ ASAR_BIN=""
 for WT in "$APP/../aishell-base-worktree" "$(dirname "$APP")/../aishell-base-worktree" /tmp/aishell-base-worktree /root/project/aishell-base-worktree; do
   if [ -e "$WT/apps/desktop" ]; then
     # Unquoted $ASAR_GLOB on purpose: the pnpm store path needs glob expansion.
+    # A worktree that exists but has no node_modules (a stale checkout) must
+    # fall through to the next candidate, not kill the battery: ls exits 2 on
+    # an unexpanded glob and set -e + pipefail would abort the whole script
+    # (found while running the A5 cli-form battery from /tmp).
     # shellcheck disable=SC2062
-    ASAR_BIN="$(ls $WT/$ASAR_GLOB 2>/dev/null | head -1)"
+    ASAR_BIN="$(ls $WT/$ASAR_GLOB 2>/dev/null | head -1 || true)"
     [ -n "$ASAR_BIN" ] && break
   fi
 done
@@ -288,6 +292,143 @@ for row in session-telemetry-otel desktop-product-telemetry product-analytics; d
 done
 
 note "== result: $PASS passed, $FAIL failed =="
+[ "$FAIL" = 0 ] || exit 1
+
+# ---- 6 cli-form (plan §1.5 / route A5): launcher, web-profile preinstall,
+# drift self-heal, coexistence. Same artifact, same home (the desktop checks
+# above already ran; the home now carries BOTH profiles — that is the
+# dual-form state worth asserting). The launcher is driven through a PATH
+# symlink exactly like install.sh sets up, so the symlink resolution the
+# real command goes through is exercised, not the direct file path.
+CLI_LAUNCHER="$APP/resources/aishell-launcher/aishell"
+if [ -x "$CLI_LAUNCHER" ]; then
+  FAKE_PATH="$(mktemp -d /tmp/aishell-verify-path-XXXXXX)"
+  ln -s "$CLI_LAUNCHER" "$FAKE_PATH/aishell"
+  cli() { env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" "$@"; }
+  # Offline variant of the CLI path (design §6 item 5): under --offline the
+  # first-run preinstall must complete with loopback only, same recipe as the
+  # desktop netns launch. Online runs skip this (already covered by the fact
+  # that the whole cli block runs the preinstall guard on every invocation).
+  if [ "$OFFLINE" = 1 ]; then
+    CLI_OFF_LOG="$(mktemp /tmp/aishell-verify-clioff-XXXXXX)"
+    unshare --net -- sh -c 'ip link set lo up 2>/dev/null || true; exec env -u ELECTRON_RUN_AS_NODE HOME="'"$HOME_DIR"'" timeout 120 "'"$FAKE_PATH"'"/aishell --version' >"$CLI_OFF_LOG" 2>&1 || true
+    if grep -qE '^[0-9]+\.[0-9]+' "$CLI_OFF_LOG" && ! grep -qE 'ERR_|getaddrinfo|ENOTFOUND' "$CLI_OFF_LOG"; then
+      ok "cli: launcher answers --version offline (netns loopback only)"
+    else
+      bad "cli: offline launcher run failed (see $CLI_OFF_LOG: $(tail -2 "$CLI_OFF_LOG" | head -1))"
+    fi
+    rm -f "$CLI_OFF_LOG"
+  fi
+
+  # V-version: the CLI entry answers --version through the launcher.
+  VOUT="$(cli --version 2>&1 | tail -1)"
+  if printf '%s' "$VOUT" | grep -qE '^[0-9]+\.[0-9]+'; then
+    ok "cli: launcher answers --version ($VOUT)"
+  else
+    bad "cli: launcher --version failed (got: $VOUT)"
+  fi
+
+  # V-web-preinstall: the web profile exists (preinstalled by the launcher's
+  # guard on the first cli() call above) with the full plugin set + stamp.
+  WEB_PROFILE="$HOME_DIR/.aishell/profiles/web"
+  if [ -d "$WEB_PROFILE/node_modules/@huaweidevtools" ] \
+    && [ "$(ls "$WEB_PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 7 ]; then
+    ok "cli: web profile preinstalled ($(ls "$WEB_PROFILE/node_modules/@huaweidevtools" | wc -l) aishell packages)"
+  else
+    bad "cli: web profile plugin set missing under $WEB_PROFILE"
+  fi
+  if [ -f "$WEB_PROFILE/.aishell-preinstall-stamp" ]; then
+    ok "cli: web profile stamp present"
+  else
+    bad "cli: web profile stamp missing"
+  fi
+  # V-bundles: the seeded official web template survived the overlay —
+  # without it the web app never boots (found during A5 development).
+  WEB_BUNDLES="$(python3 -c "
+import json
+m = json.load(open('$WEB_PROFILE/package.json'))
+print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
+" 2>/dev/null || echo parse-error)"
+  # Both template bundles must be selected alongside the aishell aggregate.
+  # Two word-boundary greps: a single case glob like *" A "*" B "* cannot
+  # match adjacent tokens (both patterns would need to consume the one
+  # space between them), which made this check fail on the correct state.
+  if printf '%s' "$WEB_BUNDLES" | grep -qw '@deepseek-ai/dsh-base'     && printf '%s' "$WEB_BUNDLES" | grep -qw '@deepseek-ai/dsh-web-app'; then
+    ok "cli: official web template bundles present"
+  else
+    bad "cli: web template bundles incomplete ($WEB_BUNDLES)"
+  fi
+
+  # V-domain: the official ~/.dsh was never touched (canary absent).
+  if [ ! -e "$HOME_DIR/.dsh" ]; then
+    ok "cli: ~/.dsh canary untouched (data domain isolated)"
+  else
+    bad "cli: ~/.dsh exists — data domain leak"
+  fi
+
+  # V-drift: corrupt one spec to a registry range, rerun, assert the health
+  # check pulled it back to the payload declaration (plan §2.2).
+  python3 - "$WEB_PROFILE/package.json" <<'PYEOF'
+import json, sys
+p = sys.argv[1]
+m = json.load(open(p))
+m['dependencies']['@huaweidevtools/aishell-dsh-base'] = '^0.0.1'
+json.dump(m, open(p, 'w'), indent=2)
+PYEOF
+  DRIFT_LOG="$(cli --version 2>&1)"
+  REPAIRED="$(python3 -c "
+import json
+m = json.load(open('$WEB_PROFILE/package.json'))
+print(m['dependencies'].get('@huaweidevtools/aishell-dsh-base',''))
+" 2>/dev/null)"
+  if printf '%s' "$DRIFT_LOG" | grep -q 'spec drift.*health check' \
+    && case "$REPAIRED" in file:./aishell-payload/*) true ;; *) false ;; esac; then
+    ok "cli: spec drift self-healed (health check log + payload spec restored)"
+  else
+    bad "cli: drift self-heal failed (log matched: $(printf '%s' "$DRIFT_LOG" | grep -c 'spec drift'), spec: $REPAIRED)"
+  fi
+
+  # V-coexist (runtime, AC5): relaunch the desktop app, wait for its Host,
+  # then drive a CLI invocation WHILE it is running — both must stay healthy.
+  # The earlier structural assertion (profiles intact) stays below as the
+  # post-state check; this block is the running-together evidence.
+  CLI_CO_LOG="$(mktemp /tmp/aishell-verify-clico-XXXXXX)"
+  launch
+  CO_READY=0
+  CO_DEADLINE=$((SECONDS + 180))
+  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+    if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then break; fi
+    [ $SECONDS -ge $CO_DEADLINE ] && break
+    sleep 3
+  done
+  if grep -q 'dsh web: http' "$LOG" 2>/dev/null; then CO_READY=1; fi
+  CLI_VER="$(cli --version 2>&1 | tail -1)"
+  DESKTOP_ALIVE=0
+  kill -0 "$VERIFY_APP_PID" 2>/dev/null && DESKTOP_ALIVE=1
+  if [ "$CO_READY" = 1 ] && printf '%s' "$CLI_VER" | grep -qE '^[0-9]+\.[0-9]+' && [ "$DESKTOP_ALIVE" = 1 ]; then
+    ok "cli: CLI answers while desktop Host is running (both healthy)"
+  else
+    bad "cli: coexistence run failed (desktop ready: $CO_READY, cli: $CLI_VER, desktop alive: $DESKTOP_ALIVE)"
+  fi
+  stop; unset VERIFY_APP_PID
+  rm -f "$CLI_CO_LOG"
+
+  # V-coexist (post-state): both profiles hold independent plugin sets and
+  # the desktop profile was not disturbed by the CLI runs (and vice versa).
+  DESKTOP_PROFILE="$HOME_DIR/.aishell/profiles/desktop"
+  if [ -d "$DESKTOP_PROFILE/node_modules/@huaweidevtools" ] \
+    && [ "$(ls "$DESKTOP_PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 7 ]; then
+    ok "cli: desktop profile intact alongside web (dual form, one home)"
+  else
+    bad "cli: desktop profile disturbed or missing"
+  fi
+
+  rm -rf "$FAKE_PATH"
+else
+  bad "cli: launcher missing from artifact ($CLI_LAUNCHER) — was the artifact built with the A5 builder?"
+fi
+
+note "== result: $PASS passed, $FAIL failed (cumulative) =="
 [ "$FAIL" = 0 ] || exit 1
 
 # ---- 5 restore: crash-recovery deselection is auto-restored on relaunch ----

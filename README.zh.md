@@ -23,6 +23,7 @@ A1 构建器设计:[docs/a1-builder-design.md](docs/a1-builder-design.md)
 | 底座升级 | `builder/dset/MANIFEST.md`(钉定)→ rebase 补丁 → 重打包 | 重打包 | verify 全套 |
 | 插件管理边界(内化) | `builder/dset/internalize-plugins.patch` + `builder/preinstall/aishell-preinstall.mjs`(stamp 选中态校验) | 重打包 | verify.sh internalize/restore 检查 |
 | 安装器行为 | `builder/install/install.sh` | 发布 | 损坏包拒绝冒烟 |
+| CLI 启动器 / 双 profile 预装 / 漂移健康检查 | `builder/launcher/aishell` + `builder/preinstall/aishell-preinstall.mjs`(门卫复用同一模块) | 重打包 | verify.sh cli-form 检查 |
 
 ## 构建产物
 
@@ -124,6 +125,34 @@ curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/install.sh | 
 # 则保留;--purge-data 跳过两问直接删):
 curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/uninstall.sh | bash
 ```
+
+## `aishell` 命令(CLI 形态)
+
+PATH 上的 `aishell` 命令是 **CLI 入口**(方案 §1.5,路线 A5)——与官方
+DSH 在 macOS 上对 `dsh` 的分配同构(PATH 命令 = CLI,桌面走图标/菜单)。
+桌面 GUI 不再从命令启动:从早期 alpha 升级会把 `aishell` 从桌面程序改绑
+到 CLI 启动器(行为变更,刻意为之,中英 README 成对说明)。
+
+```bash
+aishell web                 # 启动 web profile:本地起网页 UI 服务
+aishell --version           # 打印底座版本号
+aishell plugin --profile web add <包名>   # 官方 plugin 子命令(转发给 pnpm)
+```
+
+启动器在 CLI 启动前做的事(每次调用约 0.1 秒):
+
+- 钉死 `DSH_HOME` 为 `~/.aishell`——官方的数据目录旋钮,CLI 调用与桌面
+  共享同一数据域(插件、凭据);
+- 跑与桌面首启**同一个**预装器模块
+  (`resources/aishell-payload/aishell-preinstall.mjs`)处理 web
+  profile:全新 HOME 会在 web Host 启动前离线装齐华为云插件;已漂移的
+  profile(如手动 `plugin add` 把依赖改成了 registry 范围)会被拉回
+  验证过的 payload 组合(方案 §2.2 健康检查);
+- profile 级锁序列化并发的首启。
+
+与官方 DSH 共存:命令名独立(`aishell` 与 `dsh`)、数据域独立
+(`~/.aishell` 与 `~/.dsh`)、profile 锁独立(desktop 与 web 是不同目录);
+安装器检测到机器上有官方 `dsh` 时会打印共存提示。
 
 ## 发版
 

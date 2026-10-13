@@ -24,7 +24,7 @@
  */
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve, dirname, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -300,12 +300,36 @@ function injectPayload(args, appDir) {
     record('[5/5] post-build: (win-x64 payload sealed pre-chain — skipping post-inject)')
     return
   }
-  record('[5/5] post-build: payload injection + brand swap + rename')
+  record('[5/5] post-build: payload injection + launcher + brand swap + rename')
   const payloadSrc = join(HERE, 'payload', 'out')
   const payloadDst = join(appDir, 'resources', 'aishell-payload')
   rmSync(payloadDst, { recursive: true, force: true })
   cpSync(payloadSrc, payloadDst, { recursive: true })
   record(`  payload: ${readdirSync(payloadDst).length} files -> resources/aishell-payload/`)
+  injectCliLauncher(args, appDir)
+}
+
+/**
+ * Ship the aishell CLI launcher (plan §1.5 / route A5) as an artifact-level
+ * file next to the payload. The official launcher template
+ * (resources/runtime/cli/bin/dsh) is macOS-hardcoded in its exec path and
+ * carries no Linux PATH-install mechanism at all (command-manager-entry
+ * throws EUNSUPPORTED off darwin/win32), so the CLI form ships its own
+ * launcher: same self-resolution form, per-layout binary path, DSH_HOME
+ * pinned to the AI Shell data domain, and the preinstall guard calling the
+ * SAME module the D5 seam imports. install.sh copies it to PATH as
+ * `aishell`.
+ */
+function injectCliLauncher(args, appDir) {
+  const src = join(HERE, 'launcher', 'aishell')
+  const dstDir = join(appDir, 'resources', 'aishell-launcher')
+  rmSync(dstDir, { recursive: true, force: true })
+  const dst = join(dstDir, 'aishell')
+  cpSync(src, dst)
+  // Preserve the executable bit through the tar artifact (cpSync mode is
+  // best-effort on some filesystems; chmodSync makes it explicit).
+  chmodSync(dst, 0o755)
+  record(`  launcher: resources/aishell-launcher/aishell (CLI form, A5)`)
 }
 
 /** Replace icon files (extraResources level — no asar work needed for these). */

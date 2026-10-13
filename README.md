@@ -24,6 +24,7 @@ The one table that maps every change to where it lives (plan §9):
 | Base upgrade | `builder/dset/MANIFEST.md` (pin) → rebase patches → rebuild | rebuild | full verify suite |
 | Plugin management boundary (internalization) | `builder/dset/internalize-plugins.patch` + `builder/preinstall/aishell-preinstall.mjs` (stamp selection check) | rebuild | verify.sh internalize/restore checks |
 | Installer behavior | `builder/install/install.sh` | publish | corrupted-tarball smoke |
+| CLI launcher / dual-profile preinstall / drift health check | `builder/launcher/aishell` + `builder/preinstall/aishell-preinstall.mjs` (guard reuses the same module) | rebuild | verify.sh cli-form checks |
 
 ## Building an artifact
 
@@ -136,6 +137,39 @@ curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/install.sh | 
 # or no answer, keeps it; --purge-data skips both questions):
 curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/uninstall.sh | bash
 ```
+
+## The `aishell` command (CLI form)
+
+The `aishell` command on PATH is the **CLI entry** (plan §1.5, route A5) —
+the same allocation the official DSH uses for `dsh` on macOS (PATH command
+= CLI; the desktop launches via its icon/menu). The desktop GUI is not
+launched through the command anymore: an upgrade from an earlier alpha
+rebinds `aishell` from the desktop exec to the CLI launcher (a behavior
+change — deliberate, documented here in both languages).
+
+```bash
+aishell web                 # boot the web profile: serves the web UI locally
+aishell --version           # print the base version
+aishell plugin --profile web add <pkg>   # official plugin subcommand (forwarded to pnpm)
+```
+
+What the launcher does before the CLI starts (one sub-second check per
+invocation):
+
+- pins `DSH_HOME` to `~/.aishell` — the official data-directory knob, so
+  CLI invocations share the desktop's data domain (plugins, credentials);
+- runs the same preinstaller module the desktop's first launch uses
+  (`resources/aishell-payload/aishell-preinstall.mjs`) against the web
+  profile: a fresh home installs the full Huawei Cloud plugin set offline
+  before the web Host boots; a drifted profile (e.g. a manual
+  `plugin add` rewrote a dependency to a registry range) is pulled back to
+  the verified payload combination (plan §2.2 health check);
+- a profile-local lock serializes concurrent first-runs.
+
+Coexistence with the official DSH: separate command names (`aishell` vs
+`dsh`), separate data domains (`~/.aishell` vs `~/.dsh`), independent
+profile locks (desktop and web profiles are different directories); the
+installer prints a note when it detects an official `dsh` on the machine.
 
 ## Releases
 

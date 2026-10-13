@@ -1,0 +1,77 @@
+#!/bin/sh
+# AI Shell CLI launcher — boots the official CLI entry of the installed
+# AI Shell desktop artifact (plan §1.5, route item A5).
+#
+# Form follows the official launcher template (apps/desktop/cli/dsh in the
+# base repo): resolve this script through any PATH symlink, locate the
+# artifact's resources/, and exec the Electron binary in Node mode against
+# the asar's dsh-desktop-host CLI entry. The official template's exec line
+# is macOS-hardcoded ("$resources/../MacOS/DeepSeek Harness") and broken on
+# Linux artifacts; this launcher resolves the binary per layout instead.
+#
+# Differences from the official launcher, all deliberate:
+#   1. DSH_HOME is pinned to $HOME/.aishell — the official data-directory
+#      knob (resolveDshHome: config > $DSH_HOME > ~/.dsh). The CLI form
+#      must land in the AI Shell data domain regardless of any ambient
+#      DSH_HOME the user exported; overriding it here is the distribution
+#      owning its domain. Not the whole HOME: pnpm caches, git config and
+#      every other home-anchored tool would move into ~/.aishell.
+#   2. A preinstall guard runs before the CLI: the profile the CLI will
+#      boot must carry the Huawei Cloud plugin set. The desktop form gets
+#      this from the D5 seam inside applyRelease(); the CLI path has no
+#      official hook, so the launcher calls the SAME preinstaller module
+#      the D5 seam imports (resources/aishell-payload/aishell-preinstall.mjs)
+#      — never a second implementation — with the web profile directory.
+#      Clean state short-circuits in one stamp read; the preinstaller
+#      itself decides skip-vs-reinstall, so the launcher parses nothing.
+#   3. The command name is "aishell", never "dsh": coexistence with an
+#      official DSH install on the same machine (plan §1.5).
+#
+# Compatibility when the official base later ships Linux CLI support: this
+# file is dist-owned and independent; an official "dsh" command would
+# coexist (two names, two files). The asar CLI entry path below is the
+# official launcher's own contract — if a base bump moves it, the cli-form
+# verify checks fail and the fix is this one line.
+set -e
+
+launcher=$0
+while [ -L "$launcher" ]; do
+  directory=$(CDPATH= cd -- "$(dirname -- "$launcher")" && pwd -P)
+  target=$(readlink "$launcher")
+  case "$target" in
+    /*) launcher=$target ;;
+    *) launcher=$directory/$target ;;
+  esac
+done
+# This launcher ships at resources/aishell-launcher/aishell (two levels
+# shallower than the official runtime/cli/bin/dsh): one ".." reaches
+# resources/ itself; the Electron binary sits NEXT TO resources/ on the
+# Linux unpacked layout (renamed by the official chain to the app's
+# executable name).
+resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/.." && pwd -P)
+binary="$resources/../@deepseek-aidsh-desktop"
+asar_cli="$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"
+
+# AI Shell data domain (see header note 1). $HOME must be set; the official
+# resolveDshHome would otherwise anchor on the invoking user's home anyway,
+# but the launcher states the domain explicitly. No escape hatch: the
+# distribution owns its data domain, an ambient DSH_HOME does not win.
+export DSH_HOME="$HOME/.aishell"
+web_profile="$DSH_HOME/profiles/web"
+
+# Preinstall guard (see header note 2): every invocation, before any CLI
+# subcommand — "plugin" mutates the profile too, and the guard must run
+# before it, not around it. The module call is guarded by the payload
+# marker the D5 seam uses, so a stripped artifact stays stock.
+if [ -f "$resources/aishell-payload/aishell-payload-manifest.json" ]; then
+  # The guard itself takes a profile-local lock (the preinstaller creates
+  # it before writing); concurrent first-runs serialize here.
+  ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+    "$resources/aishell-payload/aishell-preinstall.mjs" "$web_profile" \
+    || { echo "aishell: preinstall guard failed — see messages above" >&2; exit 1; }
+fi
+
+# Official CLI entry, official Node-mode contract (the same env the desktop
+# seam sets when it spawns node children). exec replaces this shell: signal
+# handling and exit codes pass straight through to the CLI process.
+ELECTRON_RUN_AS_NODE=1 exec "$binary" --expose-internals "$asar_cli" "$@"

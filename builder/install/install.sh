@@ -76,15 +76,33 @@ rm -f "/tmp/${TARBALL}"
 APP="$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop"
 chmod +x "$APP" 2>/dev/null || true
 
-# Launcher: the --no-sandbox flag is required on root accounts and is more
-# reliable than the ELECTRON_DISABLE_SANDBOX variable (recorded in
-# builder/BUILD-ENV.md).
+# CLI launcher (plan §1.5 / route A5): the `aishell` command is the CLI
+# entry — same allocation as the official model (PATH `dsh` IS the CLI on
+# macOS; the desktop launches via icon). The launcher ships inside the
+# artifact (resources/aishell-launcher/aishell) so the CLI form and the
+# desktop form travel in one package; it pins DSH_HOME to ~/.aishell and
+# runs the same preinstaller module the desktop's D5 seam imports.
+# The desktop keeps its own GUI launch (icon / menu); an existing
+# ~/.local/bin/aishell from an older install pointed at the desktop exec —
+# this rebinds it to the CLI (documented in the README pair).
+LAUNCHER_SRC="$INSTALL_DIR/linux-unpacked/resources/aishell-launcher/aishell"
+[ -f "$LAUNCHER_SRC" ] || { echo "artifact is missing the CLI launcher ($LAUNCHER_SRC)" >&2; exit 1; }
 mkdir -p "$HOME/.local/bin"
-cat > "$HOME/.local/bin/aishell" <<LAUNCHER
-#!/usr/bin/env bash
-exec "$APP" --no-sandbox "\$@"
-LAUNCHER
-chmod +x "$HOME/.local/bin/aishell"
+# Symlink, never copy: the launcher locates the artifact by resolving its own
+# symlink chain back to the install location — the official command
+# installation symlinks for exactly this reason (command-installation.ts). A
+# copied file resolves relative to ~/.local/bin and finds no artifact (found
+# in review: the copy deploy made every installed `aishell` invocation fail
+# with "binary not found"). -sfn replaces either a regular file left by
+# earlier alphas or a stale symlink in one step; the target path is stable
+# across upgrades (fixed INSTALL_DIR layout, unpacked in place).
+ln -sfn "$LAUNCHER_SRC" "$HOME/.local/bin/aishell"
+
+# Coexistence note (plan §1.5): the official DSH CLI is a separate command
+# (`dsh`) with its own data domain (~/.dsh). Both can live on one machine.
+if command -v dsh >/dev/null 2>&1; then
+  echo "note: detected the official 'dsh' command ($(command -v dsh)) — AI Shell ('aishell') and DSH ('dsh') coexist: separate commands, separate data (~/.aishell vs ~/.dsh)."
+fi
 
 # Remember which release this install came from (the tarball path on OBS).
 printf '%s\n' "$CHANNEL" > "$INSTALL_DIR/.release-channel"
@@ -110,4 +128,6 @@ ensure_path() {
 ensure_path
 
 echo "Installed. Starting AI Shell…"
-exec "$HOME/.local/bin/aishell"
+# Desktop launch uses the artifact binary directly (the `aishell` command is
+# the CLI entry now); --no-sandbox per builder/BUILD-ENV.md for root accounts.
+exec "$APP" --no-sandbox

@@ -21,10 +21,16 @@
  */
 
 import { execFile } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 
 const STAMP_FILENAME = '.aishell-preinstall-stamp'
+
+/** Profile-local lock: serializes concurrent preinstalls of one profile. */
+const LOCK_FILENAME = '.aishell-preinstall-lock'
+
+/** Official web-profile template bundles (PROFILE_TEMPLATES.web in the base). */
+const WEB_TEMPLATE_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 
 /**
  * The bundle that carries the aishell aggregate patch — the profile's selection
@@ -44,7 +50,10 @@ function payloadDir() {
 }
 
 /**
- * Entry from the D5 seam (default or named export).
+ * Entry from the D5 seam (default or named export), and from the CLI
+ * launcher's guard (direct invocation with a profile directory — the same
+ * module, never a second implementation: the desktop seam and the CLI
+ * guard must run identical logic or the two forms drift apart).
  * A1 progress feedback (plan §2.2): every line goes to stdout — the official
  * startup surfaces main-process console output, so the first-launch install
  * is observable instead of a silent wait. The full loading-page progress UI
@@ -58,6 +67,25 @@ export async function preinstall(options) {
   if (!existsSync(manifestPath)) throw new Error('aishell preinstall: payload manifest missing')
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   const digest = manifest.digest
+
+  // The install path writes the profile; the skip path only reads. The lock
+  // serializes concurrent first-runs (two terminals racing `aishell web`,
+  // or the CLI guard overlapping a desktop-seam run on the same profile):
+  // taken around the whole decision+install so exactly one writer at a time
+  // reads the stamp and reinstalls. Desktop vs CLI never overlap in
+  // practice (different profile dirs), but the lock makes that a fact
+  // rather than an assumption. The D5 seam already holds the official
+  // profile-init lock when it calls withLock'd preinstall — reentrancy is
+  // handled by release() being idempotent (unlink of an already-removed
+  // path is tolerated).
+  return await withProfileLock(profileDir, log, async () => {
+    await preinstallLocked(options, dir, manifest, digest, log)
+  })
+}
+
+/** Lock-protected core; assumes the profile lock is held. */
+async function preinstallLocked(options, dir, manifest, digest, log) {
+  const { profileDir } = options
 
   const stampPath = join(profileDir, STAMP_FILENAME)
   if (existsSync(stampPath)) {
@@ -76,13 +104,42 @@ export async function preinstall(options) {
       const profile = safeJson(join(profileDir, 'package.json')) ?? {}
       const selected = profile?.dsh?.profile?.bundles ?? []
       if (selected.includes(SELECTED_BUNDLE)) {
-        log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…), set intact, skipping`)
-        return
+        // Health check (plan §2.2 "一致性是健康量而非状态量"): the dependency
+        // specs must still be the payload's file: declarations. A manual
+        // `dsh plugin add @huaweidevtools/…` rewrites them to registry ranges;
+        // the distribution pulls them back to the verified combination on the
+        // next launch (版本归发行通道). Same read envelope as the selection
+        // check: package.json only, no lock needed beyond the one held.
+        const drifted = specDrift(profile, manifest)
+        if (drifted.length === 0) {
+          log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…), set intact, skipping`)
+          return
+        }
+        log(`aishell preinstall: spec drift on ${drifted.join(', ')} — reinstalling (health check)`)
+      } else {
+        log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…) but bundle deselected (recovery path?) — reinstalling`)
       }
-      log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…) but bundle deselected (recovery path?) — reinstalling`)
     } else if (stamp !== undefined) {
       log(`aishell preinstall: digest changed (${stamp.digest.slice(0, 12)}… → ${digest.slice(0, 12)}…), reinstalling`)
     }
+  }
+
+  // Fresh-profile template seeding (CLI guard path): the desktop seam runs
+  // after the official createPluginProfile, which writes the official
+  // template's bundle list; the CLI guard path may run on a profile the
+  // official initProfile has not created yet, and a manifest without the
+  // official web bundles would boot a Host with no web app at all. Seed the
+  // official template (PROFILE_TEMPLATES.web) before the overlay below —
+  // official initProfile is then a no-op (package.json exists).
+  if (!existsSync(join(profileDir, 'package.json'))) {
+    mkdirSync(profileDir, { recursive: true })
+    writeFileSync(join(profileDir, 'package.json'), `${JSON.stringify({
+      name: 'dsh-profile-web',
+      private: true,
+      dependencies: {},
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES] } },
+    }, undefined, 2)}\n`)
+    log(`aishell preinstall: seeded fresh web profile template (${WEB_TEMPLATE_BUNDLES.join(', ')})`)
   }
 
   // Profile manifest: official web bundles stay (they are the official profile's
@@ -485,6 +542,104 @@ function writeStamp(stampPath, digest) {
 
 function safeJson(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return undefined }
+}
+
+/**
+ * Profile-local preinstall lock — same mechanism class as the desktop seam's
+ * profiles/desktop/lock (apps/desktop/src/project-manager.ts): exclusive
+ * create, holder pid inside, stale holders taken over after a wait. Serializes
+ * concurrent first-runs of the CLI guard (two terminals racing `aishell web`).
+ * The D5 seam calls preinstall inside the official applyRelease lock, which
+ * already excludes other desktop writers; this lock additionally excludes
+ * guard-vs-guard and guard-vs-desktop on the same profile.
+ *
+ * Lock file location: the profiles/ parent directory, NOT inside the profile
+ * itself — the profile directory may not exist yet (fresh-home guard run),
+ * and official profile flows rewrite profile contents but never the parent.
+ * @param {string} profileDir - profile about to be written.
+ * @param {(line: string) => void} log - progress sink.
+ * @param {() => Promise<T>} body - critical section.
+ * @template T
+ */
+async function withProfileLock(profileDir, log, body) {
+  const profilesDir = join(profileDir, '..')
+  mkdirSync(profilesDir, { recursive: true })
+  const lockPath = join(profilesDir, `.${basenameOf(profileDir)}${LOCK_FILENAME}`)
+  let descriptor
+  // Exclusive create; a collision means another preinstaller holds it.
+  // The wait is bounded: a reused pid (stale lock whose number now belongs
+  // to an unrelated long-lived process) must not hang every future
+  // invocation — after LOCK_WAIT_LIMIT_MS the lock is treated as stale
+  // (the stamp law makes a half-written profile self-healing, so a forced
+  // takeover is safe; same trade the desktop's own lock makes).
+  const LOCK_WAIT_LIMIT_MS = 60_000
+  const waitStart = Date.now()
+  while (true) {
+    try {
+      descriptor = openSync(lockPath, 'wx', 0o600)
+      break
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      // Holder check: a pid that no longer exists means a crashed run —
+      // take over (the stamp law makes a half-written profile
+      // self-healing on the next pass, so takeover is safe). A live pid
+      // means genuine concurrency — wait for it to finish.
+      // process.kill(pid, 0) throws ESRCH for a dead pid (signal 0 is a
+      // pure existence probe, but Node surfaces missing pids as an error),
+      // so liveness = "did not throw". The read can also lose a race with
+      // the holder releasing between our openSync(EEXIST) and the read:
+      // ENOENT means the lock is gone — retry the create immediately.
+      let holder = NaN
+      try { holder = Number.parseInt(readFileSync(lockPath, 'utf8').trim(), 10) } catch { continue }
+      let alive = false
+      try { if (Number.isInteger(holder)) process.kill(holder, 0); alive = true } catch { alive = false }
+      if (alive && Date.now() - waitStart < LOCK_WAIT_LIMIT_MS) {
+        await sleep(500)
+        continue
+      }
+      if (alive) log(`aishell preinstall: profile lock held (${holder}) past ${LOCK_WAIT_LIMIT_MS / 1000}s — taking over`)
+      // Stale (crashed holder, unreadable content, or waited out):
+      // unlink and retry once.
+      try { unlinkSync(lockPath) } catch { /* raced another takeover — loop handles it */ }
+    }
+  }
+  try {
+    writeFileSync(descriptor, `${process.pid}\n`)
+    return await body()
+  } finally {
+    // Idempotent release: an already-removed path (takeover by a later run
+    // after our own crash) is tolerated.
+    try { unlinkSync(lockPath) } catch { /* already gone */ }
+    try { closeSync(descriptor) } catch { /* already closed */ }
+  }
+}
+
+/** Basename helper (kept dependency-free; node:path's basename via dirname only was awkward). */
+function basenameOf(p) { return p.split(/[\\/]/).filter(Boolean).pop() ?? p }
+
+/** Promise sleep for lock waits. */
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)) }
+
+/**
+ * Health check (plan §2.2): names of aishell-scope dependencies whose spec
+ * no longer matches the payload's file: declaration. A manual
+ * `dsh plugin add` leaves a registry range (`^0.0.1`, `latest`, …) where the
+ * payload pinned `file:./aishell-payload/<tgz>`; the verified combination is
+ * the release, so the next launch reinstalls. Absent entries count as drift
+ * too (the plugin was removed from dependencies — the reinstall path
+ * rewrites the full set).
+ * @param {Record<string, unknown>} profile - parsed profile package.json.
+ * @param {{ plugins: ReadonlyArray<{name: string, file: string}> }} manifest - payload manifest.
+ * @returns {string[]} drifted package names; empty when the profile matches.
+ */
+function specDrift(profile, manifest) {
+  const deps = profile?.dependencies ?? {}
+  const drifted = []
+  for (const entry of manifest.plugins) {
+    const declared = `file:./aishell-payload/${entry.file}`
+    if (deps[entry.name] !== declared) drifted.push(entry.name)
+  }
+  return drifted
 }
 
 function run(node, args, log) {

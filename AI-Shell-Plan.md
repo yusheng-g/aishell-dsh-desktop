@@ -83,7 +83,7 @@
 | 形态 | 与官方的关系 | 实现要点 | 状态 |
 |---|---|---|---|
 | **桌面 App** | 官方打包链 + 注入(本方案主体) | 已有:五点 D-set、payload 预装、品牌替换 | ✅ 0.0.1-alpha.4 在测 |
-| **CLI** | 官方 CLI 入口 + 换启动器 | 产物内已有官方 node + CLI 入口;新写一个 `aishell` 启动脚本(设置官方数据目录环境变量 `DSH_HOME=$HOME/.aishell`,官方支持的正规旋钮,不搬整个 HOME);预装器扩展为**双 profile**(desktop + web) | §6 A5 |
+| **CLI** | 官方 CLI 入口 + 换启动器 | 产物内已有官方 node + CLI 入口;新写一个 `aishell` 启动脚本(设置官方数据目录环境变量 `DSH_HOME=$HOME/.aishell`,官方支持的正规旋钮,不搬整个 HOME);预装器扩展为**双 profile**(desktop + web) | ✅ A5 落地(alpha.6 线):启动器 + 双 profile 预装 + 健康检查 + 共存验收 |
 | **Web** | 官方 `web` 服务 + 同 CLI 的地基 | 形态 A(用户自跑,同官方 `dsh web`);**功能等价 + 品牌一致**;与桌面共享插件与凭据 | §6 A6 |
 
 **形态间的关系**:
@@ -234,7 +234,7 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 | A2 | dist 仓成型:资产/插件/合规/预装器归拢,发 v1.0.0 | dist 独立发版跑通 |
 | A3 | 更新 feed 接入(electron-updater,指向自有 OBS) | 用户侧自动更新可用 |
 | A4 | (触发式)上游支持 Linux 时删 patch | D=0 终态 |
-| A5 | CLI 形态:`aishell` 启动器(官方 CLI 入口 + HOME 注入)+ 预装双 profile(desktop + web)+ 与 `dsh` 共存验收 | `aishell` 命令可用,插件/凭据与桌面等价,同机与 dsh 双跑互不干扰 |
+| A5 | CLI 形态:`aishell` 启动器(官方 CLI 入口 + DSH_HOME 注入)+ 预装双 profile(desktop + web)+ 与 `dsh` 共存验收 | `aishell` 命令可用,插件/凭据与桌面等价,同机与 dsh 双跑互不干扰。**2026-10-13 落地**(任务 `.trellis/tasks/10-13-a5-cli-form/`):启动器为产物级文件(`builder/launcher/aishell` → `resources/aishell-launcher/`),每次调用跑同一预装器模块(web profile 预种子 + spec 漂移健康检查 + profile 锁);桌面/CLI 同 HOME 双 profile 实测共存;官方 Linux 无 PATH 机制,自写启动器(官方 macOS 模板 exec 路径在 Linux 是坏的,实测),官方将来支持时两命令天然并存 |
 | A6 | Web 形态(地基=A5):官方 web 服务 + 品牌一致;功能等价优先 | 浏览器访问本地服务,华为云模型/凭据/插件可用,品牌观感与桌面一致 |
 
 **产品轨(造卖点)**
@@ -327,6 +327,7 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 | 平台支持 | base 的 Linux patch | rebase + 重打包 | 验证 5 |
 | 底座升级 | base 拉新 tag | rebase patch → 重跑全套 | 全套(1-5) |
 | 插件管理边界(内化) | `builder/dset/internalize-plugins.patch` + `builder/preinstall/aishell-preinstall.mjs`(stamp 校验) | 重打包 | verify.sh internalize/restore 检查 |
+| CLI 启动器 / 双 profile 预装 / 漂移健康检查 | `builder/launcher/aishell` + `builder/preinstall/aishell-preinstall.mjs`(门卫复用同一模块,不加源码补丁) | 重打包 | verify.sh cli-form 检查(A5) |
 
 (这张表同时是 CI 流水线的设计依据:每行对应一条"变更→验证"的最短路径。)
 
@@ -353,3 +354,9 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 > - §2.2 原两规则设计(误伤恢复双分支 + 用户选择权/平权)废止,替换为内化单一规则(D7):`@huaweidevtools/` scope 在 Plugins 页隐藏、Host 写路径 `management-required` 拒绝、stamp 校验选中态 + 自动重装恢复;原【标注:机制推理】经代码核验与 alpha.5 产物实测销案(R16 同步销案);
 > - §0 D 值定案为 6,§9 路由表增补"插件管理边界(内化)"一行;
 > - 验证电池扩容:在线 16 项(11 项存量 + 3 项 internalize + 2 项 restore)、断网 13 项(3 项 RPC 线上检查在 netns 隔离下跳过——模式限制)、升级路径 19 项。
+
+> 后续修订(2026-10-13,A5 CLI 形态落地,任务 a5-cli-form):
+> - §1.5 CLI 行与 §6 A5 行落地:启动器为产物级文件(`builder/launcher/aishell`,随产物发 `resources/aishell-launcher/`),照抄官方启动器骨架但自写 Linux exec 行(官方模板 exec 路径 macOS 写死,Linux 产物上是坏的;官方 PATH 安装 Linux 直接 EUNSUPPORTED——实测);数据域走官方 `DSH_HOME` 旋钮(修订自"HOME 注入",提交 498b6995);
+> - 预装双 profile:CLI 门卫(启动器每次调用)复用 D5 同一预装器模块处理 web profile(不加源码补丁,D 维持 8):fresh profile 预种子官方 web 模板 bundle、profile 级锁序列化并发首启、spec 漂移健康检查(§2.2"一致性是健康量"落地);
+> - `aishell` 命令语义变更:PATH 命令 = CLI 入口(与官方 macOS 对 `dsh` 的分配同构),桌面走图标;README 成对写明升级后的行为变更;
+> - 验证电池再扩容:在线 23 项(14 项存量 + 7 项 cli-form + 2 项 restore 计入)、断网 20 项;顺带修复 verify.sh 两个存量缺陷(brand 段残缺 worktree 无声终止电池、bundle 相邻词 case glob 永不匹配——详见任务 journal)。
