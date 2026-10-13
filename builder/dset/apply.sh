@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare the aishell base worktree: pristine official tag + the five D-set patches.
+# Prepare the aishell base worktree: pristine official tag + the six D-set patches.
 #
 # Usage:
 #   bash builder/dset/apply.sh <base-repo> [--keep <worktree-path>]
@@ -42,7 +42,7 @@ else
 fi
 
 cd "$WORKTREE"
-for patch in linux-support home-dir welcome telemetry preinstall-entry; do
+for patch in linux-support home-dir welcome telemetry preinstall-entry internalize-plugins; do
   if git apply --check --reverse "$HERE/$patch.patch" 2>/dev/null; then
     echo "$patch.patch already applied — skipping"
     continue

@@ -33,7 +33,7 @@
 | Welcome 行为 | ✅ | **`needsWelcome` 短路改源码** + 启动读只取 locale(核验结论:hasApiKey 查的是凭据后端真实 key 走 HOST RPC,非 settings 配置层;完整 welcome 读依赖官方账号插件 RPC,我们的 profile 没有——A1 实测修复) |
 | Linux 平台支持 | ✅ | 官方类型/目标集硬编码 mac/win |
 
-**修正后的 D 值:= 5**(A1 实测定案:Linux patch + DSH_HOME_DIR_NAME + Welcome 短路 + 遥测置位一行 + 预装入口缝,均为最小单点改动,逐一枚举于 `builder/dset/MANIFEST.md`)。D→0 不可达;**D 最小化仍是优化方向,以"D=5 且每处可审计"为工程现实目标**。
+**修正后的 D 值:= 6**(A1 实测定案 5 处:Linux patch + DSH_HOME_DIR_NAME + Welcome 短路 + 遥测置位一行 + 预装入口缝;alpha.5 增补第 6 处:插件集内化——该任务废止了原"平权"规则,预装集是产品本体,须隐藏 + 写锁定,见 §2.2。均为最小单点改动,逐一枚举于 `builder/dset/MANIFEST.md`)。D→0 不可达;**D 最小化仍是优化方向,以"D=6 且每处可审计"为工程现实目标**。
 
 **结论:除了 Linux,一切皆可外置。架构由此定为三层。**
 
@@ -102,13 +102,14 @@
 - **与官方树重合的包一律 peer 化,不进 payload**(实测教训:`dsh-mcp-client` 曾随 payload 携带 0.1.6,而官方树自带 0.2.x,profile 副本遮蔽安装树副本形成双版本分裂,且随每次底座升级加剧)——凡与底座版本耦合的包(dsh-mcp-client/dsh-llm/dsh-settings/cordis 等)全部走 peerDependencies,由官方安装锚点解析,**永远与 Host 同版本**;实测未满足的 peer 不阻断 `--offline` 安装。
   【标注:peer 化后的端到端解析链路(profile → 官方树版本)是**设计推理**——锚点 BFS 覆盖 peers 是代码核验事实,但"我们预装的 profile 实际解析到官方树版本"未跑过(P1 原型必含验证项:实施 peer 化 → 离线安装 → 检查实际解析版本)。】
 
-**与官方自救机制的交互语义(共存设计,两规则)**:
-- **误伤恢复**【标注:本段行为链为**机制推理**——"崩溃恢复连带禁用预装插件 + stamp 阻止重装"未实测(需故意装坏插件触发崩溃恢复再观察),P2 后验证;若实测行为不同,两规则按实际行为重写】:官方崩溃恢复("禁用第三方插件并重启")会把预装的华为云插件**连同肇事第三方插件一起禁用**——用户自救成功但产品核心能力全失,且 stamp 会让后续启动不再自动重装。规则:预装器的 stamp 语义里区分"预装被禁用"与"用户主动卸载"——检测到前者时,在 Plugins 页提供**一键"恢复 AI Shell 能力"**入口(重跑预装);后者则永远尊重用户选择,绝不自动恢复;
-- **用户选择权**:预装插件在 Plugins 页与任何第三方插件平权(可禁用/可卸载)——遮蔽类行为(如品牌 priority)是默认值而非强制,用户显式装回官方品牌插件时以用户选择为准。
+**与官方自救机制的交互语义(共存设计,单一规则;alpha.5 修订,原两规则设计废止)**:
+- **内化(取代原"用户选择权/平权"规则)**:预装的华为云插件集是产品本体,不是可管理的外挂——经 D6 内化:Plugins 页对 `@huaweidevtools/` scope 不可见(过滤挂在官方 `BUILTIN_PROFILE_BUNDLES` 隐藏缝旁),Host 对该 scope 的一切写路径(启用/禁用/卸载,覆盖 Plugins 页、plugin_manager 工具、安装对话框的激活步骤)一律以官方 `management-required` 语义拒绝。诊断面保持诚实(Settings 插件清单只读页、Host `listBundles` 照常可见)。因此**能取消选中该集合的事件只剩官方崩溃恢复一件**;
+- **恢复自愈**:预装器的 stamp 校验每次启动核对 bundle 选中态——"stamp 匹配但集合被取消选中"即判定为恢复路径所为,自动重装并重新选中(日志:`aishell preinstall: stamp matches (…) but bundle deselected (recovery path?) — reinstalling`)。该行为链已**代码核验**(fatal-recovery "禁用第三方插件" → disableAllPlugins → sanitizeProfile 将 `dsh.profile.bundles` 重写为 web 模板)且**产物实测通过**(alpha.5 verify 的 restore 检查:模拟恢复重写 → 重启 → 集合自动恢复)——原【标注:机制推理】就此销案;
+- **已知局限(明示)**:若肇事物是我们自己的插件,恢复+自愈会循环(每轮用户都会看到官方对话框)——循环熔断(连续 N 轮后拒绝自愈)刻意不做:内化集是第一方测试代码,循环用户可见、可退出。
 
 **设计取舍(明示)**:
 - 首启多一次离线安装(数十秒,一次性,装完永久落盘)——**体验缓解:预装期间在官方 loading 页上挂进度反馈**(当前包名/进度条),把黑盒等待变透明安装,不做任何"卡住了吗"的猜测;
-- 换来:插件可独立于底座发版;与官方插件管理器(Plugins 页)完全互操作(更新/禁用/启用走官方机制);断网可用(payload 自包含);**插件在用户 profile 而非包内 → 官方"禁用第三方插件"的崩溃恢复对用户可自救,无需重装**。
+- 换来:插件可独立于底座发版;与官方插件管理器以**只读方式互操作**(Plugins 页隐藏本集合,诊断面——Settings 插件清单、Host `listBundles`——照常如实可见);断网可用(payload 自包含);**插件在用户 profile 而非包内 → 官方"禁用第三方插件"的崩溃恢复对用户可自救,无需重装**;**产品不会经任何管理面退化为纯 DSH**(写路径被拒 + 崩溃恢复误伤后下次启动自愈,alpha.5 实测)。
 
 ### 2.3 运行期:配置注入(合规与行为定制)
 
@@ -116,7 +117,7 @@
   ① **官方总开关**:主进程源码一行 `process.env.DSH_TELEMETRY_DISABLED = '1'`(spawn Host 前置位;不能靠启动 env 注入——打包态无注入机制,与 DSH_HOME 同因);
   ② `session-telemetry-otel` + `desktop-product-telemetry` + `product-analytics` 三行显式 disable(profile patch 层,键级替换,Loader 会 dispose 被禁 fiber);
   验收以**抓包无官方遥测域名**为准;
-- Welcome 行为:官方门槛是 `!loggedIn && !hasApiKey`,其中 hasApiKey 查**凭据后端真实 key**(HOST RPC 的 credentials.describe),非配置层——**配置预设短路已证伪**(0.2.1 代码核验,见 R3),采用源码级短路 + 启动读只取 locale(并入 D=5,A1 实测:完整 welcome 读依赖官方账号插件 RPC,我们的 profile 没有,首启必挂)。
+- Welcome 行为:官方门槛是 `!loggedIn && !hasApiKey`,其中 hasApiKey 查**凭据后端真实 key**(HOST RPC 的 credentials.describe),非配置层——**配置预设短路已证伪**(0.2.1 代码核验,见 R3),采用源码级短路 + 启动读只取 locale(并入 D-set D3,A1 实测:完整 welcome 读依赖官方账号插件 RPC,我们的 profile 没有,首启必挂)。
 
 ### 2.4 底座跟随:tag + 单 patch
 
@@ -178,7 +179,7 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 |---|------|------|------|
 | R1 | asar 重封体积膨胀(实测 142→370MB) | 中 | 机制已实证;压缩/增量方案在 builder 实现时落地 |
 | R2 | dsh 树 digest 硬边界 | 已消 | 实测确认边界;设计已自洽(不往 dsh 树注入) |
-| R3 | ~~配置注入对 Welcome 短路不生效~~ 已证伪并修正:hasApiKey 查凭据后端非配置层,配置预设短路**机制不成立**(0.2.1 代码核验) | 已消 | Welcome 短路改为源码级 `needsWelcome` 硬编码 + locale-only 启动读(并入 D=5)。注:welcome-backend.ts 中确有 aishell profile 特判注释,但经 `git log -S` 追溯为本方本地定制提交(非上游)——Welcome 改造归入本方案的 D=5 定制面 |
+| R3 | ~~配置注入对 Welcome 短路不生效~~ 已证伪并修正:hasApiKey 查凭据后端非配置层,配置预设短路**机制不成立**(0.2.1 代码核验) | 已消 | Welcome 短路改为源码级 `needsWelcome` 硬编码 + locale-only 启动读(并入 D-set D3;当时 D=5)。注:welcome-backend.ts 中确有 aishell profile 特判注释,但经 `git log -S` 追溯为本方本地定制提交(非上游)——Welcome 改造归入本方案的 D-set 定制面 |
 | R4 | 官方钩子挂载点(afterPack 等)版本间变动 | 低 | 跟随验证立即暴露;钩子面极小 |
 | R5 | `--offline` payload 自包含清单漂移(插件升级引入新依赖) | 低 | dist 发版流程强制闭包重生成 + 离线安装测试 |
 | R6 | 双版本矩阵管理(dist × base) | 低 | dist 版本在文件名,base tag 在 manifest/日志;CI 锁定已验证组合 |
@@ -191,7 +192,7 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 | R13 | 遥测只关一半(session 遥测仍外流) | 已消(设计层) | §2.3 三套全关 + 官方总开关(实测教训) |
 | R14 | 与 DSH 官方 App 同机冲突(协议/PATH/单实例锁) | 中 | §8 共存表:独立协议名/独立命令名/锁键带 appId;双装双跑进验收 |
 | R15 | peer 化后 profile 实际解析到官方树版本(设计推理未实测) | 低 | P1 原型验证项:peer 化 → 离线安装 → 检查实际解析版本 |
-| R16 | 崩溃恢复误伤预装插件的行为链(机制推理未实测) | 低 | P2 后验证:故意装坏插件触发官方自救,观察预装插件实际状态 |
+| R16 | 崩溃恢复误伤预装插件的行为链 | 已消 | 代码核验 + alpha.5 产物实测(§2.2 内化单一规则):D6 写锁定 + 预装器选中态校验,恢复路径取消选中后下次启动自动重装恢复。残余为已知局限:若肇事物是内化集自身,恢复+自愈循环(用户可见,刻意不做熔断) |
 
 ---
 
@@ -295,6 +296,7 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 | 预装行为/闭包 | dist/preinstall | 重打包 + 新用户首启测试 | 验证 2 |
 | 平台支持 | base 的 Linux patch | rebase + 重打包 | 验证 5 |
 | 底座升级 | base 拉新 tag | rebase patch → 重跑全套 | 全套(1-5) |
+| 插件管理边界(内化) | `builder/dset/internalize-plugins.patch` + `builder/preinstall/aishell-preinstall.mjs`(stamp 校验) | 重打包 | verify.sh internalize/restore 检查 |
 
 (这张表同时是 CI 流水线的设计依据:每行对应一条"变更→验证"的最短路径。)
 
@@ -305,7 +307,7 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 
 ## 10. 一句话总结
 
-> **底座最小改动(D=5:Linux patch + DSH_HOME 常量 + Welcome 短路 + 遥测置位 + 预装入口缝,每处单点可审计,枚举于 builder/dset/MANIFEST.md),品牌走产物级资产替换,插件走运行期预装,产品仓独立发版,跟随 = 切 tag + apply.sh 重放补丁 + 重跑验证。**
+> **底座最小改动(D=6:Linux patch + DSH_HOME 常量 + Welcome 短路 + 遥测置位 + 预装入口缝 + 插件集内化,每处单点可审计,枚举于 builder/dset/MANIFEST.md),品牌走产物级资产替换,插件走运行期预装,产品仓独立发版,跟随 = 切 tag + apply.sh 重放补丁 + 重跑验证。**
 
 衡量本方案的唯一标尺:**D(官方源码改动文件数)是否趋近于零、每次官方演进我们的响应是否趋近于"重跑"而非"重解冲突"**。
 
@@ -316,3 +318,8 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 > - 凭据存储降级链(§2.3 补):锁定钥匙环下 keyring 写入失败由 FailoverStore 粘性降级到指纹后端(真桌面对照实验验证);
 > - 插件包 npm scope 迁移至 `@huaweidevtools/*`(插件仓 publishable 化,dist 同步适配;tokenhub 更名 aishell-dsh-llm);
 > - 安装器交互(§8 补):检测运行中实例时询问用户,同意才关闭继续,拒绝则中止安装——"任务不打断"语义保留给后台更新,主动安装由用户决策。
+>
+> 后续修订(2026-10-13,alpha.5 插件集内化,任务 internalize-aishell-plugins):
+> - §2.2 原两规则设计(误伤恢复双分支 + 用户选择权/平权)废止,替换为内化单一规则(D6):`@huaweidevtools/` scope 在 Plugins 页隐藏、Host 写路径 `management-required` 拒绝、stamp 校验选中态 + 自动重装恢复;原【标注:机制推理】经代码核验与 alpha.5 产物实测销案(R16 同步销案);
+> - §0 D 值定案为 6,§9 路由表增补"插件管理边界(内化)"一行;
+> - 验证电池扩容:在线 16 项(11 项存量 + 3 项 internalize + 2 项 restore)、断网 13 项(3 项 RPC 线上检查在 netns 隔离下跳过——模式限制)、升级路径 19 项。

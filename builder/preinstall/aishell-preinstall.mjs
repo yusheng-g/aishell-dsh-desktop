@@ -26,6 +26,15 @@ import { join } from 'node:path'
 
 const STAMP_FILENAME = '.aishell-preinstall-stamp'
 
+/**
+ * The bundle that carries the aishell aggregate patch — the profile's selection
+ * of it is the product-intact signal. Shared by the stamp check (read path)
+ * and writeProfileManifest's bundle-list construction (write path) so the two
+ * cannot drift; the write path is the authority for which bundle is the
+ * aggregate.
+ */
+const SELECTED_BUNDLE = '@huaweidevtools/aishell-dsh-base'
+
 /** @returns {string} Payload directory; extraResources is stable in the packaged app. */
 function payloadDir() {
   if (process.resourcesPath === undefined) {
@@ -54,10 +63,24 @@ export async function preinstall(options) {
   if (existsSync(stampPath)) {
     const stamp = safeJson(stampPath)
     if (stamp !== undefined && stamp.digest === digest) {
-      log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…), skipping`)
-      return
-    }
-    if (stamp !== undefined) {
+      // Stamp law (plan §2.2 / R3): a matching digest alone no longer proves the
+      // product is intact. Official crash recovery ("disable third-party
+      // plugins and restart") rewrites dsh.profile.bundles to the web template,
+      // deselecting our set while the stamp keeps its digest — the skip below
+      // would then lock in a silent vanilla regression. With Host-side writes
+      // locked (D6), a deselected bundle can only be the recovery path's
+      // doing, so selection is the one trace worth verifying. Reads only the
+      // profile package.json — no Loader, no Host, safe inside the lock the D5
+      // seam already holds; a missing or corrupt manifest counts as not
+      // selected (the install path handles absent manifests).
+      const profile = safeJson(join(profileDir, 'package.json')) ?? {}
+      const selected = profile?.dsh?.profile?.bundles ?? []
+      if (selected.includes(SELECTED_BUNDLE)) {
+        log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…), set intact, skipping`)
+        return
+      }
+      log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…) but bundle deselected (recovery path?) — reinstalling`)
+    } else if (stamp !== undefined) {
       log(`aishell preinstall: digest changed (${stamp.digest.slice(0, 12)}… → ${digest.slice(0, 12)}…), reinstalling`)
     }
   }
@@ -308,7 +331,7 @@ function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
   const dsh = { ...(pkg.dsh ?? {}), profile: { ...(pkg.dsh?.profile ?? {}) } }
   dsh.profile.bundles = [
     ...(dsh.profile.bundles ?? []).filter(name => !isAishellPlugin(name)),
-    ...pluginDeps['@huaweidevtools/aishell-dsh-base'] !== undefined ? ['@huaweidevtools/aishell-dsh-base'] : [],
+    ...pluginDeps[SELECTED_BUNDLE] !== undefined ? [SELECTED_BUNDLE] : [],
   ]
   pkg.dsh = dsh
   writeFileSync(manifestPath, `${JSON.stringify(pkg, undefined, 2)}\n`)

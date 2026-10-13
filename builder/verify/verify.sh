@@ -3,20 +3,29 @@
 #
 # Usage:
 #   bash builder/verify/verify.sh <unpacked-app-dir> [--home <dir>] [--offline]
+#                                  [--previous <old-unpacked>]
 #
 # <unpacked-app-dir>  the linux-unpacked directory from an extracted artifact.
 # --home <dir>        fresh user HOME for the run (default: mktemp under /tmp).
 # --offline           run the first launch inside a network namespace with
 #                     loopback only (plan §4 check 2: offline preinstall).
+# --previous <dir>    an older unpacked build: after the normal suite, launch
+#                     it once against the SAME home and assert no retired-scope
+#                     leftovers (upgrade path).
 #
 # Checks (each prints PASS/FAIL with evidence):
-#   1 smoke      — app starts, Host becomes ready
-#   2 preinstall — seven packages in the profile (6 plugins + the MCP server),
-#                  server entry present, stamp digest matches the
-#                  shipped manifest, peer resolved to the official tree
-#   3 brand      — no official identity strings in the shell asar bundle
-#   4 compliance — profile patch layer carries the three telemetry disables
-#   5 dset-audit — (builder-side, printed as a reminder, not run here)
+#   1 smoke       — app starts, Host becomes ready
+#   2 preinstall  — seven packages in the profile (6 plugins + the MCP server),
+#                   server entry present, stamp digest matches the
+#                   shipped manifest, peer resolved to the official tree
+#   2b internalize — aishell set hidden for real (set present in the Host list,
+#                   scope filter shipped in the client bundle), writes refused
+#   3 brand       — no official identity strings in the shell asar bundle
+#   4 compliance  — profile patch layer carries the three telemetry disables
+#   5 restore     — crash-recovery deselection auto-restored on relaunch
+#   upgrade       — (--previous) profile seeded by the old build carries no
+#                   retired-scope leftovers
+#   dset-audit    — (builder-side, printed as a reminder, not run here)
 #
 # Environment hazards encoded here (recorded in builder/dset/NOTES.md):
 # - ELECTRON_RUN_AS_NODE must be unset (agent shells pollute it);
@@ -162,6 +171,80 @@ if [ -e "$PEER_LINK/package.json" ]; then
 else
   bad "peer: dsh-mcp-client not resolvable in profile"
 fi
+
+# ---- 2b internalize (plan §2.2 rewritten rules, task internalize-aishell-plugins) ----
+# The aishell set is the product, not an add-on: invisible on the Plugins page,
+# its write paths refused by the Host, and crash-recovery deselection restored
+# by the preinstaller on the next launch. Verified here at the observable seams.
+
+# V-hide + V-lock: drive the same RPCs the Plugins page and the plugin_manager
+# tool use, then attempt the writes over the wire and assert the
+# management-required refusals. V-hide is real observations, not a predicate
+# replica (replicating the page's filter and searching the filtered list for
+# what the filter removed is a tautology that passes on any build — including
+# one whose client half of D6 never shipped): the Host list must still carry
+# the set (installed, so hiding is meaningful), and the compiled scope filter
+# must be present in the artifact's client bundle (the D6 client half
+# actually shipped). A live-DOM probe via the remote debugging port would
+# observe the rendered page directly; this pair is the harness-sized honest
+# version.
+# Offline mode: the app runs inside its own network namespace, so the wire
+# checks are unreachable by design — the refusals are Host-side code, already
+# covered by the online run; skipping here is a mode limit, not a pass.
+WEB_URL="$(grep -m1 -o 'dsh web: http[^ ]*' "$LOG")"
+if [ "$OFFLINE" = 1 ]; then
+  note "internalize: RPC wire checks skipped in offline mode (netns isolation)"
+elif [ -n "$WEB_URL" ]; then
+  API_URL="$(printf '%s\n' "$WEB_URL" | sed 's|^dsh web: http://||; s|/.*||')"
+  TOKEN="$(printf '%s\n' "$WEB_URL" | sed 's|.*/?token=||')"
+  JAR="$(mktemp /tmp/aishell-verify-cookies-XXXXXX)"
+  # The /api channel authenticates via the launch token's session cookie.
+  curl -sS -c "$JAR" "http://$API_URL/?token=$TOKEN" -o /dev/null 2>/dev/null
+  rpc() { curl -sS -b "$JAR" -X POST "http://$API_URL/api/pluginManager/$1" \
+      -H 'content-type: application/json' \
+      -d "{\"type\":\"client-request\",\"rpcId\":\"v$RANDOM\",\"method\":\"pluginManager/$1\",\"payload\":{\"args\":$2}}"; }
+
+  BUNDLES_JSON="$(rpc listBundles '{}')"
+  # V-hide, one check with two real observations (count-preserving replacement
+  # of the original predicate-replica check, which was vacuously green):
+  #   (a) the Host list over the wire DOES carry the @huaweidevtools packages —
+  #       they are installed, so hiding is meaningful, not vacuous;
+  #   (b) the compiled Plugins-page scope filter is present in the artifact —
+  #       the D6 client half actually shipped (fixed-string grep; works because
+  #       the builder ships the asar uncompressed, and fails loud, not silent,
+  #       if that ever changes).
+  PRESENT="$(BUNDLES_JSON="$BUNDLES_JSON" python3 - <<'PYEOF' 2>/dev/null || echo parse-error
+import json, os, sys
+pkgs = json.loads(os.environ['BUNDLES_JSON'])['result']['value']
+sys.stdout.write(' '.join(p['name'] for p in pkgs if p['name'].startswith('@huaweidevtools/')))
+PYEOF
+)"
+  if [ "$PRESENT" != "parse-error" ] && [ -n "$PRESENT" ] \
+    && grep -aqF 'AISHELL_SCOPE.test(pkg.name)' "$APP/resources/app.asar" 2>/dev/null; then
+    ok "internalize: hide is real — $(printf '%s' "$PRESENT" | wc -w) aishell packages in the Host list, scope filter shipped in the client bundle"
+  elif [ "$PRESENT" = "parse-error" ]; then
+    bad "internalize: listBundles response unparseable — hide check not meaningful"
+  elif [ -z "$PRESENT" ]; then
+    bad "internalize: Host list carries no @huaweidevtools packages — hide check vacuous (set not installed?)"
+  else
+    bad "internalize: Plugins-page scope filter missing from the client bundle (D6 client half not shipped)"
+  fi
+
+  for attempt in "setBundleEnabled {\"name\":\"@huaweidevtools/aishell-dsh-base\",\"enabled\":false}" \
+                  "removeBundle {\"name\":\"@huaweidevtools/aishell-dsh-base\"}"; do
+    METHOD="${attempt%% *}"; ARGS="${attempt#* }"
+    REFUSAL="$(rpc "$METHOD" "$ARGS" | python3 -c "import json,sys; r=json.load(sys.stdin)['result']; print(r.get('value',{}).get('error',{}).get('code','') or ('ok' if r.get('ok') else 'transport'))" 2>/dev/null)"
+    if [ "$REFUSAL" = "management-required" ]; then
+      ok "internalize: $METHOD on aishell base refused (management-required)"
+    else
+      bad "internalize: $METHOD refusal missing (got: $REFUSAL)"
+    fi
+  done
+  rm -f "$JAR"
+else
+  bad "internalize: no web URL in log — RPC checks not run"
+fi
+
 stop; unset VERIFY_APP_PID
 
 # ---- 3 brand: shell asar carries no official identity ----
@@ -196,12 +279,56 @@ done
 note "== result: $PASS passed, $FAIL failed =="
 [ "$FAIL" = 0 ] || exit 1
 
+# ---- 5 restore: crash-recovery deselection is auto-restored on relaunch ----
+# Official recovery (fatal-recovery "disable third-party plugins") rewrites
+# dsh.profile.bundles to the web template, deselecting the aishell base while
+# the stamp keeps its digest. Simulate exactly that rewrite by hand, relaunch,
+# and assert the preinstaller reinstalls and re-selects the set.
+if [ -f "$PROFILE/package.json" ]; then
+  cp "$PROFILE/cordis.patch.yml" "$PROFILE/cordis.patch.yml.bak-$(date +%s)" 2>/dev/null || true
+  python3 - "$PROFILE/package.json" <<'PYEOF'
+import json, sys
+p = sys.argv[1]
+m = json.load(open(p))
+m['dsh']['profile']['bundles'] = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
+json.dump(m, open(p, 'w'), indent=2)
+PYEOF
+  launch
+  deadline=$((SECONDS + 180))
+  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+    if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "restore: app exited before Host ready"; break; fi
+    [ $SECONDS -ge $deadline ] && { bad "restore: Host not ready within 180s"; break; }
+    sleep 3
+  done
+  if grep -q 'bundle deselected (recovery path?) — reinstalling' "$LOG"; then
+    ok "restore: preinstaller detected recovery deselection and reinstalled"
+  else
+    bad "restore: recovery-detection log line missing (see preinstall lines in $LOG)"
+  fi
+  RESTORED="$(python3 -c "
+import json
+m = json.load(open('$PROFILE/package.json'))
+print('yes' if '@huaweidevtools/aishell-dsh-base' in m.get('dsh',{}).get('profile',{}).get('bundles',[]) else 'no')
+" 2>/dev/null || echo no)"
+  if [ "$RESTORED" = "yes" ]; then
+    ok "restore: aishell base re-selected in profile bundles"
+  else
+    bad "restore: aishell base missing from profile bundles after relaunch"
+  fi
+  stop; unset VERIFY_APP_PID
+else
+  bad "restore: profile manifest absent — restore check not run"
+fi
+# Restore failures must fail the run: the main result gate above has already
+# fired, so this block needs its own exit check covering both branches.
+[ "$FAIL" = 0 ] || exit 1
+
 # ---- upgrade / downgrade path (found broken in the wild: a scope change left
 # both plugin sets installed and the Host died with "AI Shell is unavailable").
-# Runs when --previous <unpacked-old-app-dir> is given: launch the OLD app once
-# (seeds the profile with whatever the old payload installed), then run the
-# normal suite against the NEW app in the SAME home, and finally assert the
-# profile carries no retired-scope leftovers.
+# Runs when --previous <unpacked-old-app-dir> is given, after the normal suite:
+# launch the OLD app once against the SAME home (its preinstaller takes the
+# profile over — the manifest-replacement law is what the original breakage
+# exercised), and assert the profile carries no retired-scope leftovers.
 if [ -n "$PREV_APP" ]; then
   note "== upgrade path: seeding profile from the previous build =="
   launch_app "$PREV_APP"

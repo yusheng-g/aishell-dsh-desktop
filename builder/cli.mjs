@@ -63,10 +63,20 @@ function prepareBase(args) {
 // ---------- step 2: payload ----------
 function ensurePayload(args) {
   const manifest = join(HERE, 'payload', 'out', 'aishell-payload-manifest.json')
-  if (args.skipPayload || existsSync(manifest)) {
+  // The preinstaller travels inside the payload (closure.mjs copies it beside
+  // the manifest), so a source edit must invalidate the reuse: comparing the
+  // copied file with the source catches a stale out/ (shipped exactly this
+  // way in the first alpha.5 build — the new stamp logic never reached the
+  // artifact because the old manifest made ensurePayload skip regeneration).
+  const preinstallSrc = join(HERE, 'preinstall', 'aishell-preinstall.mjs')
+  const preinstallOut = join(HERE, 'payload', 'out', 'aishell-preinstall.mjs')
+  const stale = existsSync(manifest) && (!existsSync(preinstallOut)
+    || readFileSync(preinstallSrc, 'utf8') !== readFileSync(preinstallOut, 'utf8'))
+  if (args.skipPayload || (existsSync(manifest) && !stale)) {
     record('[2/5] payload: reusing existing builder/payload/out')
     return
   }
+  if (stale) record('[2/5] payload: preinstaller source changed — regenerating closure')
   record('[2/5] payload: generating closure')
   const output = execFileSync('node', [join(HERE, 'payload', 'closure.mjs'), '--target', args.target], { encoding: 'utf8', cwd: DIST_REPO })
   process.stdout.write(output)
