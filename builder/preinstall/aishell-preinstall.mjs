@@ -231,6 +231,22 @@ function copyTree(from, to) {
 function dirnameOf(p) { return dirname(p) }
 
 /**
+ * Link a directory into node_modules without requiring elevated privileges.
+ *
+ * Windows directory symlinks need SeCreateSymbolicLinkPrivilege (Developer
+ * Mode or admin); the Electron main process runs at user level, so a plain
+ * symlinkSync(..., 'dir') throws EPERM. A junction (reparse point) needs no
+ * privilege and Node treats it as a symlink for resolution — realpathSync
+ * follows it to the tree root, so a linked peer's own @deepseek-ai/* siblings
+ * stay discoverable by walking up from its real path, exactly like the
+ * materialized-tree layout requires. pnpm itself links node_modules this way
+ * on Windows. macOS/Linux keep the plain dir symlink.
+ */
+function linkDir(target, link) {
+  symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir')
+}
+
+/**
  * Compliance (plan §2.3): disable every telemetry row the official bundles
  * mount for the desktop profile. The D4 source patch sets the master switch
  * (DSH_TELEMETRY_DISABLED), which readProfilePatches turns into a disable of
@@ -394,7 +410,7 @@ function bridgeTreeExternalDeps(profileDir, officialTreeDir, manifest) {
     if (!existsSync(inProfile)) continue
     mkdirSync(dirnameOf(inTree), { recursive: true })
     rmSync(inTree, { force: true })
-    symlinkSync(inProfile, inTree, 'dir')
+    linkDir(inProfile, inTree)
   }
 }
 
@@ -422,7 +438,7 @@ function linkManifestPeers(profileDir, manifest, officialTreeDir) {
     const link = join(modules, p.name)
     if (existsSync(link)) continue
     mkdirSync(dirnameOf(link), { recursive: true })
-    symlinkSync(target, link, 'dir')
+    linkDir(target, link)
   }
 }
 
