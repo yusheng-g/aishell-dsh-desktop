@@ -147,6 +147,47 @@ D1 patch 的 smoke hunk 只改了 Linux 路径的 exe 名（`@deepseek-aidsh-des
 
 ---
 
+## 3A. D7：运行时身份隔离（与官方 DSH 桌面版共存）
+
+### 3A.1 问题
+
+在同一台 Windows 上同时安装 dsh 官方桌面版与 AI Shell 定制版，两个应用无法同时打开——先开的能启动，后开的静默退出（窗口一闪而过）。
+
+### 3A.2 根因
+
+两个应用共享同一组 Electron 运行时身份标识：
+
+1. **单例锁键相同**。`main.ts` 顶层调用 `claimDesktopSingleInstance(app, …)`，内部 `requestSingleInstanceLock()` 在 Windows 上以 `app.name` 为命名互斥体键。`app.name` 默认读 `package.json` 的 `name` 字段，而两个构建的 `name` 都是 `"@deepseek-ai/dsh-desktop"`（D-set 只改了 `productName`→`'AI Shell'`，未改 `name`）。打包后的 `lib/main.js` 中无任何 `app.setName()`/`setAppUserModelId()` 调用（grep 0 命中），所以运行时 `app.name` 不变 → 两应用拿同一把锁 → 后启动者被判为"第二实例" → `app.quit()` 静默退出。
+
+2. **对外 URL 协议相同**。`main.ts:1240` `app.setAsDefaultProtocolClient('dsh')`，两应用都注册 `dsh://` 到 `HKEY_CLASSES_ROOT\dsh`，后装覆盖先装；`open-url` handler 都响应 `dsh://open`，互相抢夺。
+
+**上游旁证**：`development-app.ts:39` 给每个 dev bundle 唯一 `CFBundleIdentifier`，正是为让 dev 实例锁键独立、能并存——生产 Windows 构建缺这层。
+
+### 3A.3 已排除的非冲突维度
+
+| 维度 | AI Shell | 官方 dsh | 冲突 |
+|------|----------|----------|------|
+| 用户数据目录 | `~/.aishell`（D2） | `~/.dsh` | 否 |
+| profile / Host 端口 | 随机 `--port 0` | 随机 `--port 0` | 否 |
+| 构建期 appId | `com.huaweicloud.aishell` | `com.deepseek.harness` | 否 |
+| 可执行文件名 | `AI Shell.exe` | `DeepSeek Harness.exe` | 否 |
+
+进程内文档 scheme `SCHEME = 'dsh-app'`（`ipc.ts:90`，用于 `dsh-app://app/`）不进 Windows 注册表、不跨进程共享，**不需改**。
+
+### 3A.4 修复：D7 `identity-isolation.patch`
+
+改 `apps/desktop/src/main.ts` 两处：
+
+**① 模块顶层加 `app.setName('AI Shell')`（隔离单例锁键）**——在 `claimDesktopSingleInstance(app, …)` 之前（`main.ts:1348`）。必须放模块顶层而非 `main()` 内：`claimDesktopSingleInstance` 是模块加载时同步执行的，而 `main()` 跑在 `app.whenReady().then(main)` 之后，等它执行时锁已请求完。用 `app.setName` 而不改 `package.json` 的 `name`：`name` 是 monorepo 内部依赖路径的一部分，改它牵连构建链路；`app.setName` 运行时覆盖 `app.name`，最小且安全——与上游 dev 构建用独立 `CFBundleIdentifier` 而非改 `name` 的取向一致。
+
+**② 对外协议 `'dsh'` → `'aishell'`（隔离 URL handler）**——`main.ts:1240-1244` 的 `setAsDefaultProtocolClient('dsh')` 改 `'aishell'`，`open-url` handler 里 `dsh://open` 改 `aishell://open`。Windows 注册表 last-writer-wins 无让步机制，且 `dsh://` 语义是"打开 DSH"，AI Shell 作为独立产品应有自己的对外协议。
+
+### 3A.5 性质
+
+**永久 patch**（与 D6 同类）：单例锁键与 URL-handler scheme 是分发身份的一部分，上游无理由吸收一个 AI-Shell 专属身份。D 计数：D=6 → D=7。
+
+---
+
 ## 4. builder CLI 改造（`builder/cli.mjs`）
 
 现有 5 步管线结构不变，按 target 分支适配路径与命令。

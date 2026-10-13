@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare the aishell base worktree: pristine official tag + the six D-set patches.
+# Prepare the aishell base worktree: pristine official tag + the eight D-set patches.
 #
 # Usage:
 #   bash builder/dset/apply.sh <base-repo> [--keep <worktree-path>]
@@ -7,11 +7,12 @@
 # <base-repo>   a clone of deepseek-ai/deepseek-harness containing the pinned tag.
 # --keep        where to leave the prepared worktree (default: /tmp/aishell-base-worktree).
 #
-# Idempotent: re-running on an existing worktree skips patches already applied
-# (reverse-check) and applies only what is missing. On success the worktree
-# stays in place and its path is printed; the builder CLI reuses it for
-# packaging. The final diff --stat vs the tag is printed for the D-manifest
-# audit (AC9): it must match builder/dset/MANIFEST.md exactly.
+# Idempotent: re-running on an existing worktree checks each patch individually
+# (forward-check) and applies only what is missing — already-applied patches
+# are skipped. On success the worktree stays in place and its path is printed;
+# the builder CLI reuses it for packaging. The final diff --stat vs the tag is
+# printed for the D-manifest audit (AC9): it must match builder/dset/MANIFEST.md
+# exactly.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -45,34 +46,37 @@ cd "$WORKTREE"
 
 # Patch list per platform (MANIFEST.md is the authority): Linux carries the
 # linux-support chain plus the internalization patch; Windows carries
-# windows-brand instead of linux-support. Idempotency: reverse-check per
-# patch (git apply --check --reverse) — on Windows, where CRLF makes the
-# reverse check unreliable, the caller falls back to the whole-tree
-# already-applied check below.
+# windows-brand instead of linux-support. Both carry identity-isolation (D8),
+# which is platform-independent runtime identity (single-instance lock key +
+# URL-handler scheme).
 AISHELL_PATCHES="$(uname -s | grep -q '^MINGW\|^MSYS\|^CYGWIN' \
-  && echo 'linux-support home-dir welcome telemetry preinstall-entry windows-brand' \
-  || echo 'linux-support home-dir welcome telemetry preinstall-entry windows-brand internalize-plugins')"
+  && echo 'linux-support home-dir welcome telemetry preinstall-entry windows-brand identity-isolation' \
+  || echo 'linux-support home-dir welcome telemetry preinstall-entry windows-brand internalize-plugins identity-isolation')"
 
-# Idempotency check, both levels: if the worktree already has changes vs the
-# tag (patches were applied in a prior run), skip re-applying — this is more
-# reliable on Windows than `git apply --check --reverse`, which fails
-# unpredictably due to CRLF line-ending differences. When the tree is clean,
-# apply per-patch with the reverse-check so a partially applied worktree
-# completes instead of skipping.
-DIFF_COUNT="$(git diff --name-only | wc -l)"
-if [ "$DIFF_COUNT" -gt 0 ]; then
-  echo "patches already applied ($DIFF_COUNT files changed) — skipping"
-else
-  for patch in $AISHELL_PATCHES; do
-    if git apply --check --reverse "$HERE/$patch.patch" 2>/dev/null; then
-      echo "$patch.patch already applied — skipping"
-      continue
-    fi
+# Idempotency: check each patch individually. A patch whose forward-check
+# succeeds is NOT yet applied (the working tree still matches the tag at those
+# hunks) → apply it. A patch whose forward-check fails is already applied (or
+# the source drifted — caught by the D-manifest audit below) → skip it.
+#
+# This replaces the old "any diff → skip all" guard, which silently dropped
+# newly added patches when re-running on a worktree that already had the
+# prior set applied (the identity-isolation patch was lost that way).
+# reverse-check is unreliable on Windows (CRLF / multi-file patches), but
+# forward-check cleanly distinguishes applied from unapplied.
+APPLIED=0
+SKIPPED=0
+for patch in $AISHELL_PATCHES; do
+  if git apply --check "$HERE/$patch.patch" 2>/dev/null; then
     git apply "$HERE/$patch.patch" \
       || { echo "$patch.patch failed — rebase the patch onto the $TAG base (see builder/dset/MANIFEST.md)" >&2; exit 1; }
     echo "applied $patch.patch"
-  done
-fi
+    APPLIED=$((APPLIED + 1))
+  else
+    echo "skipped $patch.patch (already applied)"
+    SKIPPED=$((SKIPPED + 1))
+  fi
+done
+echo "D-set apply: $APPLIED applied, $SKIPPED skipped (already present)"
 
 echo
 echo "Prepared base worktree: $WORKTREE"
