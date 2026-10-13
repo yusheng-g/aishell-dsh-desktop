@@ -7,7 +7,7 @@ the upstream packaging chain.
 
 English | [中文](README.zh.md)
 
-Design: [AI-Shell-App-Plan.md](AI-Shell-App-Plan.md) ·
+Design: [AI-Shell-Plan.md](AI-Shell-Plan.md) ·
 A1 builder design: [docs/a1-builder-design.md](docs/a1-builder-design.md)
 
 ## I want to change… — the routing table

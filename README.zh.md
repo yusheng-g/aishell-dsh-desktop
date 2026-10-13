@@ -6,7 +6,7 @@
 
 [English](README.md) | 中文
 
-设计方案:[AI-Shell-App-Plan.md](AI-Shell-App-Plan.md) ·
+设计方案:[AI-Shell-Plan.md](AI-Shell-Plan.md) ·
 A1 构建器设计:[docs/a1-builder-design.md](docs/a1-builder-design.md)
 
 ## 我要改…… —— 改动路由表

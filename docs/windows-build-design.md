@@ -1,6 +1,6 @@
 # Windows 产物构建方案设计
 
-> 2026-10-10 · 本文是 [AI-Shell-App-Plan.md](../AI-Shell-App-Plan.md) 架构轨的 Windows 构建落地设计，与 [A1 builder 设计](./a1-builder-design.md) 平行。设计基于对 `deepseek-harness` 上游源码与本项目 D-set patch 的重新核验（2026-10-10），所有结论给出推导与代码依据。
+> 2026-10-10 · 本文是 [AI-Shell-Plan.md](../AI-Shell-Plan.md) 架构轨的 Windows 构建落地设计，与 [A1 builder 设计](./a1-builder-design.md) 平行。设计基于对 `deepseek-harness` 上游源码与本项目 D-set patch 的重新核验（2026-10-10），所有结论给出推导与代码依据。
 
 ---
 
