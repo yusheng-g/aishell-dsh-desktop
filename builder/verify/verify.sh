@@ -248,8 +248,19 @@ fi
 stop; unset VERIFY_APP_PID
 
 # ---- 3 brand: shell asar carries no official identity ----
-# Reuse the worktree's @electron/asar (same binary cli.mjs uses for the swap).
-ASAR_BIN="$(ls /tmp/aishell-base-worktree/node_modules/.pnpm/@electron+asar@*/node_modules/@electron/asar/bin/asar.js 2>/dev/null | head -1)"
+# Reuse the build worktree's @electron/asar (same binary cli.mjs uses for the
+# swap). The builder's default keep path moved to the project sibling with the
+# Windows line; fall back to the old /tmp location, and finally SKIP.
+ASAR_GLOB='node_modules/.pnpm/@electron+asar@*/node_modules/@electron/asar/bin/asar.js'
+ASAR_BIN=""
+for WT in "$APP/../aishell-base-worktree" "$(dirname "$APP")/../aishell-base-worktree" /tmp/aishell-base-worktree /root/project/aishell-base-worktree; do
+  if [ -e "$WT/apps/desktop" ]; then
+    # Unquoted $ASAR_GLOB on purpose: the pnpm store path needs glob expansion.
+    # shellcheck disable=SC2062
+    ASAR_BIN="$(ls $WT/$ASAR_GLOB 2>/dev/null | head -1)"
+    [ -n "$ASAR_BIN" ] && break
+  fi
+done
 if [ -z "$ASAR_BIN" ]; then
   note "brand: SKIP (no @electron/asar available; rebuild the base worktree or install the package)"
 else

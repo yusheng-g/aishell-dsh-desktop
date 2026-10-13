@@ -23,18 +23,20 @@ field — no dependency delta, no change to the paths the plugin uses — while
 0.0.2+ add an HTTP transport mode the plugin does not use plus a new
 `@modelcontextprotocol/node` dependency (a larger closure for zero gain).
 
-Pinned from the plugins repo's 0.0.1 release line with every fix branch's
-content that the official repo's main had absorbed via PRs #13-#15 at pin
-time (peer-ization, the Models-page Edit card, the aishell route exposure
-with the aggregate override/disable sections, and the ops-deploy 0.0.2
-offline MCP-server launch). The pin head was the local branch
-fix/ops-offline-server-launch-v2 with fix/llm-model-catalog-exposure and
-fix/peer-ize-dsh-client-connection merged in — content-identical to what
-main carried after PR #15; the only residual delta is devDependency
-version spellings (0.2.0-rc.1 vs the widened range) in aishell-llm, which
-never enter the tgz. The docs package (aishell-huaweicloud-docs) joined
-the set in this refresh: one system-prompt section pointing the model at
-Huawei Cloud's documentation index.
+Pinned from the plugins repo's main exactly as it stood after PR #15
+(yusheng-g/aishell-dsh-plugins @ 3ac7fba, branch dist/pin-0.0.1-alpha.6):
+the 0.0.1 release line, peer-ization, the Models-page Edit card, the
+aishell route exposure with the aggregate override/disable sections, the
+ops-deploy 0.0.2 offline MCP-server launch, and the docs package
+(aishell-huaweicloud-docs — one system-prompt section pointing the model
+at Huawei Cloud's documentation index). Pack-to-the-commit: the tgz set
+is reproducible from that commit alone (pnpm typecheck emits the client
+d.ts files, scripts/aggregate.mjs regenerates the bundle patch,
+pnpm pack produces the tarballs). An earlier alpha.6 build was packed
+from a local merge head that predates PR #13's 8f82fbb by an hour —
+functionally equivalent (type-signature and devDependency-spelling deltas
+only, compiled outputs identical) but not the commit-of-record; it was
+rebuilt from main before any artifact shipped.
 
 | Package | Version | File |
 |---|---|---|
