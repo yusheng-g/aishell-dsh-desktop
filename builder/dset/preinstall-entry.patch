@@ -1,8 +1,16 @@
 diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
-index 270d87d6b2..5deb571c3f 100644
+index 270d87d6b2..5a9d180515 100644
 --- a/apps/desktop/src/project-manager.ts
 +++ b/apps/desktop/src/project-manager.ts
-@@ -57,6 +57,35 @@ function migrateProfileSettings(projectDir: string): void {
+@@ -14,6 +14,7 @@ import {
+   writeSync,
+ } from 'node:fs'
+ import { join } from 'node:path'
++import { pathToFileURL } from 'node:url'
+ import {
+   DESKTOP_HOST_PACKAGE,
+   desktopCorePackageOverrides,
+@@ -57,6 +58,39 @@ function migrateProfileSettings(projectDir: string): void {
    }
  }
  
@@ -26,7 +34,11 @@ index 270d87d6b2..5deb571c3f 100644
 +  if (!existsSync(join(payloadDir, AISHELL_PAYLOAD_MANIFEST))) return
 +  // The preinstaller implementation travels in extraResources, not in this
 +  // patch, so this seam stays a thin, stable call across base releases.
-+  const preinstall = (await import(join(payloadDir, AISHELL_PREINSTALL_MODULE))) as {
++  // Dynamic import() requires a file:// URL on Windows — a bare path like
++  // C://...//aishell-preinstall.mjs is rejected with ERR_UNSUPPORTED_ESM_URL_SCHEME
++  // because the ESM loader interprets the drive letter as a URL scheme.
++  const preinstallModulePath = join(payloadDir, AISHELL_PREINSTALL_MODULE)
++  const preinstall = (await import(pathToFileURL(preinstallModulePath).href)) as {
 +    default?: (options: { profileDir: string }) => Promise<void>
 +    preinstall?: (options: { profileDir: string }) => Promise<void>
 +  }
@@ -38,7 +50,7 @@ index 270d87d6b2..5deb571c3f 100644
  /** Initializes the Desktop profile and disables third-party bundles during recovery. */
  export class DesktopProjectManager {
    /**
-@@ -81,11 +110,14 @@ export class DesktopProjectManager {
+@@ -81,11 +115,14 @@ export class DesktopProjectManager {
     * Load application metadata and prepare the external plugin profile without installing packages.
     */
    async applyRelease(): Promise<void> {

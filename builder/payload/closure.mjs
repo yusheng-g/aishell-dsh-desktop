@@ -23,14 +23,35 @@
  *   node builder/payload/closure.mjs [--in <dir>] [--out <dir>] [--repo <plugins-repo>] [--target linux-x64]
  */
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { tmpdir } from 'node:os'
+import { join, resolve, dirname } from 'node:path'
+import { tmpdir, homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
-const HERE = resolve(dirname(fileURLToPath(import.meta.url)))
-function dirname(p) { return p.slice(0, p.lastIndexOf('/')) }
+const HERE = dirname(fileURLToPath(import.meta.url))
+
+// ---------- cross-platform exec ----------
+/**
+ * execFileSync wrapper that works on Windows AND Linux.
+ *
+ * Node.js execFileSync uses CreateProcess on Windows, which does NOT resolve
+ * .cmd/.bat extensions — so `execFileSync('npm', ...)` fails with ENOENT even
+ * though npm.cmd is in PATH. `shell: true` makes spawn go through cmd.exe
+ * (Windows) / /bin/sh (Linux), which resolves extensions and PATH correctly.
+ */
+function execSync(cmd, args, opts = {}) {
+  const r = spawnSync(cmd, args, { ...opts, shell: true, encoding: opts.encoding ?? 'utf8' })
+  if (r.error) throw r.error
+  if (r.status !== 0) {
+    const msg = `Command failed: ${cmd} ${args.join(' ')} (exit ${r.status})\n${r.stderr ?? '(no stderr)'}`
+    const err = new Error(msg)
+    err.status = r.status
+    err.stderr = r.stderr
+    throw err
+  }
+  return r.stdout
+}
 
 // ---------- args ----------
 const args = process.argv.slice(2)
@@ -209,6 +230,26 @@ function computeClosure(index, pluginManifests) {
   return { closure, peers, trimmed, directSpecs: direct }
 }
 
+// ---------- npm cli resolution ----------
+/**
+ * Locate the npm-cli.js entry point so we can call `npm pack` via `node npm-cli.js`
+ * instead of `npm.cmd` — this avoids Windows CreateProcess not resolving .cmd
+ * extensions AND cmd.exe quote/escaping issues with paths containing spaces.
+ */
+function findNpmCliJs() {
+  // npm ships inside the Node.js install's node_modules/npm/bin/npm-cli.js
+  const nodeDir = dirname(process.execPath)
+  const candidates = [
+    join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'), // Linux/macOS global
+  ]
+  for (const p of candidates) {
+    if (existsSync(p)) return p
+  }
+  throw new Error(`npm-cli.js not found near ${nodeDir} — install npm or add it to PATH`)
+}
+const NPM_CLI_JS = findNpmCliJs()
+
 // ---------- tgz packing ----------
 /**
  * Pack one store package as a tgz.
@@ -230,9 +271,27 @@ function packTgz(dir, name, version, outDir) {
   if (existsSync(destination)) return file
   const staging = mkdtempSync(join(tmpdir(), 'aishell-pack-'))
   try {
-    cpSync(dir, join(staging, 'pkg'), { recursive: true })
-    execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', resolve(outDir)],
-      { cwd: join(staging, 'pkg'), stdio: ['ignore', 'ignore', 'ignore'] })
+    const pkgDir = join(staging, 'pkg')
+    cpSync(dir, pkgDir, { recursive: true })
+    // Strip lifecycle scripts that npm pack runs even with --ignore-scripts
+    // (prepack on eventsource calls `npm run build` which fails without the
+    // toolchain). We ship the installed artifact as-is.
+    const pkgJsonPath = join(pkgDir, 'package.json')
+    const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf8'))
+    let stripped = false
+    for (const hook of ['prepack', 'postpack', 'prepare', 'prepublish', 'postpublish', 'prepublishOnly']) {
+      if (pkgJson.scripts?.[hook] !== undefined) {
+        delete pkgJson.scripts[hook]
+        stripped = true
+      }
+    }
+    if (stripped) writeFileSync(pkgJsonPath, JSON.stringify(pkgJson, undefined, 2))
+    // Call npm via node npm-cli.js directly — no cmd.exe, no .cmd resolution issues.
+    const r = spawnSync(process.execPath, [NPM_CLI_JS, 'pack', '--ignore-scripts', '--pack-destination', resolve(outDir)],
+      { cwd: pkgDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    if (r.status !== 0) {
+      throw new Error(`npm pack failed for ${name} (exit ${r.status}):\n${r.stderr ?? '(no stderr)'}`)
+    }
   } finally {
     rmSync(staging, { recursive: true, force: true })
   }
@@ -269,7 +328,7 @@ const pluginManifests = []
 for (const file of inFiles) {
   // Copy the plugin tgz as-is: the plugins repo owns their production.
   cpSync(join(IN_DIR, file), join(OUT_DIR, file))
-  const manifest = JSON.parse(execFileSync('tar', ['-xOf', join(IN_DIR, file), 'package/package.json'], { encoding: 'utf8', maxBuffer: 32 << 20 }))
+  const manifest = JSON.parse(execSync('tar', ['-xOf', join(IN_DIR, file), 'package/package.json'], { maxBuffer: 32 << 20 }))
   pluginManifests.push(manifest)
   pluginEntries.push({
     name: manifest.name, version: manifest.version, file,
@@ -297,7 +356,7 @@ for (const [name, info] of [...closure].sort(([a], [b]) => a.localeCompare(b))) 
  */
 const overrides = {}
 for (const [name, file] of tgzFiles) {
-  const manifest = JSON.parse(execFileSync('tar', ['-xOf', join(OUT_DIR, file), 'package/package.json'], { encoding: 'utf8', maxBuffer: 32 << 20 }))
+  const manifest = JSON.parse(execSync('tar', ['-xOf', join(OUT_DIR, file), 'package/package.json'], { maxBuffer: 32 << 20 }))
   for (const section of ['dependencies', 'optionalDependencies']) {
     for (const [child, spec] of Object.entries(manifest[section] ?? {})) {
       if (PEER_DOMAIN.test(child)) continue

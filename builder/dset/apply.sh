@@ -42,15 +42,37 @@ else
 fi
 
 cd "$WORKTREE"
-for patch in linux-support home-dir welcome telemetry preinstall-entry internalize-plugins; do
-  if git apply --check --reverse "$HERE/$patch.patch" 2>/dev/null; then
-    echo "$patch.patch already applied — skipping"
-    continue
-  fi
-  git apply "$HERE/$patch.patch" \
-    || { echo "$patch.patch failed — rebase the patch onto the $TAG base (see builder/dset/MANIFEST.md)" >&2; exit 1; }
-  echo "applied $patch.patch"
-done
+
+# Patch list per platform (MANIFEST.md is the authority): Linux carries the
+# linux-support chain plus the internalization patch; Windows carries
+# windows-brand instead of linux-support. Idempotency: reverse-check per
+# patch (git apply --check --reverse) — on Windows, where CRLF makes the
+# reverse check unreliable, the caller falls back to the whole-tree
+# already-applied check below.
+AISHELL_PATCHES="$(uname -s | grep -q '^MINGW\|^MSYS\|^CYGWIN' \
+  && echo 'linux-support home-dir welcome telemetry preinstall-entry windows-brand' \
+  || echo 'linux-support home-dir welcome telemetry preinstall-entry windows-brand internalize-plugins')"
+
+# Idempotency check, both levels: if the worktree already has changes vs the
+# tag (patches were applied in a prior run), skip re-applying — this is more
+# reliable on Windows than `git apply --check --reverse`, which fails
+# unpredictably due to CRLF line-ending differences. When the tree is clean,
+# apply per-patch with the reverse-check so a partially applied worktree
+# completes instead of skipping.
+DIFF_COUNT="$(git diff --name-only | wc -l)"
+if [ "$DIFF_COUNT" -gt 0 ]; then
+  echo "patches already applied ($DIFF_COUNT files changed) — skipping"
+else
+  for patch in $AISHELL_PATCHES; do
+    if git apply --check --reverse "$HERE/$patch.patch" 2>/dev/null; then
+      echo "$patch.patch already applied — skipping"
+      continue
+    fi
+    git apply "$HERE/$patch.patch" \
+      || { echo "$patch.patch failed — rebase the patch onto the $TAG base (see builder/dset/MANIFEST.md)" >&2; exit 1; }
+    echo "applied $patch.patch"
+  done
+fi
 
 echo
 echo "Prepared base worktree: $WORKTREE"

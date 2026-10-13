@@ -22,7 +22,7 @@
 
 import { execFile } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 
 const STAMP_FILENAME = '.aishell-preinstall-stamp'
 
@@ -92,7 +92,19 @@ export async function preinstall(options) {
   rmSync(profilePayloadDir, { recursive: true, force: true })
   mkdirSync(profilePayloadDir, { recursive: true })
   for (const entry of [...manifest.plugins, ...manifest.closure]) {
-    symlinkSync(join(dir, entry.file), join(profilePayloadDir, entry.file))
+    const target = join(dir, entry.file)
+    const linkPath = join(profilePayloadDir, entry.file)
+    // On Windows, symlinks require elevated privileges (SeCreateSymbolicLinkPrivilege).
+    // The Electron main process runs at user level, so symlinkSync would throw EPERM.
+    // Copy the tgz files instead — they are small package archives, and the profile
+    // is a fresh directory created seconds ago so there is no stale state to worry about.
+    // On macOS/Linux, symlinks work at user level and are preferred (zero-copy).
+    if (process.platform === 'win32') {
+      mkdirSync(dirname(linkPath), { recursive: true })
+      copyFileSync(target, linkPath)
+    } else {
+      symlinkSync(target, linkPath)
+    }
   }
   const pluginDeps = {}
   for (const entry of manifest.plugins) {
@@ -109,11 +121,13 @@ export async function preinstall(options) {
 
   // Bundled pnpm + node from the packaged runtime (the same ones main.ts
   // resolves for the Host); --offline because the payload is self-contained.
-  // Run pnpm via the bundled node binary, not process.execPath: this module
-  // runs inside the Electron main process, and spawning the Electron binary
-  // as a child would start another app instance instead of plain Node.
+  // On Windows, runtime/bin/ contains node.cmd (a wrapper that execs the
+  // Electron binary with ELECTRON_RUN_AS_NODE=1), not node.exe. execFile
+  // cannot spawn .cmd files, so use process.execPath directly — the run()
+  // helper sets ELECTRON_RUN_AS_NODE=1, which turns the Electron binary
+  // into a plain Node process (no app window, no second instance).
   const pnpm = options.pnpm ?? join(process.resourcesPath, 'runtime', 'pnpm', 'bin', 'pnpm.mjs')
-  const node = options.node ?? join(process.resourcesPath, 'runtime', 'bin', 'node')
+  const node = options.node ?? process.execPath
   log(`aishell preinstall: pnpm --offline into ${profileDir}`)
   await run(node, [pnpm, 'install', '--offline', '--ignore-scripts', '--dir', profileDir], log)
   linkManifestPeers(profileDir, manifest, officialTree)
@@ -214,7 +228,7 @@ function copyTree(from, to) {
   }
 }
 
-function dirnameOf(p) { return p.slice(0, p.lastIndexOf('/')) }
+function dirnameOf(p) { return dirname(p) }
 
 /**
  * Compliance (plan §2.3): disable every telemetry row the official bundles
