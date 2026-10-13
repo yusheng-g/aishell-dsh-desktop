@@ -83,7 +83,7 @@
 | 形态 | 与官方的关系 | 实现要点 | 状态 |
 |---|---|---|---|
 | **桌面 App** | 官方打包链 + 注入(本方案主体) | 已有:五点 D-set、payload 预装、品牌替换 | ✅ 0.0.1-alpha.4 在测 |
-| **CLI** | 官方 CLI 入口 + 换启动器 | 产物内已有官方 node + CLI 入口;新写一个 `aishell` 启动脚本(注入 HOME=~/.aishell);预装器扩展为**双 profile**(desktop + web) | §6 A5 |
+| **CLI** | 官方 CLI 入口 + 换启动器 | 产物内已有官方 node + CLI 入口;新写一个 `aishell` 启动脚本(设置官方数据目录环境变量 `DSH_HOME=$HOME/.aishell`,官方支持的正规旋钮,不搬整个 HOME);预装器扩展为**双 profile**(desktop + web) | §6 A5 |
 | **Web** | 官方 `web` 服务 + 同 CLI 的地基 | 形态 A(用户自跑,同官方 `dsh web`);**功能等价 + 品牌一致**;与桌面共享插件与凭据 | §6 A6 |
 
 **形态间的关系**:
