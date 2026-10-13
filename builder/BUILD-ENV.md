@@ -25,3 +25,12 @@ Proxy traps on this machine (recorded for CI runners):
 - `ELECTRON_RUN_AS_NODE=1` in an agent shell turns the packaged Electron into
   a plain Node and makes app flags "bad option" — unset it in every launch
   wrapper.
+- **Worktree relocation (2026-10-13, Windows line)**: the builder's default
+  keep path moved from `/tmp/aishell-base-worktree` to the project sibling
+  `<dist-repo>/../aishell-base-worktree` (8.3 short-name avoidance). The
+  content-addressed cache lives INSIDE the worktree
+  (`apps/desktop/.desktop-build/downloads/`), so a path change means a cold
+  cache: the first alpha.6 build spent 5+ minutes re-fetching node/python/
+  wheels and died on one fetch (`TypeError: terminated`). When the keep path
+  changes, copy the old `downloads/` over first — filenames are sha256, so
+  `cp -n` is safe and idempotent.

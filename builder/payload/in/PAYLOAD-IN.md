@@ -23,14 +23,24 @@ field — no dependency delta, no change to the paths the plugin uses — while
 0.0.2+ add an HTTP transport mode the plugin does not use plus a new
 `@modelcontextprotocol/node` dependency (a larger closure for zero gain).
 
+Pinned from the plugins repo's 0.0.1 release line plus the ops-deploy
+0.0.2 offline-server fix (branch fix/ops-offline-server-launch-v2 after merging
+fix/llm-model-catalog-exposure and fix/peer-ize-dsh-client-connection; both fix
+branches were still unmerged to main when this set was pinned — the aggregate
+override/disable sections that main's faa2e5c lacked are restored via
+fix/llm-model-catalog-exposure). The docs package (aishell-huaweicloud-docs)
+joined the set in this refresh: one system-prompt section pointing the model at
+Huawei Cloud's documentation index.
+
 | Package | Version | File |
 |---|---|---|
-| @huaweidevtools/aishell-dsh-base | 0.0.1-beta.2 | huaweidevtools-aishell-dsh-base-0.0.1-beta.2.tgz |
-| @huaweidevtools/aishell-dsh-brand | 0.0.1-beta.2 | huaweidevtools-aishell-dsh-brand-0.0.1-beta.2.tgz |
-| @huaweidevtools/aishell-dsh-client-credentials | 0.0.1-beta.2 | huaweidevtools-aishell-dsh-client-credentials-0.0.1-beta.2.tgz |
-| @huaweidevtools/aishell-dsh-credentials-store | 0.0.1-beta.2 | huaweidevtools-aishell-dsh-credentials-store-0.0.1-beta.2.tgz |
-| @huaweidevtools/aishell-dsh-llm | 0.0.1-beta.2 | huaweidevtools-aishell-dsh-llm-0.0.1-beta.2.tgz |
-| @huaweidevtools/aishell-dsh-ops-deploy | 0.0.1-beta.2 | huaweidevtools-aishell-dsh-ops-deploy-0.0.1-beta.2.tgz |
+| @huaweidevtools/aishell-dsh-base | 0.0.1 | huaweidevtools-aishell-dsh-base-0.0.1.tgz |
+| @huaweidevtools/aishell-dsh-brand | 0.0.1 | huaweidevtools-aishell-dsh-brand-0.0.1.tgz |
+| @huaweidevtools/aishell-dsh-client-credentials | 0.0.1 | huaweidevtools-aishell-dsh-client-credentials-0.0.1.tgz |
+| @huaweidevtools/aishell-dsh-credentials-store | 0.0.1 | huaweidevtools-aishell-dsh-credentials-store-0.0.1.tgz |
+| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.1 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.1.tgz |
+| @huaweidevtools/aishell-dsh-llm | 0.0.1 | huaweidevtools-aishell-dsh-llm-0.0.1.tgz |
+| @huaweidevtools/aishell-dsh-ops-deploy | 0.0.2 | huaweidevtools-aishell-dsh-ops-deploy-0.0.2.tgz |
 | @huaweidevtools/mcp-huaweicloud-ops-deploy | 0.0.1 | huaweidevtools-mcp-huaweicloud-ops-deploy-0.0.1.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
