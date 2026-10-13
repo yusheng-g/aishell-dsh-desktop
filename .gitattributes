@@ -1,0 +1,11 @@
+# D-set patches and the apply script must stay LF-only: they are applied with
+# `git apply` against a worktree checked out with the harness repo's LF-everything
+# .gitattributes; a CRLF checkout of a patch makes every hunk's context lines
+# mismatch and the patch refuse to apply. That false failure was misread as
+# "already applied" and the patch dropped from the list — how the Windows build
+# lost D7 (internalize-plugins) and D6's locale hunk. Pinning line endings removes
+# the failure mode at the source.
+*.patch text eol=lf
+apply.sh text eol=lf
+*.sh text eol=lf
+*.ps1 text eol=crlf

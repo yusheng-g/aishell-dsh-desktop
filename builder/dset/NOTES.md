@@ -74,3 +74,39 @@ table records it as "packaging chain + platform types".
   collection absent (Secret Service write fails; create via seahorse); WSLg
   compositor can wedge for new windows after `wsl --shutdown` (taskbar icon but
   no window; needs LxssManager restart or wsl --update on the Windows side).
+
+## D7 Windows loss + apply.sh silent-skip (2026-10-13, alpha.2 postmortem)
+
+alpha.2 (0.0.1-alpha.2, win-x64, built 15:34) shipped without D7
+(internalize-plugins): the Plugins page showed the `@huaweidevtools/` set with
+working on/off switches, and turning a plugin off regressed the product to
+vanilla DSH for that session. The same build also lost D6's locale brand hunk
+(`lib/main.js` carried 27 "DeepSeek Harness" strings — `aboutMenu`, `startupFailed`,
+`welcomeTitle`, etc. — where D6 patches them to "AI Shell").
+
+Two root causes, both in the patch-application layer:
+
+1. **Per-platform patch list drift.** apply.sh carried a two-line conditional:
+   Linux got `internalize-plugins`, Windows did not. The f7b86f4 merge
+   (2026-10-13 10:11) resolved an apply.sh conflict by taking the Windows branch
+   from a pre-alpha.5 state — fef9d0f (10:09) had added `internalize-plugins`
+   to the then-single list, but the merge's Windows branch predated that.
+   D7 is platform-independent; the fix is a single list for both platforms
+   (the per-platform conditional is gone).
+
+2. **Forward-check silent-skip.** Idempotency read "forward-check fails → already
+   applied → skip". On a *fresh* tag worktree nothing is already applied, so a
+   forward-check failure there can only mean "does not apply" — yet it was
+   skipped silently. This is the same mechanism a19df0e recorded for the D5/D8
+   loss, and it struck again for D6's locale hunk (the patch file gained the
+   locale hunk after an already-partially-applied worktree existed). Two fixes:
+   - `.gitattributes` pins `*.patch` and `apply.sh` to LF (CRLF checkout was the
+     primary false-failure cause on Windows; the dist repo had `core.autocrlf=true`
+     and no `.gitattributes`, so patches hit disk as CRLF while the harness
+     worktree is LF — every hunk's context lines mismatched).
+   - apply.sh now aborts on a pristine-tag worktree (`FRESH=1`) when a patch's
+     forward-check fails, instead of skipping. Existing-worktree reruns keep the
+     skip (legitimate idempotency); fresh worktrees fail loud.
+
+Verified after fix: all eight patches apply in order on a pristine
+`dsh-v0.2.1-alpha.1` worktree — 30 files, 219 insertions(+), 126 deletions(-).

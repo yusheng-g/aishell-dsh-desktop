@@ -33,6 +33,7 @@ git -C "$BASE" rev-parse -q --verify "${TAG}^{commit}" >/dev/null \
 TAG_SHA="$(git -C "$BASE" rev-parse "$TAG")"
 
 WORKTREE="$KEEP"
+FRESH=0
 if [ -f "$WORKTREE/.git" ] || [ -d "$WORKTREE/.git" ]; then
   # Reuse only a worktree of this base at the pinned tag; anything else is a
   # user-owned directory we must not touch.
@@ -40,29 +41,30 @@ if [ -f "$WORKTREE/.git" ] || [ -d "$WORKTREE/.git" ]; then
     || { echo "worktree at $WORKTREE is not at $TAG — remove it or pass --keep <path>" >&2; exit 1; }
 else
   git -C "$BASE" worktree add --detach "$WORKTREE" "$TAG" >/dev/null
+  FRESH=1
 fi
 
 cd "$WORKTREE"
 
-# Patch list per platform (MANIFEST.md is the authority): Linux carries the
-# linux-support chain plus the internalization patch; Windows carries
-# windows-brand instead of linux-support. Both carry identity-isolation (D8),
-# which is platform-independent runtime identity (single-instance lock key +
-# URL-handler scheme).
-AISHELL_PATCHES="$(uname -s | grep -q '^MINGW\|^MSYS\|^CYGWIN' \
-  && echo 'linux-support home-dir welcome telemetry preinstall-entry windows-brand identity-isolation' \
-  || echo 'linux-support home-dir welcome telemetry preinstall-entry windows-brand internalize-plugins identity-isolation')"
+# Patch list (MANIFEST.md is the authority): one list, both platforms.
+# The two-line per-platform conditional cost us D7 (internalize-plugins): the
+# f7b86f4 merge-conflict resolution took the Windows branch from a pre-alpha.5
+# state, dropping internalize-plugins from it — shipping a Windows build where
+# the preinstalled set was switchable-off. D7 is platform-independent product
+# logic (the Plugins-page scope filter and the Host write refusals are the same
+# code everywhere); the packaging patches (linux-support, windows-brand) both
+# apply on either chain's worktree, so a single list is correct and cannot drift.
+AISHELL_PATCHES="linux-support home-dir welcome telemetry preinstall-entry windows-brand windows-pnpm-js-entry internalize-plugins identity-isolation"
 
 # Idempotency: check each patch individually. A patch whose forward-check
-# succeeds is NOT yet applied (the working tree still matches the tag at those
-# hunks) → apply it. A patch whose forward-check fails is already applied (or
-# the source drifted — caught by the D-manifest audit below) → skip it.
-#
-# This replaces the old "any diff → skip all" guard, which silently dropped
-# newly added patches when re-running on a worktree that already had the
-# prior set applied (the identity-isolation patch was lost that way).
-# reverse-check is unreliable on Windows (CRLF / multi-file patches), but
-# forward-check cleanly distinguishes applied from unapplied.
+# succeeds is NOT yet applied → apply it. A patch whose forward-check fails
+# on an EXISTING worktree is already applied → skip it. But on a FRESH
+# worktree (just created from the tag) nothing can be "already applied" — a
+# forward-check failure there can only mean the patch does not apply (CRLF
+# line endings, source drift), and must abort loud. The same silent-skip
+# mechanism lost D5/D8 (a19df0e notes) and D6's locale hunk in alpha.2, each
+# reading "does not apply" as "skip". .gitattributes pins *.patch and apply.sh
+# to LF so CRLF can no longer cause a false failure; this guard catches the rest.
 APPLIED=0
 SKIPPED=0
 for patch in $AISHELL_PATCHES; do
@@ -71,6 +73,9 @@ for patch in $AISHELL_PATCHES; do
       || { echo "$patch.patch failed — rebase the patch onto the $TAG base (see builder/dset/MANIFEST.md)" >&2; exit 1; }
     echo "applied $patch.patch"
     APPLIED=$((APPLIED + 1))
+  elif [ "$FRESH" = 1 ]; then
+    echo "$patch.patch does not apply on a pristine $TAG worktree — this is a patch problem, not 'already applied'; fix the patch (check line endings / rebase onto the tag)" >&2
+    exit 1
   else
     echo "skipped $patch.patch (already applied)"
     SKIPPED=$((SKIPPED + 1))
