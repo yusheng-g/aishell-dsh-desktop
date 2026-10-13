@@ -6,10 +6,10 @@
 #
 # Downloads the artifact tarball from the same bucket, unpacks it under
 # ~/.aishell-app, creates an `aishell` launcher on the PATH, and starts the
-# application. Linux x64 only.
+# application. Linux x64 + arm64.
 #
 # Artifact naming contract (builder/cli.mjs):
-#   ai-shell-<dist-version>+base<base-tag>-linux-x64.tar.gz (+ .sha256 sidecar)
+#   ai-shell-<dist-version>+base<base-tag>-linux-{x64,arm64}.tar.gz (+ .sha256 sidecar)
 set -euo pipefail
 
 BUCKET_BASE="${AISHELL_BUCKET_BASE:-https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell}"
@@ -17,13 +17,23 @@ BUCKET_BASE="${AISHELL_BUCKET_BASE:-https://aicore.obs.cn-north-4.myhuaweicloud.
 # '0.1.0-alpha.1' to pin a specific release. The directory identifies the
 # version; the tarball filename is fixed.
 CHANNEL="${AISHELL_CHANNEL:-latest}"
-TARGET="${AISHELL_TARGET:-linux-x64}"
+# Target defaults to the host CPU the user is running (x86_64 → x64 build,
+# aarch64 → arm64 build); AISHELL_TARGET overrides for pinning tests.
+TARGET="${AISHELL_TARGET:-}"
 TARBALL="ai-shell-${TARGET}.tar.gz"
 INSTALL_DIR="$HOME/.aishell-app"
 URL="${BUCKET_BASE%/}/${CHANNEL}/${TARBALL}"
 
 command -v curl >/dev/null || { echo "curl is required" >&2; exit 1; }
-[ "$(uname -m)" = "x86_64" ] || { echo "this build is x64 only (found $(uname -m))" >&2; exit 1; }
+if [ -z "$TARGET" ]; then
+  case "$(uname -m)" in
+    x86_64)  TARGET="linux-x64" ;;
+    aarch64) TARGET="linux-arm64" ;;
+    *)       echo "unsupported CPU architecture: $(uname -m) (supported: x86_64, aarch64)" >&2; exit 1 ;;
+  esac
+  TARBALL="ai-shell-${TARGET}.tar.gz"
+  URL="${BUCKET_BASE%/}/${CHANNEL}/${TARBALL}"
+fi
 
 # A running instance must stop before its files can be replaced (the app
 # holds a single-instance lock, and unpacking over a live binary is

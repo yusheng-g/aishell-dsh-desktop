@@ -2,7 +2,7 @@
 /**
  * aishell-builder CLI (A1 Phase 3).
  *
- *   node builder/cli.mjs --base <tag> --dist <version> [--target linux-x64|win-x64] [--keep-worktree <path>]
+ *   node builder/cli.mjs --base <tag> --dist <version> [--target linux-x64|linux-arm64|win-x64] [--keep-worktree <path>]
  *
  * One command from a clean official tag to a distributable AI Shell artifact:
  *   1. dset apply   — pristine base tag + the six D-set patches (builder/dset/apply.sh)
@@ -73,7 +73,7 @@ function parseArgs(argv) {
   }
   if (out.dist === undefined) throw new Error('--dist <version> is required (e.g. 0.1.0)')
   if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(out.dist)) throw new Error(`--dist must be semver, got ${out.dist}`)
-  const SUPPORTED = new Set(['linux-x64', 'win-x64'])
+  const SUPPORTED = new Set(['linux-x64', 'linux-arm64', 'win-x64'])
   if (!SUPPORTED.has(out.target)) throw new Error(`unsupported target ${out.target}; expected ${[...SUPPORTED].join(', ')}`)
   out.baseRepo ??= resolve(DIST_REPO, '..', 'deepseek-harness')
   return out
@@ -247,10 +247,15 @@ function injectBrandAssets(args) {
 // ---------- step 4: official chain ----------
 function runOfficialChain(args) {
   // Windows: package:win:x64 (no :dir) → NSIS single-call seals the .exe.
-  // Linux:   package:linux:x64:dir → --dir, unpacked directory only (no seal).
-  const cmd = args.target === 'win-x64'
-    ? ['run', 'package:win:x64', '--', '--unsigned']
-    : ['run', 'package:linux:x64:dir', '--', '--unsigned']
+  // Linux:   --dir, unpacked directory only (no seal). x64 and arm64 each
+  //          have their own script (both added by the linux-support patch);
+  //          the arm64 script already carries --dir, x64 has a :dir variant.
+  const CHAIN_FOR_TARGET = {
+    'win-x64': ['run', 'package:win:x64', '--', '--unsigned'],
+    'linux-x64': ['run', 'package:linux:x64:dir', '--', '--unsigned'],
+    'linux-arm64': ['run', 'package:linux:arm64', '--', '--unsigned'],
+  }
+  const cmd = CHAIN_FOR_TARGET[args.target]
   record(`[4/5] official chain: pnpm ${cmd.join(' ')}`)
   const desktop = join(args.keep, 'apps/desktop')
 
@@ -386,13 +391,17 @@ function swapAsarBrand(args, appDir) {
   // Repack with the official unpack split (electron-builder's asarUnpack rules):
   // native binaries and the libreoffice-kit platform dir stay OUTSIDE the
   // archive, or the repack double-stores them (135→355MB measured) and the
-  // desktop-runtime digest layout drifts from the official shape.
+  // desktop-runtime digest layout drifts from the official shape. The kit
+  // pattern must match the official chain's asarUnpack formula
+  // `libreoffice-kit-${resolvedPlatform}-${resolvedArch}` — platform is
+  // literally "linux" for both Linux targets (electron-builder-config.mjs),
+  // so the arch comes straight off the target string.
   execSync('node', [asarBin, 'pack',
     '--unpack', '**/*.{node,dylib,dll,so,exe}',
     '--unpack', '**/*.so.*',
     '--unpack', '**/spawn-helper',
     '--unpack', '**/@vscode/ripgrep-*/bin/rg',
-    '--unpack', '**/node_modules/@deepseek-ai/libreoffice-kit-linux-x64/**/*',
+    `--unpack`, `**/node_modules/@deepseek-ai/libreoffice-kit-linux-${args.target === 'linux-arm64' ? 'arm64' : 'x64'}/**/*`,
     stage, asarPath])
   const afterSize = statSync(asarPath).size
   rmSync(stage, { recursive: true, force: true })
@@ -487,7 +496,7 @@ injectPayload(args, appDir)                  // Linux post-inject (no-op for win
 swapIcons(args, appDir)
 // Windows brand is source-level (D6 patch) — the official chain's asar is already
 // AI Shell. Linux swaps asar brand post-build because --dir leaves it editable.
-if (args.target === 'linux-x64') swapAsarBrand(args, appDir)
+if (args.target.startsWith('linux-')) swapAsarBrand(args, appDir)
 const finalSize = totalSize(appDir)
 const payloadSize = totalSize(join(appDir, 'resources', 'aishell-payload'))
 record(`  size evidence: official chain ${mb(baselineSize)} MB + payload ${mb(payloadSize)} MB = final ${mb(finalSize)} MB`)

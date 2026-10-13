@@ -17,6 +17,32 @@ indistinguishable from the original.
 Verified 2026-10-10: node 24.21.0 and all 13 wheels landed byte-identical
 from Huawei Cloud mirrors; the chain's own sha256 checks passed on every hit.
 
+## arm64 build machine (openEuler 22.03, added 2026-10-13)
+
+Same recipe, arm64 values — the step-by-step runbook is local-only on the
+build machines (not in this repo). Extract the exact lock values from
+`scripts/primary-runtime/lock.json` `targets["linux-arm64"]` (never
+hand-copy them):
+
+| Asset | arm64 source | Notes |
+|---|---|---|
+| Electron zip | npmmirror (auto via `ELECTRON_MIRROR`) | `electron-v44.0.0-linux-arm64.zip` verified downloadable |
+| Node 24.21.0 | `mirrors.huaweicloud.com/nodejs/v24.21.0/node-v24.21.0-linux-arm64.tar.gz` | sha256 `724282c3…` verified byte-identical to the lock |
+| Python 3.12.14 aarch64 | github python-build-standalone only — **no CN mirror** | proxy or download-on-x64 + scp, then rename to `<sha256>` |
+| aarch64 wheels | `pip download --index-url https://repo.huaweicloud.com/repository/pypi/simple/` (exact pins from the lock) | verify sha256 before renaming into place |
+
+Two arm64-specific traps on top of the x64 ones:
+
+- **Never copy the x64 machine's `downloads/` cache** — it holds x64
+  binaries, and the cache is sha256-addressed, so arm64 files never hit
+  those names anyway; copying wastes disk and proves nothing.
+- **openEuler has no Node 24 in its repos** — install Node via the
+  huaweicloud binary tarball (dnf/yum system, not apt; see the runbook).
+
+The plugins repo must be `pnpm install`-ed once on the arm64 host so the
+closure's native subpackages (keyring et al.) materialize as arm64
+variants — the x64 store cannot be reused for them.
+
 Proxy traps on this machine (recorded for CI runners):
 
 - `ALL_PROXY`/`all_proxy` (lowercase) survives `env -u https_proxy -u http_proxy`
