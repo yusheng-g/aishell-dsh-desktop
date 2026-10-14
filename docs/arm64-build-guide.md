@@ -2,7 +2,8 @@
 
 > 读者:在原生 arm64 机器上搭建 AI Shell 构建环境、出 `linux-arm64` 包的同事。
 > 基线:openEuler 22.03 LTS(aarch64,glibc 2.34)。首次实战:0.0.1-alpha.7,
-> 在线验证 14/14 + CLI 电池 24/24 全绿。
+> 在线验证 14/14 + CLI 电池 24/24 全绿;二次实战:0.0.1-alpha.8(D10 菜单
+> i18n + D11 自绘 chrome 入包),14/14 + 25/25。
 > 姊妹文档:[builder/BUILD-ENV.md](../builder/BUILD-ENV.md)(x64 机经验与镜像预取总论)、
 > [docs/windows-build-design.md](windows-build-design.md)(Windows 线)。
 >
@@ -163,10 +164,47 @@ node builder/cli.mjs --dist <版本> --target linux-arm64
   (payload 注入 / 品牌替换 / 打 tar)——调后处理逻辑时省掉整条链;
 - 构建失败先看 `builder/out/build-log.txt` 的步骤行,定位卡在哪一步。
 
+**远端补丁链更新后(尤其上游重写了早期补丁)**:worktree 若停留在旧补丁
+状态,新补丁会 `patch does not apply`(实测:alpha.8 时上游的 D11 提交顺带
+重写了 D10,我们的 worktree 还带着旧版 D10 的测试文件,D11 的 spec hunk
+就对不上了)。处置:把 worktree 的 tracked 文件重置回 pristine,让构建器
+重放全链——
+
+```bash
+git -C ../aishell-base-worktree checkout -- .
+# node_modules、冷缓存、.env 等未跟踪资产不受影响
+```
+
+**手改 .patch 文件**(往补丁里加行时):hunk 头 `@@ -a,b +c,d @@` 的新旧行
+数必须与实际的 +/-/context 行数一致,差一行 `git apply` 就报
+`corrupt patch at line N`。改完务必在 pristine 基线上把整条补丁链
+`git apply` 一遍(临时 `git worktree add` 一个底座 tag 副本即可)。
+
 arm64 构建链代码现状(都已入库,无需手改):D9 补丁覆盖 Linux ELF 的 pnpm
 入口替换;`desktopTargetPlatform` 的 arm64 映射已在 linux-support 补丁;
 `findUnpackedApp` 识别 `linux-arm64-unpacked` 目录名;品牌替换是原地 asar
 补丁(不 extract/repack)。
+
+品牌替换为什么必须是原地补丁(alpha.7 复盘,三层坑,层层反直觉):
+
+1. `execSync(shell:true)` 把 `**/*.{node,dylib,dll,so,exe}` 花括号展开成
+   多个词,而 asar CLI 的 commander 5.1.0 **同名 flag 只保留最后一个**,
+   剩余模式词沦为位置参数——repack 输出落进了 dist 仓根的垃圾文件
+   `**/*.dll`,真 asar 一个字节没动,构建日志却照打"成功"(它数的是内存
+   变量)。铁证:仓根出现名为 `**` 的目录,时间戳与构建时刻一致;
+2. 即便参数没被 shell 吃掉,repack 也复现不了官方 unpack
+   split——electron-builder 的 beforePack 钩子**动态**展开 office 依赖树
+   (12520 个文件),任何静态 glob 都追不平;错的 split 实测把 asar 从
+   135MB 撑到 378MB(写宽了)或缩到 9.4MB(digest 布局漂移);
+3. 原地补丁的字节布局公式是 `8 + headerSize + offset`——
+   `filesystem.headerSize` 不含文件头 8 字节 sizePickle 前缀。写偏 8 字节
+   时**读写对称、自洽地错**(补丁写歪了、校验读也歪,内容看着是对的),
+   只有换独立读取方(Electron 原生 asar 读取 / header integrity SHA256
+   全量审计)才能暴露——当时 12107/12115 个文件哈希全挂而 main.js
+   "看似正常"。
+
+定位方法:构造 3 文件 mini asar(package.json + main.js + svg)复现,十分钟
+暴露字节偏移规律;大系统里找不到的错位,缩小系统再找。
 
 ## 7. 验证(不过不发)
 
@@ -196,7 +234,13 @@ xvfb-run -a bash builder/verify/verify.sh /tmp/arm-test/linux-unpacked
    注意这个坑;
 2. **命令名冲突**:机器上若预装了同名命令(实测遇过 17MB 的 Go 二进制冒名
    `aishell`),会抢占安装结果。排查第一步:`readlink -f $(which aishell)` +
-   `file` 看真身;Go 伪版本格式(`v0.0.0-20260807...`)是指纹;
+   `file` 看真身;Go 伪版本格式(`v0.0.0-20260807...`)是指纹。改名有现成
+   幂等脚本 `builder/install/free-aishell-name.sh`(ELF 魔数校验、同步改
+   环境脚本引用、看门狗协作重启 skill-hub)。⚠️ 该脚本要 kill 并重启
+   skill-hub,而**网页终端的 PTY 主端由 skill-hub 持有——在网页终端里跑
+   会杀死自己所在的终端**(现象:第 3 步警告后终端死掉,"卡住")。脚本已
+   内置 setsid 脱离会话逻辑:需要重启时自动转入后台执行,日志在
+   `/tmp/free-aishell-name.*.log`,跑完 tail 看结果;
 3. **端口占用**:`aishell web` 默认端口若被机器上常驻服务占了会 EADDRINUSE
    (launcher 已改默认 `--port 0` 由 OS 分配)。
 
@@ -230,12 +274,24 @@ aishell web & curl -sI http://127.0.0.1:<port>   # HTTP 303/401 = 鉴权流正�
 | 无 X server | `Trace/breakpoint trap` | `xvfb-run -a` |
 | xvfb × netns 冲突 | 离线验证起不来 | 拆开跑;沙箱禁 unshare 属环境限制 |
 
-## 11. 三条流程铁律
+## 11. 五条流程铁律
 
 1. **worktree 里的修复必须当场固化进 D-set 补丁**。每改一处 worktree 代码,
    同步问一句"这个改动活在哪个补丁里?"——裸改动会在下次 dset apply 重建
-   worktree 时无声消失,"上次明明能过"的诡异故障就是这么来的;
+   worktree 时无声消失,"上次明明能过"的诡异故障就是这么来的。活案例:
+   `desktopTargetPlatform` 的 arch 映射,首次构建时只在 worktree 手修
+   (当时初版 linux-support 补丁只改了 platform 没改 arch),alpha.7 蒙混
+   过关;alpha.8 重置重放补丁链,冒烟测试 `assert 'arm64' !== 'x64'`
+   当场复发——规则本身犯过规则警告的错,靠重放才抓回来;
 2. **日志成功 ≠ 产物正确**。验收要验落盘的产物,用独立于生产方的工具
    (Electron 原生读取 / sha256 审计);
 3. **二进制格式 bug 用最小复现定位**。大系统里找不到的错位,构造 3 文件的
    mini 样本十分钟就能暴露规律。
+
+4. **rebase 前先提交本地工作**。工作区裸改动去 rebase 远端新提交是自找
+   冲突;先 commit(哪怕是 WIP),rebase 就只剩自动重放。arm64 线多次
+   rebase 远端(D10、D11、launcher 端口修复)全因本地已提交而零冲突。
+
+5. **给 CLI 传重复 flag 前先查它的解析行为**。commander 5 的同名 flag
+   只留最后一个(见 §6 品牌替换第一层坑);起个 3 行 `program.parse` 测试
+   脚本验证,比读源码快。"工具静默吞参数"这类行为是三层坑的地基。
