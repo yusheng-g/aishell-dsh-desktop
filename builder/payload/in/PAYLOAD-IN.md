@@ -23,23 +23,30 @@ field — no dependency delta, no change to the paths the plugin uses — while
 0.0.2+ add an HTTP transport mode the plugin does not use plus a new
 `@modelcontextprotocol/node` dependency (a larger closure for zero gain).
 
-Pinned from the plugins repo's main at commit cb525e7
-(yusheng-g/aishell-dsh-plugins, `chore: bump version to 0.0.2`): the 0.0.2
-release line of the six plugin packages, built on top of the 0.0.1 line that
-PR #15 (3ac7fba) established — peer-ization, the Models-page Edit card, the
-aishell route exposure with the aggregate override/disable sections, the
-ops-deploy 0.0.2 offline MCP-server launch, and the docs package. The 0.0.2
-bump adds three LLM fixes over 0.0.1: the gateway's model-not-found is now
-recognized by its published code (b5dee0e), a config edit reaches the adapter
-without a restart (2e49b71), and image input is carried through while an
-unconfigured route stops being misreported (3e6cbad). ops-deploy and the MCP
-server are unchanged from the 0.0.1-pin set (0.0.2 / 0.0.1 respectively).
-Pack-to-the-commit: the tgz set is reproducible from cb525e7 alone (pnpm
-build emits the bundles and client d.ts files, scripts/aggregate.mjs
-regenerates the bundle patch, pnpm pack produces the plugin tarballs; the
-server tgz comes from npm pack against the registry pin). The previous pin
-(0.0.1 line, 3ac7fba) shipped as dist release 0.0.1-alpha.5; a first packing
-attempt of that set used a local merge head that predates PR #13's 8f82fbb by
+Current pin — the plugins repo's `fix/hero-workspace-picker-shadow` rebased
+onto main (Web-Ton/aishell-dsh-plugins @ c681014, i.e. team/main cb525e7 + the
+hero workspace-picker un-shadowing fix, branch state 2026-10-15, built for the
+dist release that verifies the hero dropdown fix): the 0.0.2 release line —
+the credentials hero chip moved off `conversation.hero.workspace` into
+`conversation.input.dock` (restores the official WorkspacePicker), llm image
+input + gateway model-not-found code + config-edit-without-restart, ops-deploy
+realigned to the workspace version. The same 0.0.2 line was first pinned from
+plain team/main cb525e7 (wangzhaosen, dist commit d269e6c6) without the hero
+fix — this pin supersedes it with the fix included. Pack-to-the-commit law
+unchanged: pnpm build emits the bundles and client d.ts files,
+scripts/aggregate.mjs regenerates the bundle patch, pnpm pack produces the
+tarballs; the same commands were run on c681014 (typecheck pass, 243 tests
+pass). The 0.0.2 bump's three LLM fixes over 0.0.1: the gateway's
+model-not-found recognized by its published code (b5dee0e), config edits
+reach the adapter without a restart (2e49b71), image input carried while an
+unconfigured route stops being misreported (3e6cbad).
+
+History — the 0.0.1 pin (plugins repo main after PR #15, 3ac7fba, branch
+dist/pin-0.0.1-alpha.6, shipped as dist release 0.0.1-alpha.5): the 0.0.1
+release line, peer-ization, the Models-page Edit card, the aishell route
+exposure with the aggregate override/disable sections, the ops-deploy 0.0.2
+offline MCP-server launch, and the docs package. A first packing attempt of
+that set used a local merge head that predates PR #13's 8f82fbb by
 an hour — functionally equivalent (type-signature and devDependency-
 spelling deltas only, compiled outputs identical) but not the
 commit-of-record; it was rebuilt from main before any artifact shipped
