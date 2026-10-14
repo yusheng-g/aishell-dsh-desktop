@@ -37,8 +37,8 @@ node/python/wheels 三类下载不走镜像变量,预取进内容寻址缓存才
 ```bash
 node builder/payload/closure.mjs                # ① 重新生成插件 payload
 node builder/cli.mjs --dist 0.0.1-alpha.1       # ② 构建(版本号按发布阶梯;
-                                                  #    arm64 加 --target linux-arm64——
-                                                  #    需原生 arm64 机器,见执行手册)
+                                                  #    arm64 加 --target linux-arm64,
+                                                  #    见 docs/arm64-build-guide.md)
 bash builder/verify/verify.sh <解压目录>         # ③ 在线验证(16 项:
                                                   #    11 项存量 + 3 项 internalize + 2 项 restore)
 bash builder/verify/verify.sh <解压目录> --offline   # ④ 断网验证(13 项——3 项 RPC
@@ -47,9 +47,9 @@ bash builder/verify/verify.sh <解压目录> --offline   # ④ 断网验证(13 �
 
 支持的构建目标:`linux-x64`(默认)与 `linux-arm64`(在原生 arm64 机器上
 构建并验证——不做交叉编译,与上游"每个架构一台原生机"的矩阵一致)。
-Windows 包在 Windows 机器上构建。arm64 环境搭建配方(openEuler 22.03、
-冷缓存预取值)见 builder/BUILD-ENV.md;逐步执行手册仅存于构建机本地,
-刻意不入本仓。
+Windows 包在 Windows 机器上构建。arm64 环境配方与首次实战经验见
+[docs/arm64-build-guide.md](docs/arm64-build-guide.md) 和
+[builder/BUILD-ENV.md](builder/BUILD-ENV.md)。
 
 从上一版本升级的路径单独跑——`verify.sh <解压目录> --previous <旧解压目录>`
 (累计 19 项)——覆盖由旧 payload 播种的 profile。

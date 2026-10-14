@@ -41,8 +41,8 @@ without caches is ~40 min and network-dependent).
 ```bash
 node builder/payload/closure.mjs                # ① regenerate the plugin payload
 node builder/cli.mjs --dist 0.0.1-alpha.1       # ② build (version per the release ladder;
-                                                  #    --target linux-arm64 for arm64 — needs a
-                                                  #    native arm64 machine, see the runbook)
+                                                  #    --target linux-arm64 for arm64 — see
+                                                  #    docs/arm64-build-guide.md)
 bash builder/verify/verify.sh <unpacked>        # ③ verify online (16 checks:
                                                   #    11 existing + 3 internalize + 2 restore)
 bash builder/verify/verify.sh <unpacked> --offline   # ④ verify offline (13 checks — the 3
@@ -52,9 +52,9 @@ bash builder/verify/verify.sh <unpacked> --offline   # ④ verify offline (13 ch
 Supported build targets: `linux-x64` (default) and `linux-arm64` (built and
 verified on a native arm64 host — no cross-compilation; mirror the upstream
 matrix of one runner per arch). Windows builds run on the Windows machine.
-The arm64 environment recipe (openEuler 22.03, cold-cache prefetch values)
-lives in builder/BUILD-ENV.md; the step-by-step runbook is local-only on
-the build machines, deliberately not part of this repo.
+The arm64 environment recipe and first-build field lessons live in
+[docs/arm64-build-guide.md](docs/arm64-build-guide.md) plus
+[builder/BUILD-ENV.md](builder/BUILD-ENV.md).
 
 The upgrade path from a previous build is its own run — `verify.sh <unpacked>
 --previous <old-unpacked>` (19 checks cumulative) — covering a profile seeded

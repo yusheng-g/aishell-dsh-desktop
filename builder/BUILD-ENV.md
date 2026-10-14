@@ -19,10 +19,10 @@ from Huawei Cloud mirrors; the chain's own sha256 checks passed on every hit.
 
 ## arm64 build machine (openEuler 22.03, added 2026-10-13)
 
-Same recipe, arm64 values — the step-by-step runbook is local-only on the
-build machines (not in this repo). Extract the exact lock values from
-`scripts/primary-runtime/lock.json` `targets["linux-arm64"]` (never
-hand-copy them):
+Same recipe, arm64 values — full walkthrough and first-build field lessons
+in [docs/arm64-build-guide.md](../docs/arm64-build-guide.md). Extract the
+exact lock values from `scripts/primary-runtime/lock.json`
+`targets["linux-arm64"]` (never hand-copy them):
 
 | Asset | arm64 source | Notes |
 |---|---|---|
