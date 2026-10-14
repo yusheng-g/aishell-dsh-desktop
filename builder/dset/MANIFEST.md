@@ -14,10 +14,12 @@ its scope is hidden from management surfaces and its write paths refused); D8,
 runtime identity isolation (alpha.6: `app.setName('AI Shell')` + `aishell://`
 so the AI Shell and official DSH desktops coexist on one machine — the lock key
 and URL-handler scheme are the distribution's coexistence identity, never absorbed);
-D9, the Windows pnpm JS-entry fix (permanent: pnpm.cmd sets `npm_execpath`
-to `pnpm.exe`, a native binary node's ESM loader cannot load — `runPnpm`
-substitutes `bin/pnpm.mjs` when the entry is a `.exe`; the upstream's CI runs
-under Wine where the behavior may differ, so this is unlikely to be absorbed);
+D9, the pnpm JS-entry fix for native pnpm binaries (permanent: Windows
+pnpm.cmd sets `npm_execpath` to `pnpm.exe`, and on Linux `@pnpm/exe` ships an
+ELF binary as the entry — node's ESM loader can load neither; `runPnpm`
+substitutes `bin/pnpm.mjs` in both cases, per-platform path lookup; the
+upstream's CI runs under Wine where the behavior may differ, so the Windows
+half is unlikely to be absorbed);
 and D10, Linux native menu i18n (Electron's role-menu defaults are Chromium's
 built-in English on Linux regardless of the OS locale or the in-app language
 switch — macOS gets them localized by AppKit and Windows shows no native
@@ -39,7 +41,7 @@ no stable anchor to rebind across base bumps (full rationale: A1 design.md §3
 | D6 | `windows-brand.patch` | 6 files (`installer/strings.nsh`, `installer/extract-report.h`, `src/locale.ts`, `renderer/assets/welcome-brand.svg`, `scripts/electron-builder-config.mjs`, `scripts/smoke-packaged-runtime.ts`) | Windows brand + NSIS payload extraResources injection point + smoke exe name fix; **permanent** (the brand is the distribution — not a feature the upstream will absorb) |
 | D7 | `internalize-plugins.patch` | 2 files (plugin-manager Host + client page) | AI Shell plugin scope internalized: hidden from the Plugins page's Installed list (scope filter beside BUILTIN_PROFILE_BUNDLES) and Host write refusals (management-required) for enable/disable/uninstall |
 | D8 | `identity-isolation.patch` | `apps/desktop/src/main.ts` | Runtime identity isolation from the official DSH desktop: `app.setName('AI Shell')` before `claimDesktopSingleInstance` (single-instance lock keys on `app.name`, which defaults to the shared `package.json` "name" `@deepseek-ai/dsh-desktop` — without this the app that starts second silently quits); `setAsDefaultProtocolClient('aishell')` + `aishell://open` handler (own Windows URL-handler registry entry vs shared `dsh://`); **permanent** (coexistence identity is the distribution's, not a feature the upstream will absorb) |
-| D9 | `windows-pnpm-js-entry.patch` | `apps/desktop/scripts/package-target.ts` | Windows: `runPnpm` substitutes `bin/pnpm.mjs` when `npm_execpath` points at `pnpm.exe` (pnpm.cmd sets it to the @pnpm/exe native binary, which node's ESM loader cannot load — `ERR_UNKNOWN_FILE_EXTENSION`; pnpm re-sets the env in its child, so the builder's own `npm_execpath` override is overwritten before `runPnpm` reads it); **permanent** (upstream CI runs under Wine where the behavior may differ) |
+| D9 | `windows-pnpm-js-entry.patch` | `apps/desktop/scripts/package-target.ts` | Windows + Linux: `runPnpm` substitutes `bin/pnpm.mjs` when `npm_execpath` points at a native pnpm binary — `.exe` on Windows (pnpm.cmd sets it to the @pnpm/exe native binary, which node's ESM loader cannot load — `ERR_UNKNOWN_FILE_EXTENSION`; pnpm re-sets the env in its child, so the builder's own `npm_execpath` override is overwritten before `runPnpm` reads it), ELF on Linux (`SyntaxError: Invalid or unexpected token` when node imports the @pnpm/exe ELF as ESM; the substitution resolves the JS entry from the global install's `lib/node_modules/pnpm/bin/pnpm.mjs`); **permanent** (upstream CI runs under Wine where the behavior may differ) |
 | D10 | `linux-menu-i18n.patch` | `apps/desktop/src/main.ts` + `apps/desktop/tests/main-startup.spec.ts` | Linux native menu i18n: explicit dictionary labels for the menubar Edit menu parent+children (roles kept, accelerators native), the 应用 menu's Quit entry, and the webContents context menus (the role→label substitution gate widens from win32 to non-darwin); the spec hunk adds two Linux-localization tests and repairs the `app.setName` harness gap D8 left (without it every main-startup import throws) |
 
 Audit check (AC9): after `apply.sh`, `git -C <worktree> diff --stat` must equal the
@@ -70,10 +72,12 @@ two DSH-based apps on one machine must not share them, and the upstream has no
 reason to absorb an AI-Shell-specific identity. (If the upstream ever ships its
 own per-build identity override, D8 retires in favor of configuring that
 mechanism — the same shape as D6's extraResources retirement.) D9 is permanent:
-the pnpm.exe → pnpm.mjs substitution is Windows-specific and the upstream's CI
-runs under Wine where `npm_execpath` behavior may differ, so the fix is unlikely
-to be absorbed upstream. (If pnpm ever ships a JS-first entry on Windows, or the
-upstream switches to invoking pnpm via `pnpm.mjs` directly, D9 retires.) D10
+the native-pnpm → pnpm.mjs substitution covers Windows (.exe) and Linux (ELF,
+found building linux-arm64 on openEuler: the @pnpm/exe entry fails with
+`SyntaxError: Invalid or unexpected token`) and the upstream's CI runs under
+Wine where `npm_execpath` behavior may differ, so the fix is unlikely
+to be absorbed upstream. (If pnpm ever ships a JS-first entry on both platforms,
+or the upstream switches to invoking pnpm via `pnpm.mjs` directly, D9 retires.) D10
 dies the day the upstream localizes Electron role-menu labels on Linux (or
 replaces the native menubar with a cross-platform widget that reads its own
 dictionaries); the harness `setName` hunk retires with D8, whose gap it repairs.

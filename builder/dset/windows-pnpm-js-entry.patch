@@ -14,7 +14,7 @@ index 1a40cd2856..4e65bf1c6f 100644
  import {
    desktopBuildRecordFilename,
    resolveDesktopAutoUpdateConfig,
-@@ -301,10 +301,20 @@ function runPnpm(
+@@ -301,10 +301,27 @@ function runPnpm(
    cwd: string = APP_ROOT,
    run?: ReturnType<typeof createPackagingRun>,
  ): Promise<void> {
@@ -31,6 +31,13 @@ index 1a40cd2856..4e65bf1c6f 100644
 +  // (bin/pnpm.mjs) that sits next to node — node can load it as ESM.
 +  if (process.platform === 'win32' && pnpmEntry.endsWith('.exe')) {
 +    const mjsEntry = join(dirname(process.execPath), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
++    if (existsSync(mjsEntry)) pnpmEntry = mjsEntry
++  }
++  // Linux: @pnpm/exe ships an ELF binary as the pnpm entry; node cannot
++  // import an ELF file as ESM. Substitute the JS entry (bin/pnpm.mjs) from
++  // the global pnpm install — node can load it as ESM.
++  if (process.platform === 'linux' && !pnpmEntry.endsWith('.mjs') && !pnpmEntry.endsWith('.js') && !pnpmEntry.endsWith('.cjs')) {
++    const mjsEntry = join(dirname(dirname(process.execPath)), 'lib', 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
 +    if (existsSync(mjsEntry)) pnpmEntry = mjsEntry
 +  }
    if (run !== undefined) return run.run(args.join(' '), process.execPath, [pnpmEntry, ...args], { cwd, env })
