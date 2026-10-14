@@ -82,7 +82,7 @@
 
 | 形态 | 与官方的关系 | 实现要点 | 状态 |
 |---|---|---|---|
-| **桌面 App** | 官方打包链 + 注入(本方案主体) | 已有:五点 D-set、payload 预装、品牌替换 | ✅ 0.0.1-alpha.4 在测 |
+| **桌面 App** | 官方打包链 + 注入(本方案主体) | 已有:十一点 D-set、payload 预装、品牌替换(原地 asar 补丁) | ✅ x64 alpha.1~6 在测;arm64 alpha.7 起(§6 A7) |
 | **CLI** | 官方 CLI 入口 + 换启动器 | 产物内已有官方 node + CLI 入口;新写一个 `aishell` 启动脚本(设置官方数据目录环境变量 `DSH_HOME=$HOME/.aishell`,官方支持的正规旋钮,不搬整个 HOME);预装器扩展为**双 profile**(desktop + web) | ✅ A5 落地(alpha.6 线):启动器 + 双 profile 预装 + 健康检查 + 共存验收 |
 | **Web** | 官方 `web` 服务 + 同 CLI 的地基 | 形态 A(用户自跑,同官方 `dsh web`);**功能等价 + 品牌一致**;与桌面共享插件与凭据 | §6 A6 |
 
@@ -173,8 +173,9 @@ aishell-dsh-plugins   插件源码仓(产出 tgz 供 dist 收录)
 **产物命名**:OBS 布局**目录即版本,文件名固定**(A2 定案,2026-10-10):
 
 ```
-aishell/0.1.0-alpha.1/ai-shell-linux-x64.tar.gz(+.sha256)
-aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
+aishell/<版本>/ai-shell-linux-x64.tar.gz(+.sha256)
+aishell/<版本>/ai-shell-linux-arm64.tar.gz(+.sha256)   ← 双架构并存(arm64 自 0.0.1-alpha.7 起)
+aishell/latest/<同名两套>                              ← 指向最新版;install.sh 按 uname -m 自动挑
 ```
 
 - 压缩包文件名不带版本号——目录已标识版本,文件名恒定使安装器 URL 模板极简、各版本目录自包含(可整目录回滚/删除);
@@ -194,7 +195,7 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 2. **预装验证**:全新用户目录首启 → profile 含全部插件(boot 清单检查)→ **断网重跑一遍**;
 3. **品牌验证**:窗口/About/安装器无官方字样;品牌资产就位;
 4. **合规验证**:启动与更新路径**抓包**,确认无官方遥测域名;
-5. **平台矩阵**:linux-x64 必测;linux-arm64/mac/win 按发版计划。
+5. **平台矩阵**:linux-x64 必测;linux-arm64 **已落地**(A7,原生机构建同套电池);mac/win 按发版计划。
 6. **共存验证**:与 DSH 官方 App 同机双装双跑,互不干扰(§8 共存表)。
 
 (这套验证即"跟随成本"的全部:红绿分明,无需人工判断合并是否正确。)
@@ -236,6 +237,7 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 | A4 | (触发式)上游支持 Linux 时删 patch | D=0 终态 |
 | A5 | CLI 形态:`aishell` 启动器(官方 CLI 入口 + DSH_HOME 注入)+ 预装双 profile(desktop + web)+ 与 `dsh` 共存验收 | `aishell` 命令可用,插件/凭据与桌面等价,同机与 dsh 双跑互不干扰。**2026-10-13 落地**(任务 `.trellis/tasks/10-13-a5-cli-form/`):启动器为产物级文件(`builder/launcher/aishell` → `resources/aishell-launcher/`),每次调用跑同一预装器模块(web profile 预种子 + spec 漂移健康检查 + profile 锁);桌面/CLI 同 HOME 双 profile 实测共存;官方 Linux 无 PATH 机制,自写启动器(官方 macOS 模板 exec 路径在 Linux 是坏的,实测),官方将来支持时两命令天然并存 |
 | A6 | Web 形态(地基=A5):官方 web 服务 + 品牌一致;功能等价优先 | 浏览器访问本地服务,华为云模型/凭据/插件可用,品牌观感与桌面一致 |
+| A7 | linux-arm64 构建目标:builder 双架构 + 安装器 aarch64 感知 | arm64 产物过全套验证电池并经真机安装链路验收(0.0.1-alpha.7 落地:openEuler 22.03 原生机,在线 27 项 + CLI 电池;方案 = 原生机构建不交叉,与官方"每架构一原生机"矩阵一致;可行性边界实测——Electron 44 arm64 glibc 上限 2.25 vs 目标机 2.34、npm 原生子包 arm64 精确版本全在;构建指导入库 `docs/arm64-build-guide.md`) |
 
 **产品轨(造卖点)**
 
@@ -368,3 +370,9 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 > - **D10 同步瘦身**:菜单栏翻译 hunks 随原生菜单栏退场,保留右键菜单 i18n、退出文案宽门、setName 基座修复;**D 值定为 11**(§0 顶注同步);
 > - 切片新陷阱入法(dset-patch-law §7–§9):重写补丁必须相对"原补丁自己的基座"导出(对含旧补丁的状态导出会让保留 hunks 变上下文而无声丢失);切片参照必须先 commit;补丁手改必须同步 hunk 头算术并回读校验;keep 工作区换补丁保暖缓存的手术流程;UI 补丁的 CDP 可视化验证配方(WSLg + remote-debugging + sharp 像素采样);
 > - 验证电池基线刷新:在线 27 项 / 断网 23 项(alpha.8);spec 基线维持 8 失败 / 108 通过。
+
+> 后续修订(2026-10-14,linux-arm64 构建目标,任务 linux-arm64-support):
+> - **A7 落地**:linux-arm64 成为第二构建目标(builder `--target linux-arm64`,安装器按 `uname -m` 自动选包);0.0.1-alpha.7 首个 arm64 产物在 openEuler 22.03(aarch64/glibc 2.34)原生机构建,过全套验证电池 + 真机安装链路验收(目录名合同/命令名冲突/端口占用三坑,详见 `docs/arm64-build-guide.md`);
+> - **构建方案定案:原生 arm64 机器构建,不做交叉编译**——官方链打包中会执行目标架构二进制(prepare-runtime 实跑 Electron 探测),x64 机交叉必挂;与官方仓自己的发布矩阵一致(native/system 的 runner 表"每架构一原生机、no cross toolchain");可行性边界全部实测:Electron 44 arm64 全二进制 glibc 需求上限 2.25、npm 原生子包(koffi/sherpa-onnx/sharp/ripgrep/keyring/node-addon-system)arm64 精确版本全在 npmmirror、官方 primary-runtime lock 已锁全套 arm64 资产;
+> - §1.5 桌面行、§4 平台矩阵、§8 OBS 布局示例同步为双架构现状;arm64 底座 tag 与 x64 同钉 `dsh-v0.2.1-alpha.1`(两架构同底座保证可比性;底座只追 rc 的方向与切 tag 时机是独立决策,见 base-tag-tracking-policy);
+> - 构建期连带固化:D9 扩展覆盖 Linux ELF 的 pnpm 入口(`@pnpm/exe` 的 ELF 被 node ESM loader 拒载,同 Windows .exe 同型修复)、`desktopTargetPlatform` arch 映射补 arm64 分支、品牌替换改为**原地 asar 补丁**(extract+repack 无法复现 electron-builder beforePack 动态 unpack split,实测 135→378MB;原地补丁保 unpack 布局字节级不变 + integrity 哈希同步刷新)、tar 顶层目录规范化为 `linux-unpacked/`(安装合同,electron-builder arm64 输出名不同)。
