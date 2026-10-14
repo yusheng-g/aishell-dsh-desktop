@@ -164,6 +164,16 @@ function injectPayloadPreChain(args) {
   rmSync(dst, { recursive: true, force: true })
   cpSync(payloadSrc, dst, { recursive: true })
   record(`  payload (pre-chain): ${readdirSync(dst).length} entries -> win-x64/aishell-payload/ (NSIS seals in-chain)`)
+  // D12: inject the Windows aishell.cmd launcher into the worktree's cli/
+  // source dir so prepare-cli's prepareDesktopCli() copies it (not dsh.cmd)
+  // into resources/runtime/cli/bin/ during the official chain. The D12 patch
+  // renamed prepare-cli's Windows output to 'aishell.cmd'; this supplies the
+  // file it copies. Same pre-chain timing as the payload — NSIS seals the
+  // .exe in one call, so the file must be in place before the chain runs.
+  const launcherSrc = join(HERE, 'launcher', 'aishell.cmd')
+  const launcherDst = join(args.keep, 'apps/desktop', 'cli', 'aishell.cmd')
+  cpSync(launcherSrc, launcherDst)
+  record(`  launcher (pre-chain): aishell.cmd -> apps/desktop/cli/ (sealed in-chain)`)
 }
 
 // ---------- step 3.6: pre-chain brand assets (icons + installer images) ----------

@@ -3,8 +3,8 @@
 Base tag: `dsh-v0.2.1-alpha.1` (5badb15009ae1756c3afe0ae0cef1faafc290ccc)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-**D = 11** — five single-point patches (D1–D5), each independently rebasable and
-independently deletable when the official base absorbs the capability, plus six
+**D = 12** — five single-point patches (D1–D5), each independently rebasable and
+independently deletable when the official base absorbs the capability, plus seven
 later entries: D6, a permanent Windows branding patch that is never deleted (the
 brand is the distribution, not a feature the upstream will absorb); D7, the
 plugin internalization (alpha.5: the internalize-aishell-plugins task
@@ -32,7 +32,15 @@ system colors when the in-app appearance switches — the Windows-proven
 mechanism rides on Linux too: `titleBarStyle: 'hidden'` + overlay via the
 new `SELF_DRAWN_CHROME` gate, the in-page caption menus through the
 `windowsMenu`/`windowsAppearance` IPC, palette measured by the renderer probe;
-the native menubar retires, so D10's menubar hunks went with it).
+the native menubar retires, so D10's menubar hunks went with it);
+and D12, the Windows aishell command (removes the upstream "Manage dsh Command…"
+menu item from Windows — the cliCommandMenu gate narrows from `darwin || SELF_DRAWN_CHROME`
+to `darwin` only, since Windows now auto-installs the command via NSIS instead
+of asking the user to manage it; renames `prepare-cli`'s Windows output from
+`dsh.cmd` to `aishell.cmd`; wires the NSIS `customInstall`/`customUnInstall`
+macros that prepend the command directory to `HKCU\Environment\Path` and clean
+it on uninstall — the same auto-install model Linux's `install.sh` uses, so
+Windows users get `aishell` on their PATH with no manual step).
 The count is honest, not a
 quota: the plan's original D≈4 table omitted the preinstall entry point; the source-level
 seam was chosen over artifact-level `lib/main.js` injection because a minified bundle has
@@ -52,6 +60,7 @@ no stable anchor to rebind across base bumps (full rationale: A1 design.md §3
 | D9 | `windows-pnpm-js-entry.patch` | `apps/desktop/scripts/package-target.ts` | Windows + Linux: `runPnpm` substitutes `bin/pnpm.mjs` when `npm_execpath` points at a native pnpm binary — `.exe` on Windows (pnpm.cmd sets it to the @pnpm/exe native binary, which node's ESM loader cannot load — `ERR_UNKNOWN_FILE_EXTENSION`; pnpm re-sets the env in its child, so the builder's own `npm_execpath` override is overwritten before `runPnpm` reads it), ELF on Linux (`SyntaxError: Invalid or unexpected token` when node imports the @pnpm/exe ELF as ESM; the substitution resolves the JS entry from the global install's `lib/node_modules/pnpm/bin/pnpm.mjs`); **permanent** (upstream CI runs under Wine where the behavior may differ) |
 | D10 | `linux-menu-i18n.patch` | `apps/desktop/src/main.ts` + `apps/desktop/tests/main-startup.spec.ts` | Linux native menu i18n (slimmed when D11 retired the native menubar): the webContents context menus (the role→label substitution gate widens from win32 to non-darwin) and the in-page application menu's Quit-label widening; the spec hunk repairs the `app.setName` harness gap D8 left and carries the right-click localization test |
 | D11 | `linux-chrome-theme.patch` | 4 files (`apps/desktop/src/windows-layout.ts`, `apps/desktop/src/main.ts`, `apps/desktop/src/preload-windows.ts`, `apps/desktop/tests/main-startup.spec.ts`) | Linux self-drawn chrome: the new `SELF_DRAWN_CHROME` gate (win32+linux) widens the Windows caption mechanism — `titleBarStyle: 'hidden'` + overlay, the `windowsMenu`/`windowsAppearance` IPC, devTools-only application menu — so the titlebar and menus draw in-page and follow the measured app palette and language; About/cliCommandMenu entries join the in-page application menu; spec: linux window-options flip, three new Linux caption tests, File-menu test deparametrized to darwin |
+| D12 | `windows-aishell-command.patch` | `apps/desktop/src/main.ts` + `apps/desktop/scripts/prepare-cli.ts` + `apps/desktop/scripts/installer.nsh` + `apps/desktop/installer/aishell-path.nsh` (new file) | Windows aishell command: narrows the cliCommandMenu gate from `darwin \|\| SELF_DRAWN_CHROME` to `darwin` (removes the "Manage dsh Command…" menu item on Windows — auto-install replaces manual management); renames `prepare-cli`'s Windows output `dsh.cmd` → `aishell.cmd`; wires NSIS `customInstall`/`customUnInstall` to prepend `$INSTDIR\resources\runtime\cli\bin` to `HKCU\Environment\Path` (idempotent, ownership-marked, `WM_SETTINGCHANGE` broadcast) and strip it on uninstall — the Windows counterpart of Linux `install.sh`'s `~/.local/bin` auto-install |
 
 Audit check (AC9): after `apply.sh`, `git -C <worktree> diff --stat` must equal the
 table's file set — nothing more, nothing less. The patch list is one list for both
@@ -66,7 +75,10 @@ chain + platform types) + D2/D3/D4/D5's source files + D6's 6 + D7's two
 D11-era slim) + D11's `apps/desktop/src/preload-windows.ts` (3 insertions,
 3 deletions) and `apps/desktop/src/windows-layout.ts` (10 insertions, 2
 deletions)
-(D11 also edits main.ts and the spec, files already in the set). apply.sh aborts loud on a pristine-tag worktree if any
+(D11 also edits main.ts and the spec, files already in the set)
++ D12's `apps/desktop/installer/aishell-path.nsh` (new file; the other
+three D12 files — main.ts, prepare-cli.ts, installer.nsh — are already counted
+under their earlier patches). apply.sh aborts loud on a pristine-tag worktree if any
 patch's forward-check fails (the silent-skip that lost D7 from the Windows list
 and D6's locale hunk in alpha.2 is closed by that guard plus `.gitattributes`
 pinning `*.patch`/`apply.sh` to LF).
@@ -98,3 +110,7 @@ D11 dies the day the upstream ships a self-drawn cross-platform caption (a
 palette) — then the Windows gate the patch widens is already the upstream's
 own cross-platform gate and only the Linux membership remains, which is a
 one-line retirement.
+D12 dies the day the upstream ships a Windows auto-install of its CLI command
+(an NSIS PATH registration in `customInstall` + a menu-less model) — then the
+gate narrowing, the `aishell.cmd` rename, and the PATH macros all retire in
+favor of the upstream's own install-time command registration.

@@ -15,6 +15,7 @@
 #   3 brand       — no "DeepSeek Harness" strings in lib/main.js (shell bundle only)
 #   4 compliance  — profile patch layer carries the three telemetry disables
 #   5 restore     — crash-recovery deselection auto-restored on relaunch
+#   6 aishell     — D12: aishell.cmd in install dir, PATH registered, --version runs, menu removed
 #
 # Unlike verify.sh (Linux), there is no unpacked-directory argument: the NSIS .exe is
 # both product and installer, so verification starts by installing it. The per-user
@@ -289,5 +290,61 @@ $pkgAfter = Get-Content $manifestJson -Raw | ConvertFrom-Json
 $reselected = @($pkgAfter.dsh.profile.bundles) -contains '@huaweidevtools/aishell-dsh-base'
 Write-Check 'restore: aishell base re-selected in profile bundles' $reselected "bundles: $($pkgAfter.dsh.profile.bundles -join ', ')"
 if (-not ($restoredLog -and $reselected)) { exit 1 }
+
+# --- 6 aishell command: D12 auto-install on PATH + menu removed --------------
+# D12 removes the "Manage dsh Command…" menu item from Windows (the cliCommandMenu
+# gate narrows to darwin-only) and auto-installs the aishell command via NSIS:
+# aishell.cmd ships in resources/runtime/cli/bin/ and the install dir is prepended
+# to HKCU\Environment\Path. Checks mirror Linux verify.sh's aishell checks.
+$cmdDir = Join-Path $installDir 'resources\runtime\cli\bin'
+$aishellCmd = Join-Path $cmdDir 'aishell.cmd'
+$cmdPresent = Test-Path $aishellCmd
+Write-Check 'aishell: aishell.cmd in install dir' $cmdPresent $aishellCmd
+if (-not $cmdPresent) { exit 1 }
+
+# Verify the cmd template targets the real exe (D8 renamed it to "AI Shell.exe")
+# and pins DSH_HOME (D2 data-domain isolation). dsh.cmd (upstream) would still
+# reference the non-existent "DeepSeek Harness.exe" — a sign D12's rename shipped.
+$cmdContent = Get-Content $aishellCmd -Raw
+$exeOk = $cmdContent -match 'AI Shell\.exe'
+$homeOk = $cmdContent -match 'DSH_HOME=.*\.aishell'
+Write-Check 'aishell: cmd targets AI Shell.exe' $exeOk 'exe name in aishell.cmd'
+Write-Check 'aishell: cmd pins DSH_HOME' $homeOk 'DSH_HOME set in aishell.cmd'
+if (-not ($exeOk -and $homeOk)) { exit 1 }
+
+# PATH registration: HKCU\Environment\Path must contain the command dir.
+# ReadRegStr-equivalent: the registry value is REG_EXPAND_SZ or REG_SZ; PowerShell
+# expands it, but the raw install-dir path is present either way.
+$userPath = (Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path
+$pathOk = $userPath -and ($userPath -match [regex]::Escape($cmdDir))
+Write-Check 'aishell: install dir on user PATH' $pathOk "HKCU\Environment\Path contains $cmdDir"
+if (-not $pathOk) { exit 1 }
+
+# Ownership marker (for clean uninstall): the NSIS macro records the exact dir.
+$marker = (Get-ItemProperty 'HKCU:\Software\HuaweiCloudAIShell\Command' -Name Directory -ErrorAction SilentlyContinue).Directory
+$markerOk = $marker -eq $cmdDir
+Write-Check 'aishell: PATH ownership marker' $markerOk "HKCU\...\Command\Directory = $marker"
+if (-not $markerOk) { exit 1 }
+
+# aishell --version in a fresh process (the current PS session won't have the new
+# PATH until WM_SETTINGCHANGE is processed; launch a child that re-reads the reg).
+$verOut = & powershell -NoProfile -Command "
+  `$p = (Get-ItemProperty HKCU:\Environment -Name Path).Path
+  `$env:Path = `$p
+  & 'aishell' --version 2>&1
+" 2>&1
+$verOk = $LASTEXITCODE -eq 0 -and $verOut
+Write-Check 'aishell: aishell --version runs' $verOk "output: $($verOut | Select-Object -First 1)"
+if (-not $verOk) { exit 1 }
+
+# Menu removed: the cliCommandMenu gate in lib/main.js must NOT match win32.
+# D12 narrowed it to darwin-only; a stray 'darwin"||"win32' (or the upstream
+# 'darwin"||process.platform==="win32"') would mean D12's hunk didn't ship.
+$menuGateOk = $mainText -notmatch 'cliCommandMenu.*win32' -and $mainText -notmatch 'win32.*cliCommandMenu'
+# Also confirm the menu label string still exists (it's used on macOS) but the
+# win32 gate is gone: search for the gate pattern around cliCommandMenu.
+$hasCliCommandMenu = $mainText -match 'cliCommandMenu'
+Write-Check 'aishell: cliCommandMenu gate excludes win32' $menuGateOk "cliCommandMenu present (macOS): $hasCliCommandMenu; win32 gate removed: $menuGateOk"
+if (-not $menuGateOk) { exit 1 }
 
 Write-Host "verify-win: all checks passed"

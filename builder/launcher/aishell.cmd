@@ -1,0 +1,86 @@
+@echo off
+rem AI Shell CLI launcher (Windows) - boots the official CLI entry of the
+rem installed AI Shell desktop artifact (plan section 1.5, route item A5;
+rem the Windows counterpart of builder/launcher/aishell on Linux).
+rem
+rem Form follows the upstream launcher template (apps/desktop/cli/dsh.cmd):
+rem locate the artifact's resources/ relative to this script, and run the
+rem Electron binary in Node mode against the asar's dsh-desktop-host CLI
+rem entry. The upstream template's exe name ("DeepSeek Harness.exe") is
+rem broken on AI Shell artifacts where the exe is "AI Shell.exe" (D8
+rem identity-isolation renamed it); this launcher targets the real name.
+rem
+rem Differences from the upstream dsh.cmd, all deliberate:
+rem   1. "DeepSeek Harness.exe" -> "AI Shell.exe" (D8 product name).
+rem   2. DSH_HOME is pinned to %USERPROFILE%\.aishell - the official
+rem      data-directory knob (resolveDshHome: config > $DSH_HOME >
+rem      ~/.dsh). The CLI form must land in the AI Shell data domain
+rem      regardless of any ambient DSH_HOME the user exported. Mirrors
+rem      the Linux launcher's `export DSH_HOME="$HOME/.aishell"`.
+rem   3. The command name is "aishell", never "dsh": coexistence with an
+rem      official DSH install on the same machine (plan section 1.5).
+rem   4. --port 0 injection for `aishell web` (aligns with the Linux
+rem      launcher, commit 6b51410): the web template pins 3080 when
+rem      --port is absent, colliding with a dsh sandbox on the same port.
+rem      When the first argument is literally "web" and no --port is
+rem      named, append --port 0 so the OS picks a free port. An explicit
+rem      --port is passed through untouched.
+rem
+rem Known limitation: the preinstall guard runs the same module the D5
+rem seam imports, but it boots the web profile only. A profile named by
+rem the user (e.g. `aishell tui`) is not preinstalled by this guard -
+rem only the web profile (the CLI's primary entry point) is. The Linux
+rem launcher has the same scope (it passes $web_profile to the guard).
+setlocal DisableDelayedExpansion
+set "ELECTRON_RUN_AS_NODE=1"
+set "DSH_HOME=%USERPROFILE%\.aishell"
+rem Path layout (same as upstream dsh.cmd - this ships at
+rem resources/runtime/cli/bin/): %~dp0 is bin\, four ".." reach the
+rem install root (bin->cli->runtime->resources->root) for the exe;
+rem three ".." reach resources\ for app.asar.
+set "CLI=%~dp0..\..\..\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js"
+set "EXE=%~dp0..\..\..\..\AI Shell.exe"
+set "PAYLOAD=%~dp0..\..\..\aishell-payload\aishell-payload-manifest.json"
+set "PREINSTALL=%~dp0..\..\..\aishell-payload\aishell-preinstall.mjs"
+set "WEB_PROFILE=%DSH_HOME%\profiles\web"
+
+rem Preinstall guard (aligns with Linux launcher): the profile the CLI will
+rem boot must carry the aishell plugin set + brand. The desktop form gets
+rem this from the D5 seam inside applyRelease(); the CLI path has no
+rem official hook, so we call the SAME preinstaller module the D5 seam
+rem imports. Clean state short-circuits in one stamp read; the
+rem preinstaller itself decides skip-vs-reinstall, so this parses nothing.
+rem Guarded by the payload marker: a stripped artifact stays stock.
+if exist "%PAYLOAD%" (
+  "%EXE%" --expose-internals "%PREINSTALL%" "%WEB_PROFILE%"
+  if errorlevel 1 (
+    echo aishell: preinstall guard failed - see messages above
+    exit /b 1
+  )
+)
+
+rem Port collision avoidance (aligns with Linux launcher 6b51410): inject
+rem --port 0 only when the FIRST argument is the literal "web" subcommand
+rem and the user did not name a --port. An argument like "plugin --profile
+rem web" names a profile VALUE, not the web app - only first-position
+rem "web" is the booted subcommand (same logic-table rule as the Linux
+rem launcher). findstr /b /i matches both "--port" and "--port=NNN".
+rem
+rem Delayed-expansion workaround: batch expands variables at parse time (the
+rem whole if/for block is parsed before execution), so HAS_PORT set inside
+rem a for-loop is invisible to an "if not defined" in the SAME block. The
+rem check is split to a separate top-level if - after the loop finishes,
+rem HAS_PORT is set in the environment and "if not defined" sees it.
+if "%~1"=="web" (
+  set "HAS_PORT="
+  for %%a in (%*) do (
+    echo %%~a | findstr /b /i "--port" >nul && set "HAS_PORT=1"
+  )
+)
+if "%~1"=="web" if not defined HAS_PORT (
+  "%EXE%" --expose-internals "%CLI%" web --port 0
+  exit /b %errorlevel%
+)
+
+"%EXE%" --expose-internals "%CLI%" %*
+exit /b %errorlevel%
