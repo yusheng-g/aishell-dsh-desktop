@@ -122,32 +122,92 @@ else
 fi
 
 # ---------- 3/4 重启 skill-hub ----------
+# 原则：安全机制（脱离会话）不依赖诊断（检测函数）的准确性。只要判定需要
+# 重启，就一律先 setsid 脱离终端会话再执行 kill——网页终端的 PTY 主端由
+# skill-hub 持有，kill 它会关闭 PTY，终端里的 shell 收 SIGHUP 死掉，脚本
+# 随之死在半路（用户看到的现象就是第 3 步"卡住"：最后一行警告后终端没了，
+# 脚本后半段从未执行）。检测函数只决定给用户看哪种解释文案。
+running_under_skillhub() {
+  local p=$$ limit=64 cmd
+  while [ "$p" != 1 ] && [ "$limit" -gt 0 ]; do
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
+    { [ -z "$p" ] || [ "$p" = 0 ]; } && return 1
+    cmd=$(ps -o cmd= -p "$p" 2>/dev/null)
+    case "$cmd" in *skill-hub.mjs*) return 0 ;; esac
+    limit=$((limit - 1))
+  done
+  return 1
+}
+
+# 重启依据：skill-hub 内存里的代码是否已含新路径。不数"本轮改了什么"
+# （脱离会话重跑时第 1/2 步是 no-op，计数会漏判），直接比较进程启动时间
+# 与 pty-handler.mjs 的修改时间：早于 → 内存是旧代码 → 需要重启。
+# 返回码：0=需要重启 1=已是新代码 2=未运行
+hub_is_stale() {
+  local pid etimes hub_start mtime
+  pid=$(pgrep -f "skill-hub\\.mjs" | head -1)
+  [ -n "$pid" ] || return 2
+  mtime=$(stat -c %Y /usr/share/nginx/html/scripts/pty-handler.mjs 2>/dev/null || echo 0)
+  etimes=$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')
+  [ -n "$etimes" ] || return 0   # 拿不到运行时长，保守判需重启
+  hub_start=$(( $(date +%s) - etimes ))
+  [ "$hub_start" -lt "$mtime" ]
+}
+
+# kill 目标必须精确锚定（^…$），只杀真 skill-hub 的 node 进程。宽松的
+# pgrep -f 会把 cmdline 恰好含 skill-hub.mjs 的其它进程（例如某个 grep、
+# 或本脚本的调用包装进程）一并列入 kill 名单。
+hub_pids() {
+  pgrep -f "^/usr/local/nodejs/bin/node /usr/share/nginx/html/scripts/skill-hub\\.mjs( |$)" || true
+}
+
 step "3/4 重启 skill-hub（让新路径进内存）"
-HUB_PIDS=$(pgrep -f "skill-hub\.mjs" || true)
-CHANGED=$((EDITED + RENAMED_NOW))
-if [ "$CHANGED" = 0 ]; then
-  info "本轮无任何改动——跳过重启（幂等 no-op，不惊动在跑的会话）"
-elif [ -z "$HUB_PIDS" ]; then
-  info "skill-hub 未在运行——无需重启"
+STALE_RC=0; hub_is_stale || STALE_RC=$?
+
+if [ "$STALE_RC" = 2 ]; then
+  info "skill-hub 未在运行——无需重启（若启动，看门狗读的也是磁盘上的新脚本）"
+elif [ "$STALE_RC" = 1 ]; then
+  info "skill-hub 内存已是新代码（进程启动晚于脚本修改）——跳过重启"
 else
-  # 统计将被终止的网页终端会话（诚实披露影响面）
-  SESS=$(pgrep -f "^(/usr/local/bin/aishell|/usr/local/bin/hash)" || true)
-  [ -n "$SESS" ] && warn "重启将终止以下网页终端会话：$(echo "$SESS" | tr '\n' ' ')"
-  WATCHDOG=$(pgrep -f "/bin/bash /start_docker.sh" || true)
-  kill $HUB_PIDS 2>/dev/null || true
-  if [ -n "$WATCHDOG" ]; then
-    info "已 kill skill-hub（$HUB_PIDS），等待看门狗自动拉起（5s 轮询 $PORT）"
-    OK=0
-    for _ in $(seq 1 30); do port_up && { OK=1; break; }; sleep 1; done
-    [ "$OK" = 1 ] && info "看门狗已拉起，端口 $PORT 就绪" \
-                    || { echo "   30s 后 $PORT 仍未就绪，请人工检查 /var/log/skill-hub.log" >&2; exit 1; }
+  # 需要重启。脱离会话保护：不在终端会话里执行 kill（IS_DETACHED 防递归）。
+  if [ "${IS_DETACHED:-0}" != 1 ]; then
+    LOG="/tmp/free-aishell-name.$$.log"
+    if running_under_skillhub; then
+      info "检测到本脚本正运行在 skill-hub 的网页终端里——kill skill-hub 会关闭"
+      info '该终端并杀死脚本自身——这就是之前卡在第 3 步的根因。'
+    else
+      info "为防脚本运行在受影响的终端里（检测不能穷尽所有环境），一律转入"
+      info "独立会话执行重启。"
+    fi
+    info "脚本转入后台独立会话继续执行，日志：$LOG"
+    info "完成后可查看：tail -50 $LOG （预计 1 分钟内结束）"
+    IS_DETACHED=1 setsid nohup bash "$0" >>"$LOG" 2>&1 </dev/null &
+    printf '\n[已转入后台，日志 %s，本终端可以关闭]\n' "$LOG"
+    exit 0
+  fi
+  # 已脱离会话（IS_DETACHED=1）：kill 安全，终端不受影响。
+  HUB_PIDS=$(hub_pids)
+  if [ -z "$HUB_PIDS" ]; then
+    info "未找到 skill-hub 进程（可能已退出）——跳过 kill"
   else
-    warn "看门狗未运行——按同款命令行手动拉起"
-    nohup /usr/local/nodejs/bin/node /usr/share/nginx/html/scripts/skill-hub.mjs serve >> /var/log/skill-hub.log 2>&1 &
-    OK=0
-    for _ in $(seq 1 30); do port_up && { OK=1; break; }; sleep 1; done
-    [ "$OK" = 1 ] && info "手动拉起成功，端口 $PORT 就绪" \
-                    || { echo "   手动拉起失败，请检查 /var/log/skill-hub.log" >&2; exit 1; }
+    SESS=$(pgrep -f "^(/usr/local/bin/aishell|/usr/local/bin/hash)" || true)
+    [ -n "$SESS" ] && warn "重启将终止以下网页终端会话：$(echo "$SESS" | tr '\n' ' ')"
+    WATCHDOG=$(pgrep -f "/bin/bash /start_docker.sh" || true)
+    kill $HUB_PIDS 2>/dev/null || true
+    if [ -n "$WATCHDOG" ]; then
+      info "已 kill skill-hub（$HUB_PIDS），等待看门狗自动拉起（5s 轮询 $PORT）"
+      OK=0
+      for _ in $(seq 1 30); do port_up && { OK=1; break; }; sleep 1; done
+      [ "$OK" = 1 ] && info "看门狗已拉起，端口 $PORT 就绪" \
+                      || { echo "   30s 后 $PORT 仍未就绪，请人工检查 /var/log/skill-hub.log" >&2; exit 1; }
+    else
+      warn "看门狗未运行——按同款命令行手动拉起"
+      nohup /usr/local/nodejs/bin/node /usr/share/nginx/html/scripts/skill-hub.mjs serve >> /var/log/skill-hub.log 2>&1 &
+      OK=0
+      for _ in $(seq 1 30); do port_up && { OK=1; break; }; sleep 1; done
+      [ "$OK" = 1 ] && info "手动拉起成功，端口 $PORT 就绪" \
+                      || { echo "   手动拉起失败，请检查 /var/log/skill-hub.log" >&2; exit 1; }
+    fi
   fi
 fi
 
