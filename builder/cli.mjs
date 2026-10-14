@@ -26,6 +26,7 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve, dirname, basename } from 'node:path'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
@@ -60,7 +61,7 @@ function execSync(cmd, args, opts = {}) {
 
 // ---------- args ----------
 function parseArgs(argv) {
-  const out = { base: 'dsh-v0.2.1-alpha.1', dist: undefined, target: 'linux-x64', baseRepo: undefined, keep: DEFAULT_KEEP, skipPayload: false }
+  const out = { base: 'dsh-v0.2.1-alpha.1', dist: undefined, target: 'linux-x64', baseRepo: undefined, keep: DEFAULT_KEEP, skipPayload: false, resumePost: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--base') out.base = argv[++i]
@@ -69,6 +70,7 @@ function parseArgs(argv) {
     else if (a === '--base-repo') out.baseRepo = resolve(argv[++i])
     else if (a === '--keep-worktree') out.keep = resolve(argv[++i])
     else if (a === '--skip-payload') out.skipPayload = true
+    else if (a === '--resume-post') out.resumePost = true
     else throw new Error(`unknown argument ${a}`)
   }
   if (out.dist === undefined) throw new Error('--dist <version> is required (e.g. 0.1.0)')
@@ -282,7 +284,7 @@ function runOfficialChain(args) {
 function findUnpackedApp(args) {
   const isWin = args.target === 'win-x64'
   const targets = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', args.target)
-  const prefix = isWin ? 'win-unpacked' : 'linux-unpacked'
+  const prefix = isWin ? 'win-unpacked' : args.target === 'linux-arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked'
   // NSIS mode still leaves win-unpacked/ on disk (electron-builder keeps it; smoke
   // reads it). The builder no longer injects into it (payload is pre-chain), but
   // needs it for icon swapping and to locate the sibling .exe.
@@ -366,46 +368,125 @@ function swapIcons(args, appDir) {
  *
  * Deliberately NOT replaced: lowercase "deepseek" identifiers (package names,
  * protocol, domains) — those are functional, not brand.
+ *
+ * Implementation: IN-PLACE binary patch, never extract+repack. The asar CLI's
+ * commander 5.1.0 keeps only the LAST --unpack flag (verified: repeated flags
+ * overwrite each other), so a repack cannot reproduce electron-builder's
+ * official unpack split — the beforePack hook unpacks the whole office-package
+ * dependency tree, which no static glob reproduces; a wrong glob either bloats
+ * the archive (~135→378MB measured) or drifts the desktop-runtime digest
+ * layout. Instead we rewrite only the archive header (sizes + offsets of the
+ * files after each patched one) and splice the new file contents in at their
+ * original offsets — the unpack split is preserved byte-for-byte.
  */
 function swapAsarBrand(args, appDir) {
   const asarPath = join(appDir, 'resources', 'app.asar')
   if (!existsSync(asarPath)) throw new Error(`no app.asar at ${asarPath}`)
-  const asarBin = resolve(args.keep, 'node_modules', '.pnpm', '@electron+asar@3.4.1', 'node_modules', '@electron', 'asar', 'bin', 'asar.js')
-  if (!existsSync(asarBin)) throw new Error('no @electron/asar in the worktree pnpm store')
-  const stage = join(appDir, '..', 'asar-brand-stage')
-  rmSync(stage, { recursive: true, force: true })
-  execSync('node', [asarBin, 'extract', asarPath, stage])
+  const asarDir = resolve(args.keep, 'node_modules', '.pnpm', '@electron+asar@3.4.1', 'node_modules', '@electron', 'asar')
+  if (!existsSync(join(asarDir, 'package.json'))) throw new Error('no @electron/asar in the worktree pnpm store')
+  // Load the asar library internals directly (CommonJS): disk.js reads the
+  // archive header, pickle.js writes it back in Chromium pickle format.
+  const requireFromCli = createRequire(import.meta.url)
+  const { readFilesystemSync } = requireFromCli(join(asarDir, 'lib', 'disk.js'))
+  const { Pickle } = requireFromCli(join(asarDir, 'lib', 'pickle.js'))
 
-  // 1. Locale brand strings (22 UI occurrences, en + zh) plus code comments.
-  const mainJs = join(stage, 'lib', 'main.js')
-  const before = readFileSync(mainJs, 'utf8')
+  const filesystem = readFilesystemSync(asarPath)
+  // CAREFUL: @electron/asar's filesystem.headerSize is the headerPickle length
+  // ONLY — the physical content section starts 8 bytes later (the sizePickle
+  // prefix). disk.readFileSync uses `8 + headerSize + offset` (verified in
+  // @electron/asar@3.4.1 lib/disk.js); all reads and splices here must use the
+  // same base or every file lands 8 bytes off (found via a minimal repro).
+  const headerSize = filesystem.headerSize
+  const base = 8 + headerSize
+  const buf = readFileSync(asarPath)
+  const headerObj = filesystem.header // live parsed header: { files: {...} }
+
+  // Planned patches, spliced in later at their original offsets.
+  const patches = []
+
+  // 1. Locale brand strings (en + zh tables plus code comments) in lib/main.js.
+  // Idempotent: --resume-post can run over an asar this function already
+  // patched (0 occurrences left) — skip instead of erroring, so the post-build
+  // phase is safely re-runnable.
+  const mainEntry = filesystem.getFile('lib/main.js')
+  if (mainEntry === null || mainEntry.unpacked) throw new Error('brand swap: lib/main.js missing or unpacked')
+  const mainOffset = parseInt(mainEntry.offset, 10) + base
+  const before = buf.subarray(mainOffset, mainOffset + mainEntry.size).toString('utf8')
   const after = before.replaceAll('DeepSeek Harness', 'AI Shell')
-  if (after === before) throw new Error('brand swap: no DeepSeek Harness strings found in lib/main.js')
-  writeFileSync(mainJs, after)
+  if (after !== before) {
+    patches.push({ path: 'lib/main.js', origOffset: parseInt(mainEntry.offset, 10), origSize: mainEntry.size, content: Buffer.from(after, 'utf8') })
+  } else {
+    record('  brand: lib/main.js already clean (0 DeepSeek Harness strings) — skip')
+  }
 
-  // 2. Welcome wordmark.
-  const brandSvg = join(stage, 'renderer', 'assets', 'welcome-brand.svg')
-  cpSync(join(DIST_REPO, 'assets', 'welcome-brand.svg'), brandSvg)
+  // 2. Welcome wordmark (byte copy; a size change shifts later offsets).
+  const svgEntry = filesystem.getFile('renderer/assets/welcome-brand.svg')
+  if (svgEntry === null || svgEntry.unpacked) throw new Error('brand swap: welcome-brand.svg missing or unpacked')
+  patches.push({ path: 'renderer/assets/welcome-brand.svg', origOffset: parseInt(svgEntry.offset, 10), origSize: svgEntry.size, content: readFileSync(join(DIST_REPO, 'assets', 'welcome-brand.svg')) })
 
-  const beforeSize = statSync(asarPath).size
-  // Repack with the official unpack split (electron-builder's asarUnpack rules):
-  // native binaries and the libreoffice-kit platform dir stay OUTSIDE the
-  // archive, or the repack double-stores them (135→355MB measured) and the
-  // desktop-runtime digest layout drifts from the official shape. The kit
-  // pattern must match the official chain's asarUnpack formula
-  // `libreoffice-kit-${resolvedPlatform}-${resolvedArch}` — platform is
-  // literally "linux" for both Linux targets (electron-builder-config.mjs),
-  // so the arch comes straight off the target string.
-  execSync('node', [asarBin, 'pack',
-    '--unpack', '**/*.{node,dylib,dll,so,exe}',
-    '--unpack', '**/*.so.*',
-    '--unpack', '**/spawn-helper',
-    '--unpack', '**/@vscode/ripgrep-*/bin/rg',
-    `--unpack`, `**/node_modules/@deepseek-ai/libreoffice-kit-linux-${args.target === 'linux-arm64' ? 'arm64' : 'x64'}/**/*`,
-    stage, asarPath])
+  // Update header entry sizes and shift the offsets of every LATER file.
+  // Comparisons use original offsets throughout, so the per-patch deltas
+  // accumulate correctly regardless of patch order or size changes.
+  patches.sort((a, b) => a.origOffset - b.origOffset)
+  const entryFor = path => {
+    const parts = path.split('/')
+    let node = headerObj
+    for (let i = 0; i < parts.length - 1; i++) node = node.files[parts[i]]
+    return node.files[parts[parts.length - 1]]
+  }
+  const setEntrySize = (path, size) => { entryFor(path).size = size }
+  // electron-builder stamps every packed file with a SHA256 integrity record
+  // (whole-file hash + per-4MiB block hashes). Patched content must refresh
+  // it or the archive is self-inconsistent (Electron's embedded-integrity
+  // fuse would reject the file where enabled).
+  const refreshIntegrity = (path, content) => {
+    const entry = entryFor(path)
+    if (entry.integrity === undefined) return
+    const BLOCK = entry.integrity.blockSize ?? 4194304
+    const blocks = []
+    for (let off = 0; off < content.length || off === 0; off += BLOCK) {
+      blocks.push(createHash('sha256').update(content.subarray(off, off + BLOCK)).digest('hex'))
+      if (off + BLOCK >= content.length) break
+    }
+    entry.integrity.hash = blocks.length === 1 && content.length <= BLOCK ? blocks[0] : createHash('sha256').update(content).digest('hex')
+    entry.integrity.blocks = blocks
+  }
+  for (const p of patches) {
+    const delta = p.content.length - p.origSize
+    setEntrySize(p.path, p.content.length)
+    refreshIntegrity(p.path, p.content)
+    const walk = n => {
+      if (!n.files) return
+      for (const child of Object.values(n.files)) {
+        if (child.offset !== undefined && parseInt(child.offset, 10) > p.origOffset) {
+          child.offset = String(parseInt(child.offset, 10) + delta)
+        }
+        walk(child)
+      }
+    }
+    walk(headerObj)
+  }
+
+  // Rebuild: [sizePickle][headerPickle][original content with patches spliced in].
+  const headerPickle = Pickle.createEmpty()
+  headerPickle.writeString(JSON.stringify(headerObj))
+  const headerBuf = headerPickle.toBuffer()
+  const sizePickle = Pickle.createEmpty()
+  sizePickle.writeUInt32(headerBuf.length)
+  const sizeBuf = sizePickle.toBuffer()
+
+  const beforeSize = buf.length
+  const chunks = [sizeBuf, headerBuf]
+  let lastEnd = base
+  for (const p of patches) {
+    const start = p.origOffset + base
+    chunks.push(buf.subarray(lastEnd, start), p.content)
+    lastEnd = start + p.origSize
+  }
+  chunks.push(buf.subarray(lastEnd))
+  writeFileSync(asarPath, Buffer.concat(chunks))
   const afterSize = statSync(asarPath).size
-  rmSync(stage, { recursive: true, force: true })
-  record(`  brand: asar swapped (${(beforeSize / 1048576).toFixed(1)} → ${(afterSize / 1048576).toFixed(1)} MB, ${countOccurrences(after, 'AI Shell')} AI Shell strings)`)
+  record(`  brand: asar patched in place (${(beforeSize / 1048576).toFixed(1)} → ${(afterSize / 1048576).toFixed(1)} MB, ${countOccurrences(after, 'AI Shell')} AI Shell strings)`)
 }
 
 function countOccurrences(haystack, needle) {
@@ -449,10 +530,26 @@ function renameArtifact(args, appDir) {
   const tarPath = join(versionDir, `${name}.tar.gz`)
   rmSync(tarPath, { force: true })
   const parent = dirname(appDir)
+  // install.sh's contract is a fixed `linux-unpacked/` top-level dir — it
+  // hardcodes that name for unpack, pgrep/pkill, the desktop icon path and the
+  // launcher lookup. electron-builder's x64 --dir output already matches, but
+  // the arm64 output dir is `linux-arm64-unpacked`, so the archive MUST be
+  // normalized here (found on the first arm64 install: the tar unpacked to
+  // linux-arm64-unpacked/ and install.sh aborted with "artifact is missing
+  // the CLI launcher").
   const appDirName = basename(appDir)
-  // tar from the parent so the archive unpacks to linux-unpacked/... like the
-  // existing install-aishell.sh contract expects.
-  execSync('tar', ['-czf', tarPath, appDirName], { cwd: parent })
+  const contractName = 'linux-unpacked'
+  let tarSrcName = appDirName
+  if (appDirName !== contractName) {
+    const contractDir = join(parent, contractName)
+    rmSync(contractDir, { recursive: true, force: true })
+    execSync('mv', [appDirName, contractName], { cwd: parent })
+    tarSrcName = contractName
+  }
+  execSync('tar', ['-czf', tarPath, tarSrcName], { cwd: parent })
+  if (tarSrcName !== appDirName) {
+    execSync('mv', [tarSrcName, appDirName], { cwd: parent })
+  }
   const sha = createHash('sha256').update(readFileSync(tarPath)).digest('hex')
   writeFileSync(`${tarPath}.sha256`, `${sha}  ${name}.tar.gz\n`)
   const sizeMb = (statSync(tarPath).size / 1024 / 1024).toFixed(1)
@@ -483,13 +580,19 @@ function findNsisExe(args, appDir) {
 
 // ---------- main ----------
 const args = parseArgs(process.argv.slice(2))
-record(`aishell-builder: dist ${args.dist}, base ${args.base}, target ${args.target}`)
-prepareBase(args)
-ensurePayload(args)
-writeDotenv(args)
-injectPayloadPreChain(args)  // Windows NSIS: payload before the chain (seals into the .exe)
-injectBrandAssets(args)     // Source-level brand swap: icons + installer PNGs + artifactName
-runOfficialChain(args)
+record(`aishell-builder: dist ${args.dist}, base ${args.base}, target ${args.target}${args.resumePost ? ' (resume post-build)' : ''}`)
+// --resume-post: the worktree already ran the official chain (e.g. it was
+// re-driven manually); redo ONLY the post-build phase. prepareBase is skipped
+// on purpose — dset apply would regenerate the worktree and wipe any manual
+// fixes the operator applied to it since the last full run.
+if (!args.resumePost) {
+  prepareBase(args)
+  ensurePayload(args)
+  writeDotenv(args)
+  injectPayloadPreChain(args)  // Windows NSIS: payload before the chain (seals into the .exe)
+  injectBrandAssets(args)     // Source-level brand swap: icons + installer PNGs + artifactName
+  runOfficialChain(args)
+}
 const appDir = findUnpackedApp(args)
 const baselineSize = totalSize(appDir)
 injectPayload(args, appDir)                  // Linux post-inject (no-op for win-x64)
