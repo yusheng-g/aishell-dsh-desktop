@@ -76,9 +76,9 @@ tag 记录在 payload manifest 与构建日志中。
 ```
 builder/
   cli.mjs             # 构建编排:dset 应用 → 官方链 → 产物后处理
-  dset/               # 相对钉定官方 tag 的十个单点补丁
+  dset/               # 相对钉定官方 tag 的十一个单点补丁
     apply.sh          # 准备纯净 tag 工作树并贴上全部补丁(幂等)
-    MANIFEST.md       # D-set 审计:官方源码偏差全量清单,计数 = 10
+    MANIFEST.md       # D-set 审计:官方源码偏差全量清单,计数 = 11
   payload/
     in/               # 来自插件仓的钉定插件 tgz(输入契约)
     closure.mjs       # 离线闭包生成器(store 解析、peer 铁律、digest)
@@ -94,7 +94,7 @@ docs/                 # 设计文档
 合规内容(遥测禁用)由预装器在首启时生成为 profile patch 层——
 **刻意不设**静态合规目录。
 
-## D-set:十处可审计的源码偏差
+## D-set:十一处可审计的源码偏差
 
 对官方源码的每一处改动都是最小单点补丁,全量枚举于
 [builder/dset/MANIFEST.md](builder/dset/MANIFEST.md):
@@ -109,8 +109,9 @@ docs/                 # 设计文档
 | D6 | windows-brand | Windows 品牌:NSIS 字符串、locale、欢迎页字标、安装器资产(exe 内嵌,产物级替换够不着) |
 | D7 | internalize-plugins | 预装的 `@huaweidevtools/*` 集合在 Plugins 页隐藏,写路径一律拒绝(`management-required`) |
 | D8 | identity-isolation | 运行时身份隔离:`app.setName('AI Shell')` + `aishell://`(单实例锁与 URL handler 绝不与官方桌面端共享) |
-| D9 | windows-pnpm-js-entry | Windows:`runPnpm` 在 `npm_execpath` 指向 `pnpm.exe` 时改用 `bin/pnpm.mjs` |
-| D10 | linux-menu-i18n | Linux 原生菜单中文化:Electron 角色菜单(Edit 菜单栏、退出、右键菜单)补显式文案——Chromium 在 Linux 上只发英文 |
+| D9 | windows-pnpm-js-entry | Windows + Linux:`runPnpm` 在 `npm_execpath` 指向原生 pnpm 二进制(`.exe` / ELF)时改用 `bin/pnpm.mjs` |
+| D10 | linux-menu-i18n | Linux 原生菜单中文化:右键菜单 + 页面内应用菜单的退出文案——Chromium 在 Linux 上只发英文(菜单栏文案随 D11 退场) |
+| D11 | linux-chrome-theme | Linux 自绘窗口外观:Windows 的标题栏机制(隐藏系统栏 + overlay、页面内菜单、量色同步)接到 Linux,标题栏和菜单栏跟随应用内主题 |
 
 跟随官方演进 = 拉新 tag → `apply.sh`(某个补丁失败就单独 rebase 它)→
 重新构建。每个补丁在官方吸收对应能力后独立删除。

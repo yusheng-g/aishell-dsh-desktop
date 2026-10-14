@@ -108,5 +108,42 @@ Two root causes, both in the patch-application layer:
      forward-check fails, instead of skipping. Existing-worktree reruns keep the
      skip (legitimate idempotency); fresh worktrees fail loud.
 
-Verified after fix: all eight patches apply in order on a pristine
-`dsh-v0.2.1-alpha.1` worktree — 30 files, 219 insertions(+), 126 deletions(-).
+Verified after fix (historical record, D=8 era): all eight patches then applied
+in order on a pristine `dsh-v0.2.1-alpha.1` worktree — 30 files, 219
+insertions(+), 126 deletions(-). Current chain (D=11, 2026-10-14): 11 patches,
+33 files, 386 insertions(+), 156 deletions(-) — 378 before D9 grew its Linux
+ELF branch (upstream merge 5e1f3c8f), +1 for the D11 comment marker (check
+round: the SELF_DRAWN_CHROME JSDoc gained its `AI Shell distribution` line,
+and the hunk header missed its +1 — git apply silently dropped the export
+line while reporting CLEAN; caught by grepping the applied source, the same
+silent-death family as the battery traps above).
+
+## D10/D11 slicing (2026-10-14, linux-chrome-theme task)
+
+D11 (linux-chrome-theme) retires the native Linux menubar; D10 slimmed with it.
+main.ts and main-startup.spec.ts each carry hunks for BOTH patches, so the
+slicing reference matters (the §"Patch slicing detail" rule generalizes):
+
+- D10-slim is exported against the **D1–D9 state** (pristine + D1–D9), because
+  the ORIGINAL D10 diffed that same state. Exporting the slim patch against the
+  D1–D10 state instead made the still-kept hunks (context-menu gate, Quit-label
+  widening, the `setName` harness repair, the right-click test) invisible as
+  "unchanged context" — the fresh chain then silently shipped without them
+  (caught by the fresh-apply audit: `linux-menu-i18n` read "skipped" on a
+  pristine worktree, i.e. it applied nothing).
+- D11 is exported as diff(D10-slim state → final state), both taken from the
+  same D1–D9 reference worktree with git's index pinning the intermediate.
+- Slicer: throwaway `/tmp/slice-d11.py`; the D1–D9 reference must be a
+  committed state (`git add -A && commit`) or `git diff` emits the whole
+  uncommitted D-set, not the increment.
+
+Content split (both vs their correct bases):
+- D10-slim keeps: context-menu role→label gate (win32 → non-darwin), Quit-label
+  widening (now consumed by the in-page 应用 menu on Linux too), the `setName`
+  harness repair, the right-click localization test.
+- D11 carries: SELF_DRAWN_CHROME gate + all five win32-gate widenings in
+  main.ts, preload-windows platform gate, windows-layout module, and the spec
+  (linux window-options flip, three new Linux caption tests — windowsMenu
+  mapping, windowsAppearance follow, label localization — plus the File-menu
+  test deparametrized to darwin-only and the caption test replacing the
+  removed menubar test).

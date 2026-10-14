@@ -1,0 +1,230 @@
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 3fabb26dd4..1afb78de99 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -1,5 +1,5 @@
+ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
+-import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
++import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+ /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
+ 
+ import { readFile, writeFile } from 'node:fs/promises'
+@@ -210,7 +210,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+     minWidth: 520,
+     minHeight: 600,
+     show,
+-    ...(process.platform === 'win32' && primary ? {
++    ...(SELF_DRAWN_CHROME && primary ? {
+       titleBarStyle: 'hidden' as const,
+       titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
+         symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
+@@ -953,15 +953,15 @@ async function main(): Promise<void> {
+       { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
+     : []
+   const applicationItems = (): MenuItemConstructorOptions[] => [
+-    // Windows has no system About panel; Electron's fallback is a plain
+-    // message box, so the shell shows its own dimmed dialog instead.
+-    process.platform === 'win32'
++    // Windows and Linux have no system About panel; Electron's fallback is a
++    // plain message box, so the shell shows its own dimmed dialog instead.
++    SELF_DRAWN_CHROME
+       ? { label: currentDesktopLocale().messages.aboutMenu,
+         click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
+       : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
+     { type: 'separator' },
+     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
+-    ...process.platform === 'darwin' || process.platform === 'win32'
++    ...process.platform === 'darwin' || SELF_DRAWN_CHROME
+       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
+     ...development ? [
+       { type: 'separator' as const },
+@@ -982,7 +982,7 @@ async function main(): Promise<void> {
+     { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
+   ]
+   const refreshApplicationMenu = (): void => {
+-    Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'win32' ? devToolsItems : [{
++    Menu.setApplicationMenu(Menu.buildFromTemplate(SELF_DRAWN_CHROME ? devToolsItems : [{
+       label: darwin ? app.name : currentDesktopLocale().messages.application,
+       submenu: [...applicationItems(), ...devToolsItems],
+     }, ...platformMenus()]))
+@@ -1014,7 +1014,7 @@ async function main(): Promise<void> {
+     ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
+   })
+ 
+-  if (process.platform === 'win32') {
++  if (SELF_DRAWN_CHROME) {
+     ipcMain.handle(DESKTOP_IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
+       assertDesktopSender(event, ['app'])
+       if (mainWindow === undefined || event.sender !== mainWindow.webContents
+diff --git a/apps/desktop/src/preload-windows.ts b/apps/desktop/src/preload-windows.ts
+index 5b9ed75661..8cd26b2af2 100644
+--- a/apps/desktop/src/preload-windows.ts
++++ b/apps/desktop/src/preload-windows.ts
+@@ -1,12 +1,12 @@
+-import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
++import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+ /** Synchronizes Windows context menus and caption colors with the application document. */
+ import { ipcRenderer } from 'electron'
+ import { DESKTOP_IPC } from './ipc.ts'
+ import { installWindowsMenu } from './preload-menu.ts'
+ 
+-/** Install the Windows-only titlebar marker and observe application language and palette changes. */
++/** Install the self-drawn-chrome titlebar marker and observe application language and palette changes. */
+ export function syncWindowsAppearance(): void {
+-  if (process.platform !== 'win32') return
++  if (!SELF_DRAWN_CHROME) return
+   const mark = (): void => {
+     const root = document.documentElement
+     root.dataset.windowsTitlebar = ''
+diff --git a/apps/desktop/src/windows-layout.ts b/apps/desktop/src/windows-layout.ts
+index 0ba4ad5c7e..282dc08392 100644
+--- a/apps/desktop/src/windows-layout.ts
++++ b/apps/desktop/src/windows-layout.ts
+@@ -1,4 +1,12 @@
+-/** Shared geometry for the Windows main-window caption. */
++/** Shared geometry for the self-drawn main-window caption. */
+ 
+-/** Windows application titlebar height in device-independent pixels. */
++/** Self-drawn titlebar height in device-independent pixels. */
+ export const WINDOWS_TITLEBAR_HEIGHT = 40
++
++/**
++ * AI Shell distribution (Linux chrome theme): platforms whose primary window
++ * draws its own caption (hidden native titlebar + Window Controls Overlay +
++ * in-page menus). macOS keeps native chrome (AppKit menus and traffic
++ * lights).
++ */
++export const SELF_DRAWN_CHROME = process.platform === 'win32' || process.platform === 'linux'
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index e76da27368..781de0cdb5 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -704,16 +704,13 @@ describe('desktop main startup', () => {
+     expect(window.urls).toEqual(['dsh-app://app/'])
+     if (platform === 'darwin') {
+       expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', backgroundColor: '#00000000' })
+-    } else if (platform === 'win32') {
++    } else {
+       expect(window.options).toMatchObject({ titleBarStyle: 'hidden', titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT } })
+       expect(window.options).not.toHaveProperty('vibrancy')
+       expect(harness.menu.mock.calls[0]![0]).toEqual([
+         { role: 'toggleDevTools', visible: false },
+         { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
+       ])
+-    } else {
+-      expect(window.options).not.toHaveProperty('titleBarStyle')
+-      expect(window.options).not.toHaveProperty('vibrancy')
+     }
+     expect(harness.hosts).toHaveLength(0)
+   })
+@@ -870,8 +867,65 @@ describe('desktop main startup', () => {
+     await edit
+   })
+ 
+-  it.each(['darwin', 'linux'] as const)('adds the product File menu and standard window commands only on macOS (%s)', async (platform) => {
+-    vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
++  it('maps Linux caption menus to localized native commands and rejects foreign popup requests', async () => {
++    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
++    vi.spyOn(harness.app, 'getLocale').mockReturnValue('zh-CN')
++    vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue(['zh-CN'])
++    await import('../src/main.ts')
++    await harness.preparing.promise
++    const window = harness.windows[0]!
++    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
++    const appearance = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.windowsAppearance)![1]
++    appearance(event, 'zh-CN', '#fff', '#000')
++    const handler = harness.handlers.get(DESKTOP_IPC.windowsMenu)!
++    const foreignEvent = { ...event, sender: {} }
++    expect(() => handler(foreignEvent, 'application', 48, 34)).toThrow('rejected sender')
++    expect(() => handler(event, 'arbitrary-command', 48, 34)).toThrow('invalid popup request')
++    expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
++    const application = handler(event, 'application', 48, 34)
++    expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
++      '关于 AI Shell', 'separator', '检查更新…', '管理 dsh 命令…', 'separator', '退出',
++    ])
++    expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
++    expect(harness.popup.mock.lastCall![0].callback).toBeTypeOf('function')
++    harness.popup.mock.lastCall![0].callback!()
++    await application
++    const edit = handler(event, 'edit', 104, 34)
++    expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
++      '撤销', '重做', 'separator', '剪切', '复制', '粘贴', '删除', 'separator', '全选',
++    ])
++    harness.popup.mock.lastCall![0].callback!()
++    await edit
++    // No native menubar on the self-drawn platform: the application menu
++    // carries only the invisible devTools items.
++    expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
++    expect(harness.menu.mock.calls[0]![0]).toEqual([
++      { role: 'toggleDevTools', visible: false },
++      { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
++    ])
++  })
++
++  it('follows the Linux primary document language and palette without trusting other frames', async () => {
++    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
++    await import('../src/main.ts')
++    await harness.preparing.promise
++    const window = harness.windows[0]!
++    const listener = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.windowsAppearance)![1]
++    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
++    listener({ ...event, senderFrame: { url: 'dsh-app://app/' } }, 'zh-CN', '#ffffff', '#000000')
++    expect(window.setTitleBarOverlay).not.toHaveBeenCalled()
++    listener(event, 'zh-CN', 'rgb(249, 250, 251)', '#0f1115')
++    expect(window.setTitleBarOverlay).toHaveBeenCalledWith({ color: 'rgb(249, 250, 251)', symbolColor: '#0f1115' })
++    window.setTitleBarOverlay.mockClear()
++    listener(event, 'en', 'url(file:///bad)', '#fff')
++    expect(window.setTitleBarOverlay).not.toHaveBeenCalled()
++    window.webContents.mainFrame.url = 'dsh-app://unowned/index.html'
++    listener(event, 'zh-CN', '#fff', '#000')
++    expect(window.setTitleBarOverlay).not.toHaveBeenCalled()
++  })
++
++  it('adds the product File menu and standard window commands only on macOS', async () => {
++    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+     await import('../src/main.ts')
+     await harness.preparing.promise
+     const describeItem = (item: MenuItemConstructorOptions): string | undefined =>
+@@ -880,16 +934,36 @@ describe('desktop main startup', () => {
+       .map(call => call[0])
+       .find(items => items.some(item => item.role === 'editMenu'))
+     if (template === undefined) throw new Error('application menu missing')
+-    expect(template.map(describeItem)).toEqual(platform === 'darwin'
+-      ? ['Desktop test', en.fileMenu, 'editMenu', 'windowMenu']
+-      : ['Application', 'editMenu'])
++    expect(template.map(describeItem)).toEqual(['Desktop test', en.fileMenu, 'editMenu', 'windowMenu'])
+     const application = template[0]!.submenu as MenuItemConstructorOptions[]
+-    expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
+-      ? ['about', 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
+-      : ['about', 'separator', en.checkUpdatesMenu, 'separator', 'quit'])
++    expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual([
++      'about', 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
++    ])
+     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
+   })
+ 
++  it('localizes the Linux caption application menu and edit menu with explicit role labels', async () => {
++    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
++    vi.spyOn(harness.app, 'getLocale').mockReturnValue('zh-CN')
++    vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue(['zh-CN'])
++    await import('../src/main.ts')
++    await harness.preparing.promise
++    const window = harness.windows[0]!
++    const handler = harness.handlers.get(DESKTOP_IPC.windowsMenu)!
++    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
++    handler(event, 'application', 48, 34)
++    expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
++      '关于 AI Shell', 'separator', '检查更新…', '管理 dsh 命令…', 'separator', '退出',
++    ])
++    handler(event, 'edit', 104, 34)
++    const template = harness.menu.buildFromTemplate.mock.lastCall![0]
++    expect(template.map(item => item.type === 'separator' ? 'separator' : item.label)).toEqual([
++      '撤销', '重做', 'separator', '剪切', '复制', '粘贴', '删除', 'separator', '全选',
++    ])
++    // Clicks go through shortcuts.sendEditingKey instead of native roles.
++    expect(template.every(item => item.type === 'separator' || item.click !== undefined)).toBe(true)
++  })
++
+   it.each(['en-US', 'zh-CN'])('localizes macOS application commands without changing the application name (%s)', async (locale) => {
+     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+     vi.spyOn(harness.app, 'getLocale').mockReturnValue(locale)

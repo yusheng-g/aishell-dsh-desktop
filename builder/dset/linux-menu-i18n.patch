@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 09d1b246da..4f4b384d49 100644
+index 09d1b246da..3fabb26dd4 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -294,7 +294,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
@@ -13,40 +13,7 @@ index 09d1b246da..4f4b384d49 100644
            ? { label: messages[item.role as keyof typeof messages] } : {}),
          accelerator: '',
        }))).popup({ window })
-@@ -942,9 +944,30 @@ async function main(): Promise<void> {
-   // its standard menus and application hide commands declared explicitly.
-   // Keep app.name stable: Electron derives its default userData directory from it.
-   const darwin = process.platform === 'darwin'
-+  // AI Shell distribution (Linux menu i18n): Electron's role defaults are
-+  // Chromium's built-in English strings on Linux — they ignore the OS locale
-+  // and the in-app language switch (macOS gets them localized by AppKit;
-+  // Windows shows no native menubar). Supply explicit labels from the same
-+  // Desktop dictionary the Windows caption menu uses, keeping the roles so
-+  // accelerators and enabled-state plumbing stay native.
-+  const editMenu = (): MenuItemConstructorOptions => darwin
-+    ? { role: 'editMenu' }
-+    : {
-+      role: 'editMenu', label: currentDesktopLocale().messages.edit, submenu: [
-+        { role: 'undo', label: currentDesktopLocale().messages.undo },
-+        { role: 'redo', label: currentDesktopLocale().messages.redo },
-+        { type: 'separator' },
-+        { role: 'cut', label: currentDesktopLocale().messages.cut },
-+        { role: 'copy', label: currentDesktopLocale().messages.copy },
-+        { role: 'paste', label: currentDesktopLocale().messages.paste },
-+        { role: 'delete', label: currentDesktopLocale().messages.delete },
-+        { type: 'separator' },
-+        { role: 'selectAll', label: currentDesktopLocale().messages.selectAll },
-+      ],
-+    }
-   const platformMenus = (): MenuItemConstructorOptions[] => darwin
--    ? [shortcuts.fileMenu(currentDesktopLocale().messages), { role: 'editMenu' }, { role: 'windowMenu' }]
--    : [{ role: 'editMenu' }]
-+    ? [shortcuts.fileMenu(currentDesktopLocale().messages), editMenu(), { role: 'windowMenu' }]
-+    : [editMenu()]
-   const hideCommands: MenuItemConstructorOptions[] = darwin
-     ? [{ role: 'hide', label: currentDesktopLocale().messages.hideApplication },
-       { role: 'hideOthers', label: currentDesktopLocale().messages.hideOtherApplications },
-@@ -973,7 +996,7 @@ async function main(): Promise<void> {
+@@ -973,7 +975,7 @@ async function main(): Promise<void> {
      { type: 'separator' },
      ...hideCommands,
      { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }
@@ -56,7 +23,7 @@ index 09d1b246da..4f4b384d49 100644
    const devToolsItems: MenuItemConstructorOptions[] = [
      { role: 'toggleDevTools', visible: false },
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index b6b6fd476f..d32de91440 100644
+index b6b6fd476f..e76da27368 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -159,6 +159,9 @@ const harness = await vi.hoisted(async () => {
@@ -69,36 +36,7 @@ index b6b6fd476f..d32de91440 100644
      getPath: vi.fn<(name: string) => string>(),
      setAboutPanelOptions: vi.fn<(options: Electron.AboutPanelOptionsOptions) => void>(),
      requestSingleInstanceLock: () => true,
-@@ -887,6 +890,28 @@ describe('desktop main startup', () => {
-     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
-   })
- 
-+  it('localizes the Linux menubar Edit menu and application commands with explicit role labels', async () => {
-+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
-+    vi.spyOn(harness.app, 'getLocale').mockReturnValue('zh-CN')
-+    vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue(['zh-CN'])
-+    await import('../src/main.ts')
-+    await harness.preparing.promise
-+    const template = harness.menu.buildFromTemplate.mock.calls
-+      .map(call => call[0])
-+      .find(items => items.some(item => item.role === 'editMenu'))
-+    if (template === undefined) throw new Error('application menu missing')
-+    expect(template.map(item => item.role ?? item.label)).toEqual(['应用', 'editMenu'])
-+    const application = template[0]!.submenu as MenuItemConstructorOptions[]
-+    expect(application.filter(item => item.visible !== false).map(item => item.type === 'separator' ? 'separator' : item.label)).toEqual([
-+      '关于 AI Shell', 'separator', '检查更新…', 'separator', '退出',
-+    ])
-+    const edit = template[1]!.submenu as MenuItemConstructorOptions[]
-+    expect(edit.map(item => item.type === 'separator' ? 'separator' : item.label)).toEqual([
-+      '撤销', '重做', 'separator', '剪切', '复制', '粘贴', '删除', 'separator', '全选',
-+    ])
-+    expect(edit.every(item => item.type === 'separator' || item.role !== undefined)).toBe(true)
-+  })
-+
-   it.each(['en-US', 'zh-CN'])('localizes macOS application commands without changing the application name (%s)', async (locale) => {
-     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
-     vi.spyOn(harness.app, 'getLocale').mockReturnValue(locale)
-@@ -1022,6 +1047,39 @@ describe('desktop main startup', () => {
+@@ -1022,6 +1025,39 @@ describe('desktop main startup', () => {
      expect(harness.menu).not.toHaveBeenCalled()
    })
  
