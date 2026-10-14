@@ -47,7 +47,7 @@
 | # | 文件 | 症状 | 修复 |
 |---|---|---|---|
 | 1 | `package-target.ts` `runPnpm` | `SyntaxError: Invalid or unexpected token`——pnpm 的 **ELF 二进制**被 node 当 JS 加载 | ELF 入口替换为 `lib/node_modules/pnpm/bin/pnpm.mjs`（Windows .exe 已有同型修复，Linux 缺失）→ **D9 补丁扩展**（commit `5e1f3c8`） |
-| 2 | `desktop-build-paths.mjs` | 冒烟测试 `assert.equal('arm64', 'x64')` 失败 | `desktopTargetPlatform` 的 arch 映射加上 `linux-arm64 → arm64`（原来只有 mac-arm64 有 arm64 分支）→ linux-support 补丁 |
+| 2 | `desktop-build-paths.mjs` | 冒烟测试 `assert.equal('arm64', 'x64')` 失败 | `desktopTargetPlatform` 的 arch 映射加上 `linux-arm64 → arm64`（原来只有 mac-arm64 有 arm64 分支）→ **当时只在 worktree 手修、未固化**（初版 patch 只改了 platform 没改 arch），0.0.1-alpha.8 重放补丁链时复发，后补进 linux-support 补丁 |
 | 3 | `cli.mjs` `findUnpackedApp` | 找不到 unpacked 目录 | 前缀匹配加 `linux-arm64-unpacked` 变体 → commit `5e82dfd` |
 | 4 | Electron 运行库 | `libnspr4.so not found` 等 | dnf 一次装齐 17 个库（gtk3/nss/mesa-libgbm/alsa-lib…）；**nspr 装完还要 `ldconfig`**——ldconfig 缓存不刷新等于没装 |
 | 5 | 显示服务 | `Trace/breakpoint trap` | 无 X server，装 xvfb 用 `xvfb-run` 跑验证 |
