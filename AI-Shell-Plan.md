@@ -338,7 +338,7 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 
 ## 10. 一句话总结
 
-> **底座最小改动(D=7:Linux patch + DSH_HOME 常量 + Welcome 短路 + 遥测置位 + 预装入口缝 + Windows 品牌补丁 + 插件集内化,每处单点可审计,枚举于 builder/dset/MANIFEST.md),品牌走产物级资产替换,插件走运行期预装,产品仓独立发版,跟随 = 切 tag + apply.sh 重放补丁 + 重跑验证。**
+> **底座最小改动(D=11:Linux patch + DSH_HOME 常量 + Welcome 短路 + 遥测置位 + 预装入口缝 + Windows 品牌补丁 + 插件集内化 + 身份隔离 + pnpm 原生入口修复 + Linux 菜单 i18n + Linux 自绘窗口外观,每处单点可审计,枚举于 builder/dset/MANIFEST.md),品牌走产物级资产替换,插件走运行期预装,产品仓独立发版,跟随 = 切 tag + apply.sh 重放补丁 + 重跑验证。**
 
 衡量本方案的唯一标尺:**D(官方源码改动文件数)是否趋近于零、每次官方演进我们的响应是否趋近于"重跑"而非"重解冲突"**。
 
@@ -361,3 +361,10 @@ aishell/latest/ai-shell-linux-x64.tar.gz(+.sha256)   ← 指向最新版
 > - `aishell` 命令语义变更:PATH 命令 = CLI 入口(与官方 macOS 对 `dsh` 的分配同构),桌面走图标;README 成对写明升级后的行为变更;
 > - 验证电池再扩容:在线 24 项(14 项存量 + 8 项 cli-form 含 offline netns 变体 + 2 项 restore 计入)、断网 22 项;顺带修复 verify.sh 两个存量缺陷(brand 段残缺 worktree 无声终止电池、bundle 相邻词 case glob 永不匹配——详见任务 journal)。
 > - 首真机实测补充(用户发现):web 形态首启有官方"预览版说明"弹窗(DeepSeek 社区文案,D3 管不到的 Host web 页组件)——抑制走弹窗自身跳过机制(预装器预置 `ui-settings-general` 确认状态,与遥测合规同层),产物级;官方将来 bump 版本字面量时该行过期、新弹窗再现,由 verify 的 welcome 检查暴露。渲染层行为是电池盲区(无头模式不加载客户端页面),首次真人过屏不可省。
+
+> 后续修订(2026-10-14,D11 Linux 自绘窗口外观,任务 linux-chrome-theme-follow):
+> - 用户实测反馈(0.0.1-alpha.7):Linux 切换应用内外观时,系统画的标题栏与原生菜单栏不跟随主窗口配色。根因:官方底座对 win32 有完整自绘标题栏机制(hidden + overlay + 渲染层量色 IPC + 页面内菜单),Linux 无分支,拿到的是系统默认边框;
+> - **D11 落地**:新增 `SELF_DRAWN_CHROME` 门(win32+linux,单一权威在 windows-layout.ts),五处 win32 门拓宽,Windows 机制原样接上 Linux;原生菜单栏随之退役,顶栏/菜单画进页面,颜色语言均跟随(实测:浅深切换顶栏 249,250,251→27,27,28;中文切换菜单 Application/Edit→应用/编辑;证据在任务 research 目录);
+> - **D10 同步瘦身**:菜单栏翻译 hunks 随原生菜单栏退场,保留右键菜单 i18n、退出文案宽门、setName 基座修复;**D 值定为 11**(§0 顶注同步);
+> - 切片新陷阱入法(dset-patch-law §7–§9):重写补丁必须相对"原补丁自己的基座"导出(对含旧补丁的状态导出会让保留 hunks 变上下文而无声丢失);切片参照必须先 commit;补丁手改必须同步 hunk 头算术并回读校验;keep 工作区换补丁保暖缓存的手术流程;UI 补丁的 CDP 可视化验证配方(WSLg + remote-debugging + sharp 像素采样);
+> - 验证电池基线刷新:在线 27 项 / 断网 23 项(alpha.8);spec 基线维持 8 失败 / 108 通过。
