@@ -71,6 +71,25 @@ if [ -f "$resources/aishell-payload/aishell-payload-manifest.json" ]; then
     || { echo "aishell: preinstall guard failed — see messages above" >&2; exit 1; }
 fi
 
+# Port collision avoidance (plan §8 coexistence, found on a real arm64
+# test machine): the official web template pins port 3080 when --port is
+# absent (cordis.patch.yml: ctx.webStartup.port ?? 3080), so `aishell web`
+# collides with anything already on 3080 — including a native dsh sandbox
+# on the same machine. The desktop form never has this problem because it
+# always passes --port 0 (OS-assigned free port). Same law here: when the
+# user did not name a --port, pass 0 and let the OS pick; the CLI prints
+# the actual URL it serves on. An explicit --port is passed through
+# untouched (the user owns the choice, collision or not). Only a literal
+# `web` as the FIRST argument triggers injection: it is the booted
+# subcommand there (an argument like `plugin --profile web` names a
+# profile, not the web app — found by the logic table below this block).
+if [ "${1-}" = "web" ]; then
+  case " $* " in
+    *" --port "*|*" --port="*) : ;;
+    *) set -- "$@" --port 0 ;;
+  esac
+fi
+
 # Official CLI entry, official Node-mode contract (the same env the desktop
 # seam sets when it spawns node children). exec replaces this shell: signal
 # handling and exit codes pass straight through to the CLI process.

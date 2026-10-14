@@ -152,6 +152,10 @@ aishell --version           # 打印底座版本号
 aishell plugin --profile web add <包名>   # 官方 plugin 子命令(转发给 pnpm)
 ```
 
+端口行为:`aishell web` 默认用系统随机空闲端口(启动器注入 `--port 0`——
+与桌面形态同款机制——因此不会与同机的 dsh 沙箱或官方默认 3080 端口上的
+任何服务相撞;实际地址在启动时打印)。用户显式传 `--port N` 时始终尊重。
+
 启动器在 CLI 启动前做的事(每次调用约 0.1 秒):
 
 - 钉死 `DSH_HOME` 为 `~/.aishell`——官方的数据目录旋钮,CLI 调用与桌面

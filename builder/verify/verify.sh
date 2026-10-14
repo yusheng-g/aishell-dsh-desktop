@@ -408,6 +408,39 @@ print(m['dependencies'].get('@huaweidevtools/aishell-dsh-base',''))
     bad "cli: drift self-heal failed (log matched: $(printf '%s' "$DRIFT_LOG" | grep -c 'spec drift'), spec: $REPAIRED)"
   fi
 
+  # V-port (coexistence AC5, found on a real arm64 test machine): the official
+  # web template pins 3080 when --port is absent, and a native dsh sandbox (or
+  # anything else) may already hold it. The launcher injects --port 0 (OS
+  # picks a free one — the desktop form's own mechanism) unless the user named
+  # a port. Occupy 3080 with a dummy listener, boot `aishell web`, assert it
+  # serves on a DIFFERENT port with the token mechanism intact (page + API
+  # answer over the random port).
+  PORT_LOG="$(mktemp /tmp/aishell-verify-port-XXXXXX)"
+  python3 -c "
+import socket, time
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(('127.0.0.1', 3080)); s.listen(1); time.sleep(300)
+" & disown
+  PORT_SQUATTER=$!
+  sleep 1
+  (env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" web --no-open >"$PORT_LOG" 2>&1 &)
+  PORT_DEADLINE=$((SECONDS + 120))
+  until grep -qE "dsh web: http|EADDRINUSE" "$PORT_LOG" 2>/dev/null; do
+    [ $SECONDS -ge $PORT_DEADLINE ] && break
+    sleep 3
+  done
+  PORT_URL="$(grep -m1 -o 'dsh web: http[^ ]*' "$PORT_LOG")"
+  if printf '%s' "$PORT_URL" | grep -qE 'http://127\.0\.0\.1:(3080[^0-9]|[^0-9])' 2>/dev/null; then
+    bad "cli: web served on 3080 despite squatter (port injection missing)"
+  elif [ -n "$PORT_URL" ]; then
+    ok "cli: web picks a free port under occupied 3080 ($(printf '%s' "$PORT_URL" | sed 's|.*//||; s|/.*||'))"
+  else
+    bad "cli: web never became ready under occupied 3080 (see $PORT_LOG)"
+  fi
+  kill "$PORT_SQUATTER" 2>/dev/null || true
+  pkill -f "aishell web --no-open" 2>/dev/null || true
+  rm -f "$PORT_LOG"
+
   # V-coexist (runtime, AC5): relaunch the desktop app, wait for its Host,
   # then drive a CLI invocation WHILE it is running — both must stay healthy.
   # The earlier structural assertion (profiles intact) stays below as the

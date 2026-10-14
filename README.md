@@ -168,6 +168,12 @@ aishell --version           # print the base version
 aishell plugin --profile web add <pkg>   # official plugin subcommand (forwarded to pnpm)
 ```
 
+Port behavior: `aishell web` serves on an OS-assigned free port by default
+(the launcher injects `--port 0` — the same mechanism the desktop form
+uses — so it never collides with a native dsh sandbox or anything else on
+the official 3080 default; the actual URL is printed on startup). An
+explicit `--port N` is always respected.
+
 What the launcher does before the CLI starts (one sub-second check per
 invocation):
 
