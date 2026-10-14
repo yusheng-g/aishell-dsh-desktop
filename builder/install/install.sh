@@ -122,18 +122,50 @@ printf '%s\n' "$CHANNEL" > "$INSTALL_DIR/.release-channel"
 # (guarded by the marker comment) and only touches ~/.profile / ~/.bashrc,
 # never system files.
 ensure_path() {
-  local line='export PATH="$HOME/.local/bin:$PATH"'
-  local marker='# aishell-installer PATH'
+  # Already in PATH (e.g. Debian/Ubuntu skel .profile adds ~/.local/bin
+  # automatically — that's why some machines "just work"): nothing to do.
   case ":$PATH:" in
-    *":$HOME/.local/bin:"*) return 0 ;;
+    *":$HOME/.local/bin:"*) PATH_INHERITED=1; return 0 ;;
   esac
-  for rc in "$HOME/.profile" "$HOME/.bashrc"; do
+  local marker='# aishell-installer PATH'
+  local line='export PATH="$HOME/.local/bin:$PATH"'
+  # Which rc files to write depends on the user's login shell: zsh never
+  # reads .profile/.bashrc, so a bash-only write leaves zsh users with no
+  # PATH even in NEW terminals (found on an openEuler arm64 box where the
+  # user's shell was zsh — install looked fine, `aishell: command not found`
+  # in every terminal). $SHELL survives the curl|bash pipe and reports the
+  # invoking user's login shell.
+  local login_shell="${SHELL:-/bin/sh}"
+  local rcs=()
+  case "$login_shell" in
+    */zsh)
+      rcs=("$HOME/.zshrc" "$HOME/.profile")
+      ;;
+    */fish)
+      rcs=()
+      ;;
+    *)
+      # bash / sh / dash / anything POSIX: .profile (login) + .bashrc (interactive)
+      rcs=("$HOME/.profile" "$HOME/.bashrc")
+      ;;
+  esac
+  for rc in "${rcs[@]}"; do
     [ -f "$rc" ] || touch "$rc"
     grep -qF "$marker" "$rc" || printf '\n%s\n%s\n' "$marker" "$line" >> "$rc"
   done
+  if [[ "$login_shell" == */fish ]]; then
+    # fish is not POSIX-sh; write its native form instead.
+    local fish_rc="$HOME/.config/fish/aishell-path.fish"
+    mkdir -p "$(dirname "$fish_rc")"
+    printf '# aishell-installer PATH\nfish_add_path "$HOME/.local/bin"\n' > "$fish_rc"
+    echo "note: fish shell detected — wrote $fish_rc"
+  fi
   # Current session: export so the running shell's children see it too.
+  # (This cannot reach the PARENT shell — a child process can never modify
+  # its parent's environment. That's why the usage note below says "new
+  # terminals"; for the CURRENT one the user exports by hand or rehashes.)
   export PATH="$HOME/.local/bin:$PATH"
-  echo "note: 'aishell' command ready in this terminal and in new terminals"
+  echo "note: 'aishell' command ready in new terminals (rc written for $(basename "$login_shell"))"
 }
 
 # The three entries of the dual-form product (plan §1.5): menu icon for the
@@ -179,4 +211,11 @@ command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$
 # an installer-fired one they didn't ask for and may misread as breakage.
 # The prompt returns immediately; the usage block names every entry.
 echo "Installed."
+# Why the current terminal still needs a hand: this script ran as a child of
+# the user's shell (curl | bash), and a child process cannot modify its
+# parent's environment — the PATH write above only reaches NEW terminals.
+# Say so plainly instead of implying "ready everywhere".
+if [ -z "${PATH_INHERITED:-}" ]; then
+  echo 'note: 当前终端立即使用请执行: export PATH="$HOME/.local/bin:$PATH" (新终端无需操作)'
+fi
 print_usage

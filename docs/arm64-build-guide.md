@@ -243,6 +243,14 @@ xvfb-run -a bash builder/verify/verify.sh /tmp/arm-test/linux-unpacked
    `/tmp/free-aishell-name.*.log`,跑完 tail 看结果;
 3. **端口占用**:`aishell web` 默认端口若被机器上常驻服务占了会 EADDRINUSE
    (launcher 已改默认 `--port 0` 由 OS 分配)。
+4. **PATH 的三层真相**(实测排障结论):安装器**确实**写了 rc 文件并当场
+   export,但 `curl | bash` 是子进程,**物理上改不了父 shell 的环境**——
+   当前终端要么手动 export 要么重开;新终端对 bash 生效;"x64 机器没这
+   问题"多半是 Debian/Ubuntu 的 skel `.profile` 本来就自动加
+   `~/.local/bin`(发行版的功劳,不是安装器的)。真缺口是 zsh:它不读
+   `.profile`/`.bashrc`,早期安装器只写 bash 文件,zsh 用户连新终端都
+   找不到命令——现在 ensure_path 按 `$SHELL` 分发(zsh → `.zshrc`,
+   fish → `fish_add_path`),装完打印明确的"当前终端请 export"提示。
 
 安装链路验证(模拟 OBS 分发):
 
