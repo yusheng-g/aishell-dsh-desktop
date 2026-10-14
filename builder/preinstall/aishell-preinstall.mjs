@@ -148,6 +148,30 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   const profilePayloadDir = join(profileDir, 'aishell-payload')
   rmSync(profilePayloadDir, { recursive: true, force: true })
   mkdirSync(profilePayloadDir, { recursive: true })
+
+  // Same-version repin hygiene (found on the alpha.9 re-release): the payload's
+  // tgz can change content while the version string does not (a hotfix inside
+  // 0.0.2). pnpm keys a file: tarball's store entry by name+version+path — all
+  // three unchanged — so `pnpm install --offline` happily reuses the OLD store
+  // objects and the reinstalled profile carries the previous release's code,
+  // digest and stamps notwithstanding. The lockfile is equally stale-proofed:
+  // it records the old integrity hash, and --offline resolves it against the
+  // store rather than re-hashing the tgz. Removing both the plugin rows in
+  // node_modules AND the lockfile before the install forces a full re-resolve
+  // from the linked tgz — the only state that turns a same-version repin into
+  // the bytes this payload actually ships. Scoped narrow (only our two scopes,
+  // only inside this profile): the official web bundles' rows and the shared
+  // pnpm store stay untouched, so a repin never re-downloads or re-links
+  // anything official.
+  for (const scope of AISHELL_SCOPES) {
+    rmSync(join(profileDir, 'node_modules', scope), { recursive: true, force: true })
+  }
+  // The profile lockfile: delete it so the offline install re-resolves the
+  // plugin file: specs against the NEW tgz (its integrity hashes are from the
+  // previous repin). The official template bundles are re-resolved identically
+  // from the asar tree, so a lost lockfile costs one resolution pass, not a
+  // different tree.
+  rmSync(join(profileDir, 'pnpm-lock.yaml'), { force: true })
   for (const entry of [...manifest.plugins, ...manifest.closure]) {
     const target = join(dir, entry.file)
     const linkPath = join(profilePayloadDir, entry.file)
