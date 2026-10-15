@@ -30,7 +30,29 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — plugins repo main after PR #18 merged (Web-Ton/
+Current pin — plugins repo PR #19 head (Web-Ton/aishell-dsh-plugins @
+966e430, `feat/models-row-status-dot` on main 45d400e, branch state
+2026-10-15, packed for the alpha.12 test cut): still the 0.0.3 release
+line — no version bump in the PR, so the version table below is unchanged
+and the server pin stays 0.0.4. The only functional change over the
+alpha.11 pin (45d400e) is in aishell-llm's client surface: the Models-page
+Edit card is gone, replaced by a status dot on the provider row
+(provider-row-shadow: green when AK/SK are stored, warn otherwise, Edit
+button hidden — the row is read-only for this family). Packed-to-the-
+commit gates on 966e430: typecheck pass, 272 tests pass (269 + the
+shadow's 3 new specs), lint 0 errors (76 warnings, down from main's 89 —
+the deleted card code carried more). Tarball delta vs the alpha.11 pin,
+all explained: llm CHANGED (shadow in, card out — verified by grep both
+ways in the unpacked tgz), base CHANGED (aggregate dependency-key
+ordering only, content verified equal — same phenomenon as the alpha.11
+rebuild), the other five IDENTICAL. This is a pre-merge test cut by
+explicit decision (user, 2026-10-15): the PR still needs testing and may
+be amended in review — if it is, the amended pin supersedes this one and
+the OBS channel should carry the merged result, not this branch state.
+
+Current pin (superseded by the PR #19 test cut above, still the OBS
+channel's alpha.11 commit-of-record) — plugins repo main after PR #18
+merged (Web-Ton/
 aishell-dsh-plugins @ 45d400e, team/main state 2026-10-15, packed for the
 alpha.11 rebuild that supersedes the same version's first cut): the 0.0.3
 release line — all seven packages move together, but the only code change
