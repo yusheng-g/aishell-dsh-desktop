@@ -30,9 +30,34 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — plugins repo PR #19 head (Web-Ton/aishell-dsh-plugins @
-966e430, `feat/models-row-status-dot` on main 45d400e, branch state
-2026-10-15, packed for the alpha.12 test cut): still the 0.0.3 release
+Current pin — plugins repo PR #19 head, second cut (Web-Ton/
+aishell-dsh-plugins @ 4c2668a, `feat/models-row-status-dot` force-updated
+on main 45d400e, branch state 2026-10-15, packed for the alpha.12 rebuild
+that supersedes the same version's first OBS-uploaded cut): still the 0.0.3
+line, version table and server pin (0.0.4) unchanged. The second cut is
+the PR's own review hardening of the shadow — three fixes over 966e430,
+all in provider-row-shadow: the Edit-button hide is now a marker-keyed
+`display: none !important` CSS rule (the button's own class declares
+`display: inline-flex`, which beat both the UA sheet's `[hidden]` and any
+non-important author rule — the first cut's `hidden` attribute left the
+button visible); the sweep climbs the whole ancestor chain of a mutated
+node (a rebuilt header button sits several levels below the row) and
+checks the sweep root itself; every matching Edit button is marked, not
+just the first (a re-render leaving a second copy gets both). Gates on
+4c2668a: typecheck pass, 274 tests pass (272 + 2 amended specs), lint 0
+errors (76 warnings). Tarball delta vs the first cut, all explained: llm
+CHANGED (client.js + provider-row-shadow.d.ts only), base CHANGED
+(aggregate dependency-key ordering again, content verified equal), the
+other five IDENTICAL. Still a pre-merge test cut by explicit decision
+(user, 2026-10-15, reaffirmed for the rebuild): if review amends the PR
+again, the amended pin supersedes this one and the OBS channel should
+carry the merged result, not this branch state.
+
+Current pin (superseded by the 4c2668a rebuild above, was the first
+alpha.12 OBS upload) — plugins repo PR #19 head (Web-Ton/
+aishell-dsh-plugins @ 966e430, `feat/models-row-status-dot` on main
+45d400e, branch state 2026-10-15, packed for the alpha.12 test cut):
+still the 0.0.3 release
 line — no version bump in the PR, so the version table below is unchanged
 and the server pin stays 0.0.4. The only functional change over the
 alpha.11 pin (45d400e) is in aishell-llm's client surface: the Models-page
