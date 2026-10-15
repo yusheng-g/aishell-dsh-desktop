@@ -30,22 +30,33 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the plugins repo's `fix/brand-deepseek-residue` rebased onto
-main after PR #17 (Web-Ton/aishell-dsh-plugins @ accf641, i.e. team/main
-fbb7a26 + the brand-residue fix, branch state 2026-10-15, PR #18 OPEN at
-packing time, built for the dist release 0.0.1-alpha.11): the 0.0.3 release
-line — all seven packages move together, but the only code change over the
-0.0.2 pin is the brand plugin's three runtime shadows (favicon-shadow,
-running-mark-shadow, running-text-shadow in aishell-brand): the web-surface
-DeepSeek residues reported by the user on 2026-10-15 — the whale tab icon,
-the running-status whale tail, and the "深度求索中 / Deep diving" copy, all
-baked into the digest-protected dsh tree with no slot to occupy. Pack-to-
-the-commit law unchanged: pnpm build emits the bundles and client d.ts
-files, scripts/aggregate.mjs regenerates the bundle patch, pnpm pack
-produces the tarballs; the same commands were run on accf641 (typecheck
-pass, 269 tests pass, lint 0 errors). The server stays at 0.0.4; the PR #17
-devDependency (`@modelcontextprotocol/node` 2.0.0, in the store since the
-alpha.10 build) rides along through the rebase.
+Current pin — plugins repo main after PR #18 merged (Web-Ton/
+aishell-dsh-plugins @ 45d400e, team/main state 2026-10-15, packed for the
+alpha.11 rebuild that supersedes the same version's first cut): the 0.0.3
+release line — all seven packages move together, but the only code change
+over the 0.0.2 pin is the brand plugin's three runtime shadows
+(favicon-shadow, running-mark-shadow, running-text-shadow in
+aishell-brand): the web-surface DeepSeek residues reported by the user on
+2026-10-15 — the whale tab icon, the running-status whale tail, and the
+"深度求索中 / Deep diving" copy, all baked into the digest-protected dsh
+tree with no slot to occupy. Pack-to-the-commit law unchanged: pnpm build
+emits the bundles and client d.ts files, scripts/aggregate.mjs regenerates
+the bundle patch, pnpm pack produces the tarballs; the same commands were
+run on 45d400e (typecheck pass, 269 tests pass, lint 0 errors). The
+ops-deploy tarball changed over the first alpha.11 cut: owner's b186447
+aligned the plugin's server dependency declaration 0.0.1 → 0.0.4 to match
+the payload's server pin (the closure walk had already been resolving
+0.0.4 — the declaration was the straggler, not the artifact). The base
+tarball's byte diff is dependency-key ordering only (aggregate output
+order); content verified equal. The server stays at 0.0.4; the PR #17
+devDependency (`@modelcontextprotocol/node` 2.0.0) rides along.
+
+First alpha.11 cut (superseded within the day, never referenced by a
+latest pointer): `fix/brand-deepseek-residue` rebased onto main after PR
+#17 (@ accf641, PR #18 open at packing time) — same 0.0.3 line before the
+merge and the server-declaration alignment. Rebuilt from merged main
+because the OBS channel should carry the commit-of-record, not a branch
+state a PR later amended.
 
 Previous pin — the 0.0.2 line (Web-Ton/aishell-dsh-plugins @ c681014,
 `fix/hero-workspace-picker-shadow` rebased onto team/main cb525e7, branch
