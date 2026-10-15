@@ -153,7 +153,16 @@ Electron 不用手动预取:`ELECTRON_MIRROR` 默认走 npmmirror,arm64 zip 实�
 clone,不会自动跟随 x64 构建机的进度;x64 侧换了 payload 钉定
 (插件 tgz / MCP server 版本)或修了 preinstall/构建脚本后,这里
 若不拉最新,会打出**插件版本与 x64 不一致的分裂产物**——不报
-错、不失败,静默分裂,最隐蔽。检查三步:
+错、不失败,静默分裂,最隐蔽。
+
+两类 payload 内容的到达路径不同,检查侧重也不同:
+- **7 个 aishell 插件 tgz**:作为二进制提交在 dist 仓 `twb` 里,
+  下面的 fetch + ff 一步到位,**无需单独对齐**;
+- **MCP server tgz**:同样提交在仓里,但它是从 npm registry
+  `npm pack` 来的(服务器仓自管发布),版本决策最容易在两端
+  脱节(x64 侧刚决定钉新版本、arm 侧还不知情),所以单独核对。
+
+检查三步:
 
 ```bash
 cd /root/project/aishell-dsh-desktop
