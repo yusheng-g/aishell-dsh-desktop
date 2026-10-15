@@ -82,7 +82,21 @@ launch_app() {
 }
 stop_app() { stop; }
 
-stop() { [ -n "${VERIFY_APP_PID:-}" ] && kill "$VERIFY_APP_PID" 2>/dev/null || true; }
+stop() {
+  [ -n "${VERIFY_APP_PID:-}" ] || return 0
+  kill "$VERIFY_APP_PID" 2>/dev/null || true
+  # Synchronous stop: wait for the exit before the caller relaunches. A bare
+  # kill returns while the Electron process is still tearing down (SwiftShader
+  # children die slowly), and D8's single-instance lock makes the NEXT launch
+  # silently quit while the old one holds it — the offline restore section
+  # failed exactly this way (app "exited before Host ready", 3 FAILs) while
+  # the online run won the same race by timing luck.
+  for _ in $(seq 1 50); do
+    kill -0 "$VERIFY_APP_PID" 2>/dev/null || return 0
+    sleep 0.2
+  done
+  kill -9 "$VERIFY_APP_PID" 2>/dev/null || true
+}
 trap stop EXIT
 
 note "== verify: app $APP home $HOME_DIR offline=$OFFLINE =="
