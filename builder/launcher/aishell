@@ -83,6 +83,15 @@ fi
 # `web` as the FIRST argument triggers injection: it is the booted
 # subcommand there (an argument like `plugin --profile web` names a
 # profile, not the web app — found by the logic table below this block).
+#
+# Workspace proxy-auth (D13): Huawei Cloud Workspace's reverse proxy strips
+# Set-Cookie headers, breaking the web token→Cookie exchange. The --proxy-auth
+# flag (D13 source patch) conditionally short-circuits cookie auth and the /api
+# browser fence. The launcher passes it through untouched — the flag is a
+# runtime argument the official CLI already accepts once D13 is applied. Use:
+#   aishell web --proxy-auth
+# The flag is opt-in: without it the auth path is identical to the official base.
+# The Workspace WAF remains the security boundary.
 if [ "${1-}" = "web" ]; then
   case " $* " in
     *" --port "*|*" --port="*) : ;;

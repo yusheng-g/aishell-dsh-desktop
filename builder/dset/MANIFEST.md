@@ -3,7 +3,7 @@
 Base tag: `dsh-v0.2.1-alpha.1` (5badb15009ae1756c3afe0ae0cef1faafc290ccc)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-**D = 12** — five single-point patches (D1–D5), each independently rebasable and
+**D = 13** — five single-point patches (D1–D5), each independently rebasable and
 independently deletable when the official base absorbs the capability, plus seven
 later entries: D6, a permanent Windows branding patch that is never deleted (the
 brand is the distribution, not a feature the upstream will absorb); D7, the
@@ -41,6 +41,19 @@ of asking the user to manage it; renames `prepare-cli`'s Windows output from
 macros that prepend the command directory to `HKCU\Environment\Path` and clean
 it on uninstall — the same auto-install model Linux's `install.sh` uses, so
 Windows users get `aishell` on their PATH with no manual step).
+and D13, the workspace proxy-auth gate (Huawei Cloud Workspace's reverse proxy
+unconditionally strips `Set-Cookie` response headers, breaking AI Shell's web
+token→Cookie exchange — `authorizeIndex` mints the session cookie via a 303 +
+`Set-Cookie`, which never reaches the browser; `isAuthenticated` then rejects
+every subsequent request; `isTrustedApiRequest`'s Sec-Fetch-Site/Origin fence
+blocks the cross-authority API calls the proxy fronts). D13 adds a `--proxy-auth`
+CLI flag that conditionally short-circuits `authorizeIndex` and `isAuthenticated`
+(`return true`), skips the browser-trust fence while keeping the Host/trustedHosts
+authority check, and injects `__DSH_PROXY_AUTH__` into the page so the client-side
+`isLoopback` follows suit for settings persistence. The gate is opt-in: without
+`--proxy-auth` the auth path is identical to the official base — local
+direct-connect and the desktop App (which uses `dsh-app://` + `ownsHost`, not
+cookie auth) are untouched). The Workspace WAF remains the security boundary).
 The count is honest, not a
 quota: the plan's original D≈4 table omitted the preinstall entry point; the source-level
 seam was chosen over artifact-level `lib/main.js` injection because a minified bundle has
@@ -61,12 +74,13 @@ no stable anchor to rebind across base bumps (full rationale: A1 design.md §3
 | D10 | `linux-menu-i18n.patch` | `apps/desktop/src/main.ts` + `apps/desktop/tests/main-startup.spec.ts` | Linux native menu i18n (slimmed when D11 retired the native menubar): the webContents context menus (the role→label substitution gate widens from win32 to non-darwin) and the in-page application menu's Quit-label widening; the spec hunk repairs the `app.setName` harness gap D8 left and carries the right-click localization test |
 | D11 | `linux-chrome-theme.patch` | 4 files (`apps/desktop/src/windows-layout.ts`, `apps/desktop/src/main.ts`, `apps/desktop/src/preload-windows.ts`, `apps/desktop/tests/main-startup.spec.ts`) | Linux self-drawn chrome: the new `SELF_DRAWN_CHROME` gate (win32+linux) widens the Windows caption mechanism — `titleBarStyle: 'hidden'` + overlay, the `windowsMenu`/`windowsAppearance` IPC, devTools-only application menu — so the titlebar and menus draw in-page and follow the measured app palette and language; About/cliCommandMenu entries join the in-page application menu; spec: linux window-options flip, three new Linux caption tests, File-menu test deparametrized to darwin |
 | D12 | `windows-aishell-command.patch` | `apps/desktop/src/main.ts` + `apps/desktop/scripts/prepare-cli.ts` + `apps/desktop/scripts/installer.nsh` + `apps/desktop/installer/aishell-path.nsh` (new file) | Windows aishell command: narrows the cliCommandMenu gate from `darwin \|\| SELF_DRAWN_CHROME` to `darwin` (removes the "Manage dsh Command…" menu item on Windows — auto-install replaces manual management); renames `prepare-cli`'s Windows output `dsh.cmd` → `aishell.cmd`; wires NSIS `customInstall`/`customUnInstall` to prepend `$INSTDIR\resources\runtime\cli\bin` to `HKCU\Environment\Path` (idempotent, ownership-marked, `WM_SETTINGCHANGE` broadcast) and strip it on uninstall — the Windows counterpart of Linux `install.sh`'s `~/.local/bin` auto-install |
+| D13 | `workspace-proxy.patch` | 11 files (`packages/client/connection/src/browser-auth.ts`, `api-request-trust.ts`, `rpc-host.ts`, `index.ts`, `client/index.ts` + `packages/bundle/web-app/src/startup.ts`, `index.ts`, `cordis.patch.yml` + `packages/bundle/web-app/tests/startup.spec.ts`, `trusted-hosts.spec.ts`, `web-app.spec.ts`) | Workspace proxy-auth gate: `--proxy-auth` CLI flag conditionally short-circuits cookie auth (`authorizeIndex`/`isAuthenticated` → `return true`) and skips the `/api` browser-trust fence (`isTrustedApiRequest` keeps the Host/trustedHosts check, drops Sec-Fetch-Site/Origin) when a Set-Cookie-stripping reverse proxy fronts the listener; `__DSH_PROXY_AUTH__` page global makes client-side `isLoopback` follow suit; without the flag the auth path is identical to the official base (opt-in, not unconditional) |
 
 Audit check (AC9): after `apply.sh`, `git -C <worktree> diff --stat` must equal the
 table's file set — nothing more, nothing less. The patch list is one list for both
 platforms (D7 is platform-independent product logic; the packaging patches
 linux-support and windows-brand both apply on either chain's worktree). Verified:
-33 files changed, 386 insertions(+), 156 deletions(-) — D1–D5's 21 (packaging
+46 files changed, 618 insertions(+), 184 deletions(-) — D1–D5's 21 (packaging
 chain + platform types) + D2/D3/D4/D5's source files + D6's 6 + D7's two
 (`packages/boot/plugin-manager/src/index.ts` and
 `packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx`) + D8's
@@ -78,11 +92,16 @@ deletions)
 (D11 also edits main.ts and the spec, files already in the set)
 + D12's `apps/desktop/installer/aishell-path.nsh` (new file; the other
 three D12 files — main.ts, prepare-cli.ts, installer.nsh — are already counted
-under their earlier patches). apply.sh aborts loud on a pristine-tag worktree if any
+under their earlier patches)
++ D13's five new connection-src files
+(`packages/client/connection/src/browser-auth.ts`, `api-request-trust.ts`,
+`rpc-host.ts`, `index.ts`, `client/index.ts`) and six web-app files already in
+no earlier patch's set but D13 introduces
+(`packages/bundle/web-app/src/startup.ts`, `index.ts`, `cordis.patch.yml` +
+the three test files). apply.sh aborts loud on a pristine-tag worktree if any
 patch's forward-check fails (the silent-skip that lost D7 from the Windows list
 and D6's locale hunk in alpha.2 is closed by that guard plus `.gitattributes`
 pinning `*.patch`/`apply.sh` to LF).
-
 Deletion path (A4 direction): each of D1–D5 dies alone the day the official base provides
 its capability (Linux support → D1; a real ambient-env injection mechanism → D4 could
 move to the installer; an official preinstall hook → D5). D6 is different — it is a
@@ -114,3 +133,8 @@ D12 dies the day the upstream ships a Windows auto-install of its CLI command
 (an NSIS PATH registration in `customInstall` + a menu-less model) — then the
 gate narrowing, the `aishell.cmd` rename, and the PATH macros all retire in
 favor of the upstream's own install-time command registration.
+D13 dies the day the upstream ships an official proxy-auth mode (a built-in flag
+that skips cookie auth + the browser fence under a trusted reverse proxy), or
+when the Workspace deployment moves to a proxy that preserves `Set-Cookie`
+headers — then the conditional gate retires entirely and the unconditional
+short-circuit the environment patches used is no longer needed.
