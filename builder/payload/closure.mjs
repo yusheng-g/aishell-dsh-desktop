@@ -302,8 +302,6 @@ function packTgz(dir, name, version, outDir) {
   const produced = existsSync(join(outDir, file)) ? file
     : existsSync(join(outDir, unscoped)) ? unscoped : undefined
   if (produced === undefined) throw new Error(`npm pack produced no archive for ${name} (expected ${file})`)
-  EXISTS_BEFORE_PACK.add(file)
-  EXISTS_BEFORE_PACK.add(unscoped)
   if (produced !== file) {
     cpSync(join(outDir, produced), destination)
     rmSync(join(outDir, produced))
@@ -319,8 +317,14 @@ function sha256(file) {
 const inFiles = readdirSync(IN_DIR).filter(f => f.endsWith('.tgz'))
 if (inFiles.length === 0) throw new Error(`no tgz in ${IN_DIR} — see builder/payload/in/PAYLOAD-IN.md`)
 mkdirSync(OUT_DIR, { recursive: true })
-/** Files present in OUT_DIR before any store packing; used to spot fresh archives. */
-const EXISTS_BEFORE_PACK = new Set(readdirSync(OUT_DIR))
+// Clean slate: OUT_DIR is this script's exclusive output, and the builder's
+// post-build copies it wholesale into the artifact — a superseded-version tgz
+// left over from an earlier pin rides along as dead weight (shipped exactly
+// that way in the first alpha.11 cut: 7 stale 0.0.2 tgz under a manifest that
+// only names 0.0.3, functional but unverified drift). The preinstall module
+// travels in here too and is copied back below, so wiping is safe — everything
+// the dir needs is re-derived from IN_DIR and the store.
+for (const stale of readdirSync(OUT_DIR)) rmSync(join(OUT_DIR, stale), { recursive: true, force: true })
 
 const index = buildStoreIndex(REPO)
 const pluginEntries = []
