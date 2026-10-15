@@ -17,11 +17,18 @@ external deps: `@modelcontextprotocol/server`, `adm-zip`, `jsonpath-plus`,
 from 2.0.0 are silent, so after regenerating the payload confirm the
 `@napi-rs/keyring` closure entry is 2.1.x, not the previous 2.0.0.
 
-The server pin is `0.0.1` (the release line), not the later 0.0.2+ releases:
-0.0.1 is byte-identical to the last beta (0.0.1-beta.9) apart from the version
-field — no dependency delta, no change to the paths the plugin uses — while
-0.0.2+ add an HTTP transport mode the plugin does not use plus a new
-`@modelcontextprotocol/node` dependency (a larger closure for zero gain).
+The server pin is `0.0.4` (npm latest, the latest formal release; policy
+decision 2026-10-15: pin the newest formal release even when the plugin
+does not use the new capabilities yet). What 0.0.1→0.0.4 changed: 0.0.2
+added a product-documentation pointer to the server instructions; 0.0.3
+and 0.0.4 added an HTTP transport mode (`--transport http`) the plugin
+never selects — it spawns the server with no arguments over stdio —
+plus a new `@modelcontextprotocol/node` dependency (which itself pulls
+`@hono/node-server` and `hono`; both small, both shipped in the
+closure). The store-resolution requirement: the plugins repo's
+devDependencies carry `@modelcontextprotocol/node` at the exact server
+version so the pnpm store can satisfy the closure walk — bump that
+devDependency in lockstep with every server version bump.
 
 Current pin — the plugins repo's `fix/hero-workspace-picker-shadow` rebased
 onto main (Web-Ton/aishell-dsh-plugins @ c681014, i.e. team/main cb525e7 + the
@@ -61,7 +68,7 @@ to the OBS channel.
 | @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.2 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.2.tgz |
 | @huaweidevtools/aishell-dsh-llm | 0.0.2 | huaweidevtools-aishell-dsh-llm-0.0.2.tgz |
 | @huaweidevtools/aishell-dsh-ops-deploy | 0.0.2 | huaweidevtools-aishell-dsh-ops-deploy-0.0.2.tgz |
-| @huaweidevtools/mcp-huaweicloud-ops-deploy | 0.0.1 | huaweidevtools-mcp-huaweicloud-ops-deploy-0.0.1.tgz |
+| @huaweidevtools/mcp-huaweicloud-ops-deploy | 0.0.4 | huaweidevtools-mcp-huaweicloud-ops-deploy-0.0.4.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
 directory and update the table above. The server tgz comes from
