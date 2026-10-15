@@ -233,7 +233,7 @@ aishell/latest/<同名两套>                              ← 指向最新版;i
 |------|------|------|
 | A1 | 原型打通:builder 最小版(官方链 + asar 资产替换带压缩 + payload 注入 + 预装器) | 出一个 linux-x64 安装包,过 §4 验证 1-4 |
 | A2 | dist 仓成型:资产/插件/合规/预装器归拢,发 v1.0.0 | dist 独立发版跑通 |
-| A3 | 更新 feed 接入(electron-updater,指向自有 OBS) | 用户侧自动更新可用 |
+| A3 | **自有更新器**(发现+下载+安装全自有,2026-10-15 定案):feed 元数据在自有 OBS,安装复用 install.sh 链;仅继承官方"不打扰"体验语义,不依赖 electron-updater(底座替换前置下的底座无关设计) | 用户侧自动更新可用 |
 | A4 | (触发式)上游支持 Linux 时删 patch | D=0 终态 |
 | A5 | CLI 形态:`aishell` 启动器(官方 CLI 入口 + DSH_HOME 注入)+ 预装双 profile(desktop + web)+ 与 `dsh` 共存验收 | `aishell` 命令可用,插件/凭据与桌面等价,同机与 dsh 双跑互不干扰。**2026-10-13 落地**(任务 `.trellis/tasks/10-13-a5-cli-form/`):启动器为产物级文件(`builder/launcher/aishell` → `resources/aishell-launcher/`),每次调用跑同一预装器模块(web profile 预种子 + spec 漂移健康检查 + profile 锁);桌面/CLI 同 HOME 双 profile 实测共存;官方 Linux 无 PATH 机制,自写启动器(官方 macOS 模板 exec 路径在 Linux 是坏的,实测),官方将来支持时两命令天然并存 |
 | A6 | Web 形态(地基=A5):官方 web 服务 + 品牌一致;功能等价优先 | 浏览器访问本地服务,华为云模型/凭据/插件可用,品牌观感与桌面一致 |
@@ -288,10 +288,10 @@ aishell/latest/<同名两套>                              ← 指向最新版;i
 
 **供应链完整性(补 R10)**:
 - 发布产物附 `SHA256SUMS`(全文件清单),安装脚本**强制校验**后才解压安装(现在缺这环);
-- 公开读渠道阶段,这是主要防线;接入签名后升级:Windows 签名链 + macOS 公证 + 更新 feed 签名(electron-updater 自带校验),构建器在 A3 阶段统一接。
+- 公开读渠道阶段,这是主要防线;接入签名后升级:Windows 签名链 + macOS 公证 + 更新通道签名,构建器统一接。
 
 **更新通道安全(A3 后)**:
-- feed 托管自有 OBS,HTTPS;electron-updater 的签名校验开启(防 feed 被篡改投放恶意包);
+- feed 托管自有 OBS,HTTPS;完整性以 sha256 为基线,签名(C2 证书到位后)作为增量补强——防 feed 被篡改投放恶意包;
 - 更新策略尊重官方的"任务运行中不打断"语义(官方已有该逻辑,零改动继承)。
 
 **用户全程体验(不止首启)**:
@@ -363,6 +363,8 @@ aishell/latest/<同名两套>                              ← 指向最新版;i
 > - `aishell` 命令语义变更:PATH 命令 = CLI 入口(与官方 macOS 对 `dsh` 的分配同构),桌面走图标;README 成对写明升级后的行为变更;
 > - 验证电池再扩容:在线 24 项(14 项存量 + 8 项 cli-form 含 offline netns 变体 + 2 项 restore 计入)、断网 22 项;顺带修复 verify.sh 两个存量缺陷(brand 段残缺 worktree 无声终止电池、bundle 相邻词 case glob 永不匹配——详见任务 journal)。
 > - 首真机实测补充(用户发现):web 形态首启有官方"预览版说明"弹窗(DeepSeek 社区文案,D3 管不到的 Host web 页组件)——抑制走弹窗自身跳过机制(预装器预置 `ui-settings-general` 确认状态,与遥测合规同层),产物级;官方将来 bump 版本字面量时该行过期、新弹窗再现,由 verify 的 welcome 检查暴露。渲染层行为是电池盲区(无头模式不加载客户端页面),首次真人过屏不可省。
+
+> 后续修订(2026-10-15,A3 更新器定案):electron 后续可能被替换(用户决策),更新能力因此必须底座无关——A3 从"electron-updater 接入"改为**自有更新器**(发现+下载走通用 HTTP+sha256,安装复用 install.sh;官方"发现提示/退出即升级/任务不打断"作为体验基准被继承,机制不被依赖)。签名后置:先具备无签名升级(sha256 基线),证书(C2)到位后作增量补强。
 
 > 后续修订(2026-10-14,D11 Linux 自绘窗口外观,任务 linux-chrome-theme-follow):
 > - 用户实测反馈(0.0.1-alpha.7):Linux 切换应用内外观时,系统画的标题栏与原生菜单栏不跟随主窗口配色。根因:官方底座对 win32 有完整自绘标题栏机制(hidden + overlay + 渲染层量色 IPC + 页面内菜单),Linux 无分支,拿到的是系统默认边框;
