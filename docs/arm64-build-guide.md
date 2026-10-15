@@ -149,6 +149,20 @@ Electron 不用手动预取:`ELECTRON_MIRROR` 默认走 npmmirror,arm64 zip 实�
 
 ## 6. 构建
 
+**构建前必做:x64 侧同步检查(双架构一致性)**。本机是三仓独立
+clone,不会自动跟随 x64 构建机的进度;x64 侧换了 payload 钉定
+(插件 tgz / MCP server 版本)或修了 preinstall/构建脚本后,这里
+若不拉最新,会打出**插件版本与 x64 不一致的分裂产物**——不报
+错、不失败,静默分裂,最隐蔽。检查三步:
+
+```bash
+cd /root/project/aishell-dsh-desktop
+git fetch origin && git status -sb        # 看 twb 是否落后 origin/twb,落后则 git merge --ff-only
+git log -1 --oneline                      # 记下本次构建的 commit(发布说明里要写)
+grep -A2 'mcp-huaweicloud-ops-deploy' builder/payload/in/PAYLOAD-IN.md | head -3
+# 对照 x64 侧发布说明钉的版本;不一致 = 还没同步,先 fetch 再说
+```
+
 ```bash
 cd /root/project/aishell-dsh-desktop
 node builder/cli.mjs --dist <版本> --target linux-arm64
@@ -282,24 +296,29 @@ aishell web & curl -sI http://127.0.0.1:<port>   # HTTP 303/401 = 鉴权流正�
 | 无 X server | `Trace/breakpoint trap` | `xvfb-run -a` |
 | xvfb × netns 冲突 | 离线验证起不来 | 拆开跑;沙箱禁 unshare 属环境限制 |
 
-## 11. 五条流程铁律
+## 11. 六条流程铁律
 
-1. **worktree 里的修复必须当场固化进 D-set 补丁**。每改一处 worktree 代码,
+1. **构建前先做 §6 的 x64 同步检查**。本机三仓独立 clone,
+   x64 侧的 payload 钉定变更(preinstall 修复、插件/MCP 版本)
+   不会自动到达这里;不检查就构建 = 静默打出与 x64 插件版本
+   不一致的分裂产物,不报错、不失败,只在用户侧表现为
+   "同一个 alpha 号两台机器行为不同"。
+2. **worktree 里的修复必须当场固化进 D-set 补丁**。每改一处 worktree 代码,
    同步问一句"这个改动活在哪个补丁里?"——裸改动会在下次 dset apply 重建
    worktree 时无声消失,"上次明明能过"的诡异故障就是这么来的。活案例:
    `desktopTargetPlatform` 的 arch 映射,首次构建时只在 worktree 手修
    (当时初版 linux-support 补丁只改了 platform 没改 arch),alpha.7 蒙混
    过关;alpha.8 重置重放补丁链,冒烟测试 `assert 'arm64' !== 'x64'`
    当场复发——规则本身犯过规则警告的错,靠重放才抓回来;
-2. **日志成功 ≠ 产物正确**。验收要验落盘的产物,用独立于生产方的工具
+3. **日志成功 ≠ 产物正确**。验收要验落盘的产物,用独立于生产方的工具
    (Electron 原生读取 / sha256 审计);
-3. **二进制格式 bug 用最小复现定位**。大系统里找不到的错位,构造 3 文件的
+4. **二进制格式 bug 用最小复现定位**。大系统里找不到的错位,构造 3 文件的
    mini 样本十分钟就能暴露规律。
 
-4. **rebase 前先提交本地工作**。工作区裸改动去 rebase 远端新提交是自找
+5. **rebase 前先提交本地工作**。工作区裸改动去 rebase 远端新提交是自找
    冲突;先 commit(哪怕是 WIP),rebase 就只剩自动重放。arm64 线多次
    rebase 远端(D10、D11、launcher 端口修复)全因本地已提交而零冲突。
 
-5. **给 CLI 传重复 flag 前先查它的解析行为**。commander 5 的同名 flag
+6. **给 CLI 传重复 flag 前先查它的解析行为**。commander 5 的同名 flag
    只留最后一个(见 §6 品牌替换第一层坑);起个 3 行 `program.parse` 测试
    脚本验证,比读源码快。"工具静默吞参数"这类行为是三层坑的地基。
