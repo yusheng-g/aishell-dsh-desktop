@@ -30,23 +30,36 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the plugins repo's `fix/hero-workspace-picker-shadow` rebased
-onto main (Web-Ton/aishell-dsh-plugins @ c681014, i.e. team/main cb525e7 + the
-hero workspace-picker un-shadowing fix, branch state 2026-10-15, built for the
-dist release that verifies the hero dropdown fix): the 0.0.2 release line —
-the credentials hero chip moved off `conversation.hero.workspace` into
+Current pin — the plugins repo's `fix/brand-deepseek-residue` rebased onto
+main after PR #17 (Web-Ton/aishell-dsh-plugins @ accf641, i.e. team/main
+fbb7a26 + the brand-residue fix, branch state 2026-10-15, PR #18 OPEN at
+packing time, built for the dist release 0.0.1-alpha.11): the 0.0.3 release
+line — all seven packages move together, but the only code change over the
+0.0.2 pin is the brand plugin's three runtime shadows (favicon-shadow,
+running-mark-shadow, running-text-shadow in aishell-brand): the web-surface
+DeepSeek residues reported by the user on 2026-10-15 — the whale tab icon,
+the running-status whale tail, and the "深度求索中 / Deep diving" copy, all
+baked into the digest-protected dsh tree with no slot to occupy. Pack-to-
+the-commit law unchanged: pnpm build emits the bundles and client d.ts
+files, scripts/aggregate.mjs regenerates the bundle patch, pnpm pack
+produces the tarballs; the same commands were run on accf641 (typecheck
+pass, 269 tests pass, lint 0 errors). The server stays at 0.0.4; the PR #17
+devDependency (`@modelcontextprotocol/node` 2.0.0, in the store since the
+alpha.10 build) rides along through the rebase.
+
+Previous pin — the 0.0.2 line (Web-Ton/aishell-dsh-plugins @ c681014,
+`fix/hero-workspace-picker-shadow` rebased onto team/main cb525e7, branch
+state 2026-10-15, shipped as dist release 0.0.1-alpha.10): the credentials
+hero chip moved off `conversation.hero.workspace` into
 `conversation.input.dock` (restores the official WorkspacePicker), llm image
-input + gateway model-not-found code + config-edit-without-restart, ops-deploy
-realigned to the workspace version. The same 0.0.2 line was first pinned from
-plain team/main cb525e7 (wangzhaosen, dist commit d269e6c6) without the hero
-fix — this pin supersedes it with the fix included. Pack-to-the-commit law
-unchanged: pnpm build emits the bundles and client d.ts files,
-scripts/aggregate.mjs regenerates the bundle patch, pnpm pack produces the
-tarballs; the same commands were run on c681014 (typecheck pass, 243 tests
-pass). The 0.0.2 bump's three LLM fixes over 0.0.1: the gateway's
-model-not-found recognized by its published code (b5dee0e), config edits
-reach the adapter without a restart (2e49b71), image input carried while an
-unconfigured route stops being misreported (3e6cbad).
+input + gateway model-not-found code + config-edit-without-restart,
+ops-deploy realigned to the workspace version. The same 0.0.2 line was first
+pinned from plain team/main cb525e7 (wangzhaosen, dist commit d269e6c6)
+without the hero fix — that pin superseded it with the fix included. The
+0.0.2 bump's three LLM fixes over 0.0.1: the gateway's model-not-found
+recognized by its published code (b5dee0e), config edits reach the adapter
+without a restart (2e49b71), image input carried while an unconfigured route
+stops being misreported (3e6cbad).
 
 History — the 0.0.1 pin (plugins repo main after PR #15, 3ac7fba, branch
 dist/pin-0.0.1-alpha.6, shipped as dist release 0.0.1-alpha.5): the 0.0.1
@@ -61,13 +74,13 @@ to the OBS channel.
 
 | Package | Version | File |
 |---|---|---|
-| @huaweidevtools/aishell-dsh-base | 0.0.2 | huaweidevtools-aishell-dsh-base-0.0.2.tgz |
-| @huaweidevtools/aishell-dsh-brand | 0.0.2 | huaweidevtools-aishell-dsh-brand-0.0.2.tgz |
-| @huaweidevtools/aishell-dsh-client-credentials | 0.0.2 | huaweidevtools-aishell-dsh-client-credentials-0.0.2.tgz |
-| @huaweidevtools/aishell-dsh-credentials-store | 0.0.2 | huaweidevtools-aishell-dsh-credentials-store-0.0.2.tgz |
-| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.2 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.2.tgz |
-| @huaweidevtools/aishell-dsh-llm | 0.0.2 | huaweidevtools-aishell-dsh-llm-0.0.2.tgz |
-| @huaweidevtools/aishell-dsh-ops-deploy | 0.0.2 | huaweidevtools-aishell-dsh-ops-deploy-0.0.2.tgz |
+| @huaweidevtools/aishell-dsh-base | 0.0.3 | huaweidevtools-aishell-dsh-base-0.0.3.tgz |
+| @huaweidevtools/aishell-dsh-brand | 0.0.3 | huaweidevtools-aishell-dsh-brand-0.0.3.tgz |
+| @huaweidevtools/aishell-dsh-client-credentials | 0.0.3 | huaweidevtools-aishell-dsh-client-credentials-0.0.3.tgz |
+| @huaweidevtools/aishell-dsh-credentials-store | 0.0.3 | huaweidevtools-aishell-dsh-credentials-store-0.0.3.tgz |
+| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.3 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.3.tgz |
+| @huaweidevtools/aishell-dsh-llm | 0.0.3 | huaweidevtools-aishell-dsh-llm-0.0.3.tgz |
+| @huaweidevtools/aishell-dsh-ops-deploy | 0.0.3 | huaweidevtools-aishell-dsh-ops-deploy-0.0.3.tgz |
 | @huaweidevtools/mcp-huaweicloud-ops-deploy | 0.0.4 | huaweidevtools-mcp-huaweicloud-ops-deploy-0.0.4.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
