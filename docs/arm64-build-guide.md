@@ -3,7 +3,8 @@
 > 读者:在原生 arm64 机器上搭建 AI Shell 构建环境、出 `linux-arm64` 包的同事。
 > 基线:openEuler 22.03 LTS(aarch64,glibc 2.34)。首次实战:0.0.1-alpha.7,
 > 在线验证 14/14 + CLI 电池 24/24 全绿;二次实战:0.0.1-alpha.8(D10 菜单
-> i18n + D11 自绘 chrome 入包),14/14 + 25/25。
+> i18n + D11 自绘 chrome 入包),14/14 + 25/25;三次实战:0.0.1-alpha.11
+> (D12 + 插件线 0.0.3/MCP 0.0.4,首上 OBS),14/14 + 25/25。
 > 姊妹文档:[builder/BUILD-ENV.md](../builder/BUILD-ENV.md)(x64 机经验与镜像预取总论)、
 > [docs/windows-build-design.md](windows-build-design.md)(Windows 线)。
 >
@@ -93,6 +94,30 @@ ls node_modules/.pnpm | grep keyring     # 应见 @napi-rs+keyring-linux-arm64-g
 ```bash
 pnpm add @napi-rs/keyring-linux-arm64-musl   # 若版本对不上 lock,用 npm tarball 手动解压进 store
 ```
+
+**插件仓 pin 更新后的闭包缺口(实测,比 musl 更隐蔽)**:dist 仓
+`builder/payload/in/` 里 vendored 的插件 tgz 升版后(如 MCP 0.0.1→0.0.4),
+新 tgz 的**传递依赖**也要在插件仓 store 里,而插件仓没有任何包引用它们
+——`pnpm install` 判定"无事可做",1 秒结束,什么都不补。构建时
+closure.mjs 报 `closure package not in store: @modelcontextprotocol/node`。
+诊断与补法(通用流程):
+
+```bash
+# 1) 看新 tgz 要什么(注意 semver 范围,latest 未必满足 ^)
+tar xzf builder/payload/in/<新包>.tgz -C /tmp/p && cat /tmp/p/package/package.json
+# 2) 对照 store 找缺谁
+ls ../aishell-dsh-plugins/node_modules/.pnpm/ | grep -F <依赖名>
+# 3) 从 npmmirror 拉 tgz(SCOPED 包 URL 的斜杠要转义成 /-/,不能原样拼)
+#    并递归补齐传递依赖;版本必须满足 ^ 范围(npm view versions 挑)
+# 4) 按 pnpm store 布局放入: <scope>+<name>@<ver>/node_modules/<scope>/<name>/
+# 5) 重跑 closure 单独验证(比整链构建快得多):
+rm -rf builder/payload/out && node builder/payload/closure.mjs --target linux-arm64
+```
+
+alpha.11 实测:`@modelcontextprotocol/node@2.1.1` 连带 `hono@4.13.13` +
+`@hono/node-server@1.19.9`(注意 ^1.19.9 时 latest 2.1.5 **不**满足,要挑
+1.x 最新)三个包手放入 store 后 closure 通过(8 插件 + 26 闭包,+2 与提交
+说明吻合)。
 
 ## 5. 冷缓存预取(首次必做;以后构建 ~10 分钟)
 
@@ -243,7 +268,12 @@ xvfb-run -a bash builder/verify/verify.sh /tmp/arm-test/linux-unpacked
   沙箱环境若禁止 `unshare --net`(需 CAP_SYS_ADMIN),这是**环境限制而非
   构建缺陷**,结果里如实标注即可;
 - asar 内容不要只信 asar CLI 的 extract(读写对称错误会自洽)——verify
-  已内置 Electron 原生读取 + integrity SHA256 审计双保险。
+  已内置 Electron 原生读取 + integrity SHA256 审计双保险;
+- **smoke 180s 超时先查 app 日志里的安全检查**:`.credentials.yaml is
+  readable beyond its owner (mode 750)` 是产品**故意**的拒绝启动(凭据
+  文件权限超过 600)——开发机上跑过旧版测试留下的凭据文件可能带着 750,
+  新包验证时炸 smoke。`chmod 600 ~/.aishell/.credentials.yaml` 即过(alpha.11
+  实测:11 个插件连锁 waiting 的根因全是它一个)。
 
 ## 8. 安装合同:verify 全绿 ≠ 装得上
 
@@ -304,8 +334,11 @@ aishell web & curl -sI http://127.0.0.1:<port>   # HTTP 303/401 = 鉴权流正�
 | GitHub 大文件截断 | sha256 对不上 | wget 重试,**以校验和为完成标准** |
 | 无 X server | `Trace/breakpoint trap` | `xvfb-run -a` |
 | xvfb × netns 冲突 | 离线验证起不来 | 拆开跑;沙箱禁 unshare 属环境限制 |
+| **环境被外部重置**(沙箱重建/换机) | node 回 v22、`libnspr4.so not found`、`xvfb-run: No such file` 三连挂 | 按 §2/§3 重建(Node 24 + 17 库 + ldconfig + xvfb);**每次开构建前 `node --version` 体检** |
+| 凭据文件权限宽 | smoke 180s 超时,app 日志见 `mode 750` | `chmod 600 ~/.aishell/.credentials.yaml`(产品故意的安全行为) |
+| 插件 pin 升版,传递依赖缺 | `closure package not in store: <新依赖>` | 见 §4 闭包缺口流程(tgz 手放入 store) |
 
-## 11. 六条流程铁律
+## 11. 七条流程铁律
 
 1. **构建前先做 §6 的 x64 同步检查**。本机三仓独立 clone,
    x64 侧的 payload 钉定变更(preinstall 修复、插件/MCP 版本)
@@ -331,3 +364,10 @@ aishell web & curl -sI http://127.0.0.1:<port>   # HTTP 303/401 = 鉴权流正�
 6. **给 CLI 传重复 flag 前先查它的解析行为**。commander 5 的同名 flag
    只留最后一个(见 §6 品牌替换第一层坑);起个 3 行 `program.parse` 测试
    脚本验证,比读源码快。"工具静默吞参数"这类行为是三层坑的地基。
+
+7. **`pnpm install` "Done in 1s" ≠ 补齐了依赖**。插件仓不引用的传递
+   依赖,vendored tgz 升版后要靠 store 直查(`ls node_modules/.pnpm/`)——
+   1 秒结束只是"你声明的依赖都好了",不是"closure 需要的都在"。构建失败
+   先分辨**环境层**(node 版本/库缺失/工具没了)还是**代码层**:alpha.11
+   一天内三连挂(v22、libnspr、xvfb)全是沙箱被外部重置,一次 `node
+   --version` + `which xvfb-run` 体检能提前十分钟发现。
