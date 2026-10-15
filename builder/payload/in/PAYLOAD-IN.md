@@ -30,7 +30,33 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — plugins repo PR #19 head, second cut (Web-Ton/
+Current pin — plugins repo main after PR #19 merged, plus the owner's
+follow-up (Web-Ton/aishell-dsh-plugins @ 7539298, team/main state
+2026-10-15 21:50, packed for the clean alpha.12 rebuild that supersedes
+the two pre-merge OBS-uploaded test cuts): still the 0.0.3 line, version
+table and server pin (0.0.4) unchanged. Two changes over the 4c2668a
+test cut: adb8abb merged PR #19 itself (the row status dot, unchanged
+from the force-updated head), and 7539298 (owner, post-merge same
+evening) landed three llm-surface changes following what the gateway now
+publishes — listModels/resolveModel prefer the wire `name` field with
+id fallback (`name: m.name ?? m.id`, matching the official adapters),
+the agent-default-model override moves from the literal `glm-5.3-flash`
+catalog entry to the reserved `trial` alias (the synchronous Config
+getter cannot enumerate the dynamic catalog; a real id coupled every
+fresh session to one gateway entry — the day it drops, first messages
+fail with AISHELL.1004), and the provider display name unifies in
+provider-name. Gates on 7539298: typecheck pass, 276 tests pass (274 +
+2 new gateway specs), lint 0 errors (76 warnings). Tarball delta vs the
+4c2668a cut, all explained: llm CHANGED (adapter/types/listModels name
+mapping — verified in the unpacked bundle), base CHANGED (aggregate.yml
++ cordis.patch.yml carry the trial default; content verified), the
+other five IDENTICAL. This is the OBS channel's alpha.12
+commit-of-record: the two earlier cuts (966e430, 4c2668a, pre-merge
+branch states) are superseded.
+
+Current pin (superseded by the merged-main 7539298 rebuild above, was
+the second OBS alpha.12 upload) — plugins repo PR #19 head, second cut
+(Web-Ton/
 aishell-dsh-plugins @ 4c2668a, `feat/models-row-status-dot` force-updated
 on main 45d400e, branch state 2026-10-15, packed for the alpha.12 rebuild
 that supersedes the same version's first OBS-uploaded cut): still the 0.0.3
@@ -48,10 +74,7 @@ just the first (a re-render leaving a second copy gets both). Gates on
 errors (76 warnings). Tarball delta vs the first cut, all explained: llm
 CHANGED (client.js + provider-row-shadow.d.ts only), base CHANGED
 (aggregate dependency-key ordering again, content verified equal), the
-other five IDENTICAL. Still a pre-merge test cut by explicit decision
-(user, 2026-10-15, reaffirmed for the rebuild): if review amends the PR
-again, the amended pin supersedes this one and the OBS channel should
-carry the merged result, not this branch state.
+other five IDENTICAL. Superseded by the merged-main rebuild above.
 
 Current pin (superseded by the 4c2668a rebuild above, was the first
 alpha.12 OBS upload) — plugins repo PR #19 head (Web-Ton/
