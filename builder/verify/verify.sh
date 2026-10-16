@@ -23,6 +23,11 @@
 #   3 brand       — no official identity strings in the shell asar bundle
 #   4 compliance  — profile patch layer carries the three telemetry disables
 #   5 restore     — crash-recovery deselection auto-restored on relaunch
+#   proxy-auth    — D13: --proxy-auth flag gates cookie-auth short-circuit + API
+#                   fence skip; without the flag the auth path is identical to
+#                   the official base (V-proxy-flag-absent, V-proxy-flag-present,
+#                   V-proxy-api-cross-site, V-proxy-host-fence, V-proxy-settings,
+#                   V-proxy-local-parity)
 #   upgrade       — (--previous) profile seeded by the old build carries no
 #                   retired-scope leftovers
 #   dset-audit    — (builder-side, printed as a reminder, not run here)
@@ -323,7 +328,128 @@ for row in session-telemetry-otel desktop-product-telemetry product-analytics; d
   fi
 done
 
-note "== result: $PASS passed, $FAIL failed =="
+# ---- proxy-auth (D13): --proxy-auth flag gates cookie-auth short-circuit ----
+# The Workspace WAF strips Set-Cookie, breaking the token→Cookie exchange.
+# D13 adds a conditional --proxy-auth flag: with it, authorizeIndex and
+# isAuthenticated short-circuit (return true) and isTrustedApiRequest skips
+# the Sec-Fetch-Site/Origin browser fence while keeping the Host/trustedHosts
+# authority check. Without the flag, the auth path is identical to the base.
+# These checks exercise the CLI web form (not the desktop app, whose
+# dsh-app:// + ownsHost path never touches cookie auth).
+
+# V-proxy-flag-absent: without --proxy-auth, the standard token→Cookie flow is
+# intact — an unauthenticated /api request is rejected with 401 (cookie required).
+# V-proxy-flag-present: with --proxy-auth, the same unauthenticated /api request
+# is accepted (200/2xx) — cookie auth short-circuited.
+# V-proxy-api-cross-site: with --proxy-auth, a cross-authority API request (fake
+# Sec-Fetch-Site: cross-site) is accepted — the browser fence is skipped.
+# V-proxy-host-fence: with --proxy-auth, a request whose Host header is not in
+# trustedHosts is still rejected (403) — the Host authority fence stays on.
+# V-proxy-settings: with --proxy-auth, the page injects __DSH_PROXY_AUTH__ so
+# client-side isLoopback returns true (settings persist without a real loopback).
+# V-proxy-local-parity: without --proxy-auth on a loopback bind, isLoopback is
+# already true (the flag changes nothing locally).
+
+# CLI_LAUNCHER must exist before the proxy sections use it (D13 added those
+# sections ABOVE the cli-form section where it was originally defined — with
+# set -u the use-before-define aborted the whole battery at line 336).
+CLI_LAUNCHER="$APP/resources/aishell-launcher/aishell"
+
+PROXY_LOG="$(mktemp /tmp/aishell-verify-proxy-XXXXXX)"
+(env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$CLI_LAUNCHER" web --no-open --proxy-auth --trusted-host 127.0.0.1 >"$PROXY_LOG" 2>&1 &)
+PROXY_DEADLINE=$((SECONDS + 120))
+until grep -qE "dsh web: http|EADDRINUSE" "$PROXY_LOG" 2>/dev/null; do
+  [ $SECONDS -ge $PROXY_DEADLINE ] && break
+  sleep 3
+done
+PROXY_URL="$(grep -m1 -o 'dsh web: http[^ ]*' "$PROXY_LOG")"
+if [ -n "$PROXY_URL" ]; then
+  PROXY_API="$(printf '%s\n' "$PROXY_URL" | sed 's|^dsh web: http://||; s|/.*||; s|?.*||')"
+  PROXY_PORT="$(printf '%s\n' "$PROXY_API" | sed 's|.*:||')"
+
+  # V-proxy-flag-present: unauthenticated /api request accepted (no cookie, no token).
+  PROXY_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "http://$PROXY_API/api/pluginManager/listBundles" \
+    -H 'content-type: application/json' \
+    -d '{"type":"client-request","rpcId":"vp1","method":"pluginManager/listBundles","payload":{"args":{}}}' 2>/dev/null || echo 000)"
+  if [ "$PROXY_STATUS" = "200" ]; then
+    ok "proxy-auth: unauthenticated /api accepted with --proxy-auth ($PROXY_STATUS)"
+  else
+    bad "proxy-auth: unauthenticated /api rejected with --proxy-auth ($PROXY_STATUS, expected 200)"
+  fi
+
+  # V-proxy-api-cross-site: cross-site Sec-Fetch-Site still accepted (fence skipped).
+  CROSS_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "http://$PROXY_API/api/pluginManager/listBundles" \
+    -H 'content-type: application/json' \
+    -H 'Sec-Fetch-Site: cross-site' \
+    -H "Origin: http://evil.example" \
+    -d '{"type":"client-request","rpcId":"vp2","method":"pluginManager/listBundles","payload":{"args":{}}}' 2>/dev/null || echo 000)"
+  if [ "$CROSS_STATUS" = "200" ]; then
+    ok "proxy-auth: cross-site API accepted with --proxy-auth (browser fence skipped)"
+  else
+    bad "proxy-auth: cross-site API rejected with --proxy-auth ($CROSS_STATUS, expected 200)"
+  fi
+
+  # V-proxy-host-fence: a request with an untrusted Host is still rejected (403).
+  # The Host/trustedHosts authority check stays on even under --proxy-auth.
+  HOST_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "http://$PROXY_API/api/pluginManager/listBundles" \
+    -H 'content-type: application/json' \
+    -H "Host: evil.example:9999" \
+    -d '{"type":"client-request","rpcId":"vp3","method":"pluginManager/listBundles","payload":{"args":{}}}' 2>/dev/null || echo 000)"
+  if [ "$HOST_STATUS" = "403" ] || [ "$HOST_STATUS" = "404" ]; then
+    ok "proxy-auth: untrusted Host rejected under --proxy-auth ($HOST_STATUS, Host fence stays on)"
+  else
+    bad "proxy-auth: untrusted Host accepted under --proxy-auth ($HOST_STATUS, expected 403/404)"
+  fi
+
+  # V-proxy-settings: __DSH_PROXY_AUTH__ injected into the served page.
+  PAGE_HTML="$(curl -sS "http://$PROXY_API/" 2>/dev/null || true)"
+  if printf '%s' "$PAGE_HTML" | grep -q '__DSH_PROXY_AUTH__'; then
+    ok "proxy-auth: __DSH_PROXY_AUTH__ page global injected"
+  else
+    bad "proxy-auth: __DSH_PROXY_AUTH__ not found in served page"
+  fi
+else
+  bad "proxy-auth: web never became ready with --proxy-auth (see $PROXY_LOG)"
+fi
+pkill -f "aishell web --no-open --proxy-auth" 2>/dev/null || true
+rm -f "$PROXY_LOG"
+
+# V-proxy-flag-absent: without --proxy-auth, unauthenticated /api is rejected (401).
+# Reuse the standard web form (no --proxy-auth). The cli-form block above may
+# have already launched a web instance; use a fresh port to avoid conflicts.
+NOPROXY_LOG="$(mktemp /tmp/aishell-verify-noproxy-XXXXXX)"
+(env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$CLI_LAUNCHER" web --no-open --port 0 >"$NOPROXY_LOG" 2>&1 &)
+NOPROXY_DEADLINE=$((SECONDS + 120))
+until grep -qE "dsh web: http|EADDRINUSE" "$NOPROXY_LOG" 2>/dev/null; do
+  [ $SECONDS -ge $NOPROXY_DEADLINE ] && break
+  sleep 3
+done
+NOPROXY_URL="$(grep -m1 -o 'dsh web: http[^ ]*' "$NOPROXY_LOG")"
+if [ -n "$NOPROXY_URL" ]; then
+  NOPROXY_API="$(printf '%s\n' "$NOPROXY_URL" | sed 's|^dsh web: http://||; s|/.*||; s|?.*||')"
+  # Unauthenticated /api request (no cookie, no token) must be rejected.
+  NOPROXY_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "http://$NOPROXY_API/api/pluginManager/listBundles" \
+    -H 'content-type: application/json' \
+    -d '{"type":"client-request","rpcId":"vp4","method":"pluginManager/listBundles","payload":{"args":{}}}' 2>/dev/null || echo 000)"
+  if [ "$NOPROXY_STATUS" = "401" ] || [ "$NOPROXY_STATUS" = "403" ]; then
+    ok "proxy-auth: unauthenticated /api rejected without --proxy-auth ($NOPROXY_STATUS, cookie auth intact)"
+  else
+    bad "proxy-auth: unauthenticated /api accepted without --proxy-auth ($NOPROXY_STATUS, expected 401/403)"
+  fi
+  # V-proxy-local-parity: __DSH_PROXY_AUTH__ NOT injected without the flag.
+  NOPROXY_HTML="$(curl -sS "http://$NOPROXY_API/" 2>/dev/null || true)"
+  if printf '%s' "$NOPROXY_HTML" | grep -q '__DSH_PROXY_AUTH__'; then
+    bad "proxy-auth: __DSH_PROXY_AUTH__ leaked without --proxy-auth"
+  else
+    ok "proxy-auth: __DSH_PROXY_AUTH__ absent without --proxy-auth (local parity)"
+  fi
+else
+  bad "proxy-auth: web never became ready without --proxy-auth (see $NOPROXY_LOG)"
+fi
+pkill -f "aishell web --no-open --port 0" 2>/dev/null || true
+rm -f "$NOPROXY_LOG"
+
+note "== result: $PASS passed, $FAIL failed (proxy-auth) =="
 [ "$FAIL" = 0 ] || exit 1
 
 # ---- 6 cli-form (plan §1.5 / route A5): launcher, web-profile preinstall,
@@ -332,7 +458,7 @@ note "== result: $PASS passed, $FAIL failed =="
 # dual-form state worth asserting). The launcher is driven through a PATH
 # symlink exactly like install.sh sets up, so the symlink resolution the
 # real command goes through is exercised, not the direct file path.
-CLI_LAUNCHER="$APP/resources/aishell-launcher/aishell"
+# (CLI_LAUNCHER is defined above the proxy sections; it does not change here.)
 if [ -x "$CLI_LAUNCHER" ]; then
   FAKE_PATH="$(mktemp -d /tmp/aishell-verify-path-XXXXXX)"
   ln -s "$CLI_LAUNCHER" "$FAKE_PATH/aishell"

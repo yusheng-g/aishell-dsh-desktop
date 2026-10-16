@@ -186,8 +186,14 @@ print_usage() {
 用法 / Usage:
   aishell web           启动网页版(浏览器打开即完整界面) / start the web form
   aishell upgrade       检查并升级到最新版(需确认关闭正在运行的应用) / check & upgrade
+  aishell web --proxy-auth  华为云桌面代理环境专用(跳过 Cookie 认证) / Workspace proxy mode
   aishell --version     查看版本 / print the version
   应用菜单 → AI Shell   桌面版 / applications menu → AI Shell for the desktop
+
+--proxy-auth (D13): 华为云桌面 Workspace 反向代理会剥离 Set-Cookie 响应头，
+导致网页版 token→Cookie 交换失败。加上此标志可条件性跳过 Cookie 认证和
+/api 浏览器信任围栏(保留 Host 权威校验)。仅在代理环境使用；不加此标志时
+认证行为与官方基线完全一致。Workspace WAF 仍是安全边界。
 USAGE
 }
 ensure_path
