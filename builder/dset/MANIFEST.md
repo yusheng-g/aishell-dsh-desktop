@@ -126,7 +126,7 @@ table's file set — nothing more, nothing less. The patch list is one list for 
 platforms (D7 is platform-independent product logic; the packaging patches
 linux-support and windows-brand both apply on either chain's worktree). Verified:
 With the full 16-patch chain (fresh-tag apply, 2026-10-16 evening, post-merge):
-50 files changed, 707 insertions(+), 197 deletions(-) — the workspace-proxy set
+50 files changed, 712 insertions(+), 197 deletions(-) — the workspace-proxy set
 (11 files, +46 files/+618 insertions over the D12 baseline) plus the A3 set
 (D14 mandatory-policy-off, D15 first-party-update-menu incl. the About fold-in,
 D16 dialog-lifecycle incl. the show law: +4 files/+89 insertions on top of

@@ -161,6 +161,13 @@ aishell plugin --profile web add <包名>   # 官方 plugin 子命令(转发给 
 与桌面形态同款机制——因此不会与同机的 dsh 沙箱或官方默认 3080 端口上的
 任何服务相撞;实际地址在启动时打印)。用户显式传 `--port N` 时始终尊重。
 
+### 代理环境(可选)
+
+`aishell web --proxy-auth` —— 适用于华为云桌面 Workspace 反向代理环境:该类代理
+会剥离 Set-Cookie 响应头,导致网页版 token→Cookie 交换失败。此标志条件性跳过
+Cookie 认证和 /api 浏览器信任围栏(保留 Host 权威校验)。仅在代理环境使用;不加
+此标志时认证行为与官方基线完全一致。Workspace WAF 仍是安全边界。
+
 ## 自更新(自有更新器,方案 A3)
 
 更新这件事由发行版自己的机制完成:发现(feed 元数据在自有 OBS)、下载

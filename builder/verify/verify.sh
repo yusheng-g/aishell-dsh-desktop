@@ -565,7 +565,11 @@ m = json.load(open(p))
 m['dependencies']['@huaweidevtools/aishell-dsh-base'] = '^0.0.1'
 json.dump(m, open(p, 'w'), indent=2)
 PYEOF
-  DRIFT_LOG="$(cli --version 2>&1)"
+  # The heal rides the preinstall guard, which every REAL CLI invocation runs;
+  # --version is the one fast path that skips it (by design, 2026-10-16: the
+  # version query must not bury the number under first-run install progress).
+  # Trigger the heal with a guard-running invocation instead.
+  DRIFT_LOG="$(cli --help 2>&1 || true)"
   REPAIRED="$(python3 -c "
 import json
 m = json.load(open('$WEB_PROFILE/package.json'))
@@ -841,14 +845,14 @@ else:
         || cp "$UPDATE_DIR/aishell/latest/$f" "$OLD_DIR/$f"
     done
     # A pinned-channel install still reads the feed from ITS OWN channel
-    # dir (aishell/<pinned>/update.json) — a real pinned dir on OBS carries
-    # the same feed as latest (publishing copies the whole version dir and
-    # the feed). Without this file the netcut leg's check 404s and the
-    # launcher upgrade no-ops with rc 0 (found live in the v5 run).
-    if [ ! -f "$OLD_DIR/update.json" ]; then
-      cp "$UPDATE_DIR/aishell/$FEED_VERSION/update.json" "$OLD_DIR/update.json" 2>/dev/null \
-        || cp "$UPDATE_DIR/aishell/latest/update.json" "$OLD_DIR/update.json"
-    fi
+    # dir (aishell/<pinned>/update.json). Real-OBS semantics: when a NEW
+    # release ships, EVERY channel dir's feed is refreshed to the latest —
+    # a pinned user's dir also advertises the new version (found live in
+    # v28: the staged old dir kept its own-version feed, the module
+    # correctly answered "no update", and every downstream leg failed
+    # vacuously). Always refresh the old dir's feed to the latest feed.
+    cp "$UPDATE_DIR/aishell/$FEED_VERSION/update.json" "$OLD_DIR/update.json" 2>/dev/null \
+      || cp "$UPDATE_DIR/aishell/latest/update.json" "$OLD_DIR/update.json"
     # re-stamp the version inside the tarball: full extract, overwrite the
     # one-line version file, re-tar, recompute the sidecar (the sha256 in
     # the feed still describes the NEW tarball — the fake-old one is only
@@ -896,7 +900,7 @@ else:
   # grep -m1 (not tail -1): the notice line can land after the version
   # line — same race as the V-version leg; the first version-shaped line
   # is the answer.
-  upd_version() { env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" "$UPD_LAUNCHER" --version 2>/dev/null | grep -m1 -E '^[0-9]+\.[0-9]+' || true; }
+  upd_version() { env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" "$UPD_LAUNCHER" --version 2>/dev/null | grep -m1 -E '^[0-9]+\.[0-9]+' || true; }
   OLD_VERSION="$(upd_version)"
 
   # V-update-notice: the one-line notice appears when a newer feed exists.
@@ -924,7 +928,9 @@ else:
   else
     bad "update: module check printed no notice (see $MODULE_LOG: $(tail -2 "$MODULE_LOG" | head -1))"
   fi
-  env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" timeout 60 "$UPD_LAUNCHER" --version >"$NOTICE_LOG" 2>&1 || true
+  env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    timeout 60 "$UPD_LAUNCHER" --version >"$NOTICE_LOG" 2>&1 || true
   UPDATE_CACHE="$UPDATE_HOME/.aishell-app/.aishell-update/cache.json"
   if grep -q "可用 — 运行 aishell upgrade" "$NOTICE_LOG" || { [ -f "$UPDATE_CACHE" ] && grep -q "\"version\": *\"$FEED_VERSION\"" "$UPDATE_CACHE"; }; then
     ok "update: launcher background check delivered the notice verdict"

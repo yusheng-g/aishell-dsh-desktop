@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 78b51f312a..1a85a427c9 100644
+index 78b51f312a..a19ff9c1ff 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -3,6 +3,7 @@ import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
@@ -21,7 +21,7 @@ index 78b51f312a..1a85a427c9 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -390,10 +395,118 @@ async function main(): Promise<void> {
+@@ -390,10 +395,123 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -43,9 +43,14 @@ index 78b51f312a..1a85a427c9 100644
 +      const base = plugins?.find(plugin => plugin?.name === '@huaweidevtools/aishell-dsh-base')
 +      if (typeof base?.version === 'string' && base.version !== '') pluginVersion = base.version
 +    } catch { /* stripped payload — no manifest */ }
++    // Localized labels (zh: 程序版本/插件版本, others: App/Plugin version) — the
++    // About box follows the UI language, never mixed bilingual.
++    const zh = locale.id === 'zh-CN'
++    const appLabel = zh ? '程序版本' : 'App version'
++    const pluginLabel = zh ? '插件版本' : 'Plugin version'
 +    const detail = appVersion === undefined
 +      ? formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() })
-+      : `App version ${appVersion}${pluginVersion === undefined ? '' : `\nPlugin version ${pluginVersion}`}`
++      : `${appLabel} ${appVersion}${pluginVersion === undefined ? '' : `\n${pluginLabel} ${pluginVersion}`}`
      await ordinaryMessageBox({ type: 'info', title: locale.messages.aboutMenu, message: locale.messages.aboutProduct,
 -      detail: formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() }),
 +      detail,
@@ -141,7 +146,7 @@ index 78b51f312a..1a85a427c9 100644
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -797,6 +910,14 @@ async function main(): Promise<void> {
+@@ -797,6 +915,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -156,7 +161,7 @@ index 78b51f312a..1a85a427c9 100644
      await openUpdatePrompt()
    })
  
-@@ -960,7 +1081,16 @@ async function main(): Promise<void> {
+@@ -960,7 +1086,16 @@ async function main(): Promise<void> {
          click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
        : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
      { type: 'separator' },

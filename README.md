@@ -179,6 +179,16 @@ uses — so it never collides with a native dsh sandbox or anything else on
 the official 3080 default; the actual URL is printed on startup). An
 explicit `--port N` is always respected.
 
+### Proxy environments (optional)
+
+`aishell web --proxy-auth` — for Huawei Cloud Workspace (华为云桌面) reverse-
+proxy environments where the proxy strips Set-Cookie response headers and the
+web form's token→Cookie exchange fails. The flag conditionally skips cookie
+authentication and the /api browser-trust fence (the Host authority check
+stays). Only use it inside such a proxy environment; without the flag the
+authentication behavior is identical to the official baseline. The Workspace
+WAF remains the security boundary.
+
 ## Self-update (first-party updater, plan A3)
 
 Updates are discovered, downloaded, and installed by the distribution's

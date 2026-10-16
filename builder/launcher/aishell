@@ -59,6 +59,25 @@ asar_cli="$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib
 export DSH_HOME="$HOME/.aishell"
 web_profile="$DSH_HOME/profiles/web"
 
+# Dist version authority (A3, design §2): `--version` answers the DIST
+# version from resources/aishell-version — the official CLI entry would
+# print the official base version (0.2.1-alpha.1) from the asar manifest,
+# which is not what a user comparing against a feed/release notes needs.
+# Served BEFORE the preinstall guard (field feedback: a version query was
+# buried under the first-run install progress — the user wants the number,
+# first line, nothing else; the profile work a version query triggers is
+# none). The file is build-authored by cli.mjs; absent (stripped artifact)
+# → fall through to the official entry (preinstall then runs as usual).
+VERSION_ANSWERED=0
+case "${1-}" in
+  --version|-v)
+    if [ -f "$resources/aishell-version" ]; then
+      cat "$resources/aishell-version"
+      VERSION_ANSWERED=1
+    fi
+    ;;
+esac
+
 # AI Shell first-party update check (plan §6 A3; design §4): background,
 # non-blocking, cached (no-network fast path). Runs BEFORE the preinstall
 # guard so the notice is the first thing on a slow first run too — and
@@ -79,14 +98,26 @@ web_profile="$DSH_HOME/profiles/web"
 # "no notice" path (the battery's cli legs set it; the update scenario
 # itself must NOT — its legs assert the check).
 if [ -z "${DSH_UPDATE_CHECK_OFF-}" ] && [ "${1-}" != "upgrade" ]; then
-  (
-    ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
-      "$resources/aishell-update/aishell-update.mjs" check 2>/dev/null
-  ) &
-  DSH_UPDATE_PID=$!
-  # 20s wait cap: a hung feed server must never delay the CLI beyond this.
-  for _ in $(seq 1 20); do kill -0 "$DSH_UPDATE_PID" 2>/dev/null || break; sleep 1; done
+  if [ "$VERSION_ANSWERED" = 1 ]; then
+    # --version: the number already printed (first line, per the field request);
+    # run the check to completion here — the notice, when due, lands AFTER the
+    # number (backgrounding would die with this shell's imminent exit), capped
+    # so a hung feed never stalls the query.
+    timeout 20 env ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+      "$resources/aishell-update/aishell-update.mjs" check 2>/dev/null || true
+  else
+    (
+      ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+        "$resources/aishell-update/aishell-update.mjs" check 2>/dev/null
+    ) &
+    DSH_UPDATE_PID=$!
+    # 20s wait cap: a hung feed server must never delay the CLI beyond this.
+    for _ in $(seq 1 20); do kill -0 "$DSH_UPDATE_PID" 2>/dev/null || break; sleep 1; done
+  fi
 fi
+
+# --version: number (line 1) + check (capped) done — no profile work needed.
+[ "$VERSION_ANSWERED" = 1 ] && exit 0
 
 # Preinstall guard (see header note 2): every invocation, before any CLI
 # subcommand — "plugin" mutates the profile too, and the guard must run
@@ -100,20 +131,6 @@ if [ -f "$resources/aishell-payload/aishell-payload-manifest.json" ]; then
     || { echo "aishell: preinstall guard failed — see messages above" >&2; exit 1; }
 fi
 
-# Dist version authority (A3, design §2): `--version` answers the DIST
-# version from resources/aishell-version — the official CLI entry would
-# print the official base version (0.2.1-alpha.1) from the asar manifest,
-# which is not what a user comparing against a feed/release notes needs.
-# The file is build-authored by cli.mjs; absent (stripped artifact) →
-# fall through to the official entry.
-case "${1-}" in
-  --version|-v)
-    if [ -f "$resources/aishell-version" ]; then
-      cat "$resources/aishell-version"
-      exit 0
-    fi
-    ;;
-esac
 
 # AI Shell first-party upgrade (plan §6 A3; design §5): the user-facing
 # install executor. check → (update?) → run the install chain with the
