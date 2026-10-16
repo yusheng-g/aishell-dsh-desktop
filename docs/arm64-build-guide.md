@@ -61,7 +61,10 @@ tar xzf /tmp/node24.tar.gz -C /tmp/node24x && /tmp/node24x/node-v24.21.0-linux-a
 # ⚠️ 先验证版本再装:实测遇到过"名字叫 24 的包解出 v22"(传输截断+续传错包)。
 #    sha256 对表 + 解压后 --version 双确认,缺一不可。
 
-mkdir -p /opt/node24 && tar xzf /tmp/node24.tar.gz -C /opt/node24 --strip-components=1
+mkdir -p /root/tools/node24 && tar xzf /tmp/node24.tar.gz -C /root/tools/node24 --strip-components=1
+# ⚠️ 装 /root 下,别装 /opt:本沙箱升级重建时只有 /root 持久化,/opt、
+#    /usr/local、dnf 系统目录全部回镜像初始态(三次实测)。装 /opt 的
+#    node24 在一次环境升级后就没了。pnpm 装在此 node 前缀下随之持久化。
 # PATH 遮蔽排查:先看现有 node 是文件还是软链
 ls -la /usr/local/nodejs/bin/node 2>/dev/null; which -a node
 # 若被旧 Node 遮蔽且遮蔽物是"真文件"(非软链),备份后替换为软链:
@@ -334,9 +337,16 @@ aishell web & curl -sI http://127.0.0.1:<port>   # HTTP 303/401 = 鉴权流正�
 | GitHub 大文件截断 | sha256 对不上 | wget 重试,**以校验和为完成标准** |
 | 无 X server | `Trace/breakpoint trap` | `xvfb-run -a` |
 | xvfb × netns 冲突 | 离线验证起不来 | 拆开跑;沙箱禁 unshare 属环境限制 |
-| **环境被外部重置**(沙箱重建/换机) | node 回 v22、`libnspr4.so not found`、`xvfb-run: No such file` 三连挂 | 按 §2/§3 重建(Node 24 + 17 库 + ldconfig + xvfb);**每次开构建前 `node --version` 体检** |
+| **环境被外部重置**(沙箱升级重建) | node 回 v22、`libnspr4.so not found`、`xvfb-run: No such file` 三连挂 | 跑 `bash /root/restore-build-env.sh`(持久化在 /root 的一键恢复:软链/dnf 包/ldconfig/凭据与 SSH 权限,幂等);**每次开构建前 `node --version` 体检** |
 | 凭据文件权限宽 | smoke 180s 超时,app 日志见 `mode 750` | `chmod 600 ~/.aishell/.credentials.yaml`(产品故意的安全行为) |
 | 插件 pin 升版,传递依赖缺 | `closure package not in store: <新依赖>` | 见 §4 闭包缺口流程(tgz 手放入 store) |
+
+**持久化边界(环境层关键知识,2026-10-16 确认)**:沙箱升级重建时只有
+`/root` 存活——三仓、worktree、冷缓存、pnpm store、`/root/tools/node24`
+都在其中,升级后原样可用;`/opt`、`/usr/local` 软链、dnf 系统包、
+`~/.aishell/.credentials.yaml` 的权限位、SSH key 权限位会回初始态。
+`/root/restore-build-env.sh` 把这些一次性修齐(破坏-恢复实测通过:
+删软链→重建,凭据 750→600,dnf 缺包幂等补装)。
 
 ## 11. 七条流程铁律
 
