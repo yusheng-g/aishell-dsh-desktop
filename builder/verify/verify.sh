@@ -332,6 +332,11 @@ done
 # V-proxy-local-parity: without --proxy-auth on a loopback bind, isLoopback is
 # already true (the flag changes nothing locally).
 
+# CLI_LAUNCHER must exist before the proxy sections use it (D13 added those
+# sections ABOVE the cli-form section where it was originally defined — with
+# set -u the use-before-define aborted the whole battery at line 336).
+CLI_LAUNCHER="$APP/resources/aishell-launcher/aishell"
+
 PROXY_LOG="$(mktemp /tmp/aishell-verify-proxy-XXXXXX)"
 (env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$CLI_LAUNCHER" web --no-open --proxy-auth --trusted-host 127.0.0.1 >"$PROXY_LOG" 2>&1 &)
 PROXY_DEADLINE=$((SECONDS + 120))
@@ -435,7 +440,7 @@ note "== result: $PASS passed, $FAIL failed (proxy-auth) =="
 # dual-form state worth asserting). The launcher is driven through a PATH
 # symlink exactly like install.sh sets up, so the symlink resolution the
 # real command goes through is exercised, not the direct file path.
-CLI_LAUNCHER="$APP/resources/aishell-launcher/aishell"
+# (CLI_LAUNCHER is defined above the proxy sections; it does not change here.)
 if [ -x "$CLI_LAUNCHER" ]; then
   FAKE_PATH="$(mktemp -d /tmp/aishell-verify-path-XXXXXX)"
   ln -s "$CLI_LAUNCHER" "$FAKE_PATH/aishell"
