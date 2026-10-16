@@ -1,0 +1,176 @@
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 78b51f312a..1a85a427c9 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -3,6 +3,7 @@ import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+ /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
+ 
+ import { readFile, writeFile } from 'node:fs/promises'
++import { existsSync } from 'node:fs'
+ import { join } from 'node:path'
+ import { fileURLToPath } from 'node:url'
+ import {
+@@ -382,6 +383,10 @@ async function main(): Promise<void> {
+     ordinaryDialogs.add(controller)
+     try {
+       const parent = currentDialogWindow()
++      // AI Shell distribution (D14 rev6 instrumentation): the silent no-parent
++      // return is a real "clicked but nothing appeared" cause when no window is
++      // alive — make it visible in stdout instead of vanishing.
++      if (parent === undefined) console.warn('aishell update check: no parent window — dialog suppressed')
+       if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
+       return await updateDialog.show(parent, { ...options, signal: controller.signal })
+     }
+@@ -390,10 +395,118 @@ async function main(): Promise<void> {
+   // Copy comes from the same locale as the update prompts so the dialog
+   // chrome and its content never mix languages.
+   const showAbout = async (): Promise<void> => {
++    // AI Shell distribution (D14): the About box reports the DISTRIBUTION's
++    // own identity, never the base version (app.getVersion() reports the
++    // upstream base — 0.2.1-alpha.1 — which is not what a user comparing
++    // releases needs). Two lines: the app (dist) version from the A3
++    // version file, and the plugin-set version from the payload manifest
++    // shipped beside it; either may be absent (dev runs) and degrades to
++    // the official single-line form.
++    let appVersion: string | undefined
++    try {
++      appVersion = (await readFile(join(process.resourcesPath, 'aishell-version'), 'utf8')).trim()
++    } catch { /* dev layout — no version file */ }
++    let pluginVersion: string | undefined
++    try {
++      const manifest: unknown = JSON.parse(await readFile(join(process.resourcesPath, 'aishell-payload', 'aishell-payload-manifest.json'), 'utf8'))
++      const plugins = (manifest as { plugins?: Array<{ name?: string, version?: string }> }).plugins
++      const base = plugins?.find(plugin => plugin?.name === '@huaweidevtools/aishell-dsh-base')
++      if (typeof base?.version === 'string' && base.version !== '') pluginVersion = base.version
++    } catch { /* stripped payload — no manifest */ }
++    const detail = appVersion === undefined
++      ? formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() })
++      : `App version ${appVersion}${pluginVersion === undefined ? '' : `\nPlugin version ${pluginVersion}`}`
+     await ordinaryMessageBox({ type: 'info', title: locale.messages.aboutMenu, message: locale.messages.aboutProduct,
+-      detail: formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() }),
++      detail,
+       buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
+   }
++  // AI Shell distribution (D14 first-party update check): the official
++  // "Check for Updates…" menu item and the renderer's updatesOpen IPC both
++  // used to drive the official electron-updater chain, which is inert in
++  // unsigned builds (no app-update.yml) — the menu item answered a click
++  // with nothing. This replacement asks the DISTRIBUTION's own updater
++  // (resources/aishell-update/aishell-update.mjs, A3) and reports the
++  // result through the same dialog surface as About. The user decision
++  // law: this only INFORMS (and names the upgrade command); it never
++  // installs anything — `aishell upgrade` (user-invoked) owns the install
++  // chain. Dev runs without the module stay stock: the click falls back to
++  // the official prompt exactly as upstream shipped it.
++  //
++  // ASYNC LAW (revision after a real VM test): the check runs OFF the menu
++  // click's critical path — a synchronous await here froze the menu IPC
++  // for the Electron cold start + feed fetch (seconds), and a window
++  // close during that window collided with the official quit
++  // confirmation's focus handling (close button appeared dead). The click
++  // now returns instantly; the dialog appears whenever the check lands.
++  // Concurrent clicks join one in-flight check instead of stacking.
++  let aishellCheckOperation: Promise<void> | undefined
++  const checkAishellUpdates = (): void => {
++    aishellCheckOperation ??= (async (): Promise<void> => {
++      const module = join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs')
++      let result: { update: { version: string } | null, version: string, error: string | null }
++      try {
++        const { spawn } = await import('node:child_process')
++        const stdout = await new Promise<string>((resolve, reject) => {
++          const child = spawn(process.execPath, ['--expose-internals', module, 'check', '--json', '--force'], {
++            env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
++          let out = ''
++          child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8') })
++          child.on('error', reject)
++          child.on('close', (code: number | null) => { code === 0 ? resolve(out) : reject(new Error(`exit ${code ?? 'signal'}`)) })
++        })
++        result = JSON.parse(stdout)
++      } catch (error: unknown) {
++        result = { update: null, version: app.getVersion(), error: error instanceof Error ? error.message : String(error) }
++      }
++      aishellCheckOperation = undefined
++      // Instrumentation (D14 rev6): every field report of "clicked, nothing
++      // appeared" came without any trace. Log the full decision so the
++      // app's stdout (the wrapper terminal) always tells which branch ran:
++      // the check result, the dialog branch, and any silent-return cause.
++      console.info(`aishell update check: local=${result.version} update=${result.update?.version ?? 'none'} error=${result.error ?? 'none'}`)
++      if (result.error !== null && result.update === null) {
++        await ordinaryMessageBox({ type: 'warning', title: locale.messages.updateCheckTitle, message: locale.messages.updateCheckTitle,
++          // rev8: official copy; the technical reason rides technicalDetails
++          // (the dialog's expandable diagnostics field), not the detail line.
++          detail: locale.messages.updateCheckFailed,
++          technicalDetails: String(result.error), buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
++        return
++      }
++      if (result.update === null) {
++        // Official copy exactly (updateCurrent / updateCurrentDetail) — the
++        // version shown is the DISTRIBUTION version from the first-party
++        // check result, never app.getVersion() (which reports the base
++        // version) and never the plugin-set version.
++        await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
++          message: locale.messages.updateCurrent,
++          detail: formatDesktopMessage(locale.messages.updateCurrentDetail, { version: result.version }),
++          buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
++        return
++      }
++      // rev8: user-decision dialog — a new version gets REAL choices, not an
++      // acknowledge-only box. Official copy (updateDownloadedTitle + detail);
++      // buttons: 立即升级 runs the user-owned install chain via the packaged
++      // launcher (same chain as the startup question and `aishell upgrade`);
++      // 暂不 (updateLater) dismisses — the menu item remains the door back,
++      // and no decline is recorded here (this was a user-initiated check).
++      const choice = await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
++        message: formatDesktopMessage(locale.messages.updateDownloadedTitle, { version: result.update.version }),
++        detail: formatDesktopMessage(locale.messages.updateDownloadedDetail, { }),
++        buttons: [locale.messages.updateDownload, locale.messages.updateLater], cancelId: 1 })
++      if (choice.response === 0) {
++        const { spawn } = await import('node:child_process')
++        const launcher = join(process.resourcesPath, 'aishell-launcher', 'aishell')
++        // Detached: the install chain may close this app; its stdio inherits
++        // the app's (the wrapper terminal) so progress stays visible.
++        // AISHELL_UPGRADE_ACK: the 下载更新 click is the consent to close the
++        // running app; the detached child has no tty, so the interactive ask
++        // would read /dev/tty, fail, and abort the install (field-proven).
++        const child = spawn(launcher, ['upgrade'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'],
++          env: { ...process.env, AISHELL_UPGRADE_ACK: '1' } })
++        child.unref()
++      }
++    })().catch((error: unknown) => { console.error(error) })
++  }
+   const commandManager = new DesktopCommandManager({
+     resources: process.resourcesPath,
+     isPackaged: app.isPackaged,
+@@ -797,6 +910,14 @@ async function main(): Promise<void> {
+   })
+   ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
+     assertProductSender(event)
++    // AI Shell distribution (D14 rev3): route the renderer's update-prompt
++    // surface to the first-party updater when the packaged module exists
++    // (same law as the menu item: inform only, never install). Dev runs
++    // fall back to the official prompt exactly as upstream shipped it.
++    if (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))) {
++      checkAishellUpdates()
++      return
++    }
+     await openUpdatePrompt()
+   })
+ 
+@@ -960,7 +1081,16 @@ async function main(): Promise<void> {
+         click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
+       : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
+     { type: 'separator' },
+-    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
++    // AI Shell distribution (D14 rev5): the update check lives in the
++    // Application menu where it belongs — the menu opens fine on real
++    // desktops (the WSL "popup hang" was a synthetic-click artifact;
++    // field-tested on a real VM: Edit and Application both open and their
++    // items work). Packaged builds route the item to the first-party
++    // updater (async, off the click path — see the ASYNC LAW note on
++    // checkAishellUpdates); dev runs keep the official prompt, stock.
++    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))
++      ? checkAishellUpdates()
++      : openUpdatePrompt(true)) } },
+     ...process.platform === 'darwin'
+       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
+     ...development ? [

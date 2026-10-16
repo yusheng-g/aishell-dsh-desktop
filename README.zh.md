@@ -76,9 +76,9 @@ tag 记录在 payload manifest 与构建日志中。
 ```
 builder/
   cli.mjs             # 构建编排:dset 应用 → 官方链 → 产物后处理
-  dset/               # 相对钉定官方 tag 的十一个单点补丁
+  dset/               # 相对钉定官方 tag 的十五个单点补丁
     apply.sh          # 准备纯净 tag 工作树并贴上全部补丁(幂等)
-    MANIFEST.md       # D-set 审计:官方源码偏差全量清单,计数 = 11
+    MANIFEST.md       # D-set 审计:官方源码偏差全量清单,计数 = 15
   payload/
     in/               # 来自插件仓的钉定插件 tgz(输入契约)
     closure.mjs       # 离线闭包生成器(store 解析、peer 铁律、digest)
@@ -94,7 +94,7 @@ docs/                 # 设计文档
 合规内容(遥测禁用)由预装器在首启时生成为 profile patch 层——
 **刻意不设**静态合规目录。
 
-## D-set:十一处可审计的源码偏差
+## D-set:十五处可审计的源码偏差
 
 对官方源码的每一处改动都是最小单点补丁,全量枚举于
 [builder/dset/MANIFEST.md](builder/dset/MANIFEST.md):
@@ -112,6 +112,10 @@ docs/                 # 设计文档
 | D9 | windows-pnpm-js-entry | Windows + Linux:`runPnpm` 在 `npm_execpath` 指向原生 pnpm 二进制(`.exe` / ELF)时改用 `bin/pnpm.mjs` |
 | D10 | linux-menu-i18n | Linux 原生菜单中文化:右键菜单 + 页面内应用菜单的退出文案——Chromium 在 Linux 上只发英文(菜单栏文案随 D11 退场) |
 | D11 | linux-chrome-theme | Linux 自绘窗口外观:Windows 的标题栏机制(隐藏系统栏 + overlay、页面内菜单、量色同步)接到 Linux,标题栏和菜单栏跟随应用内主题 |
+| D12 | windows-aishell-command | Windows 经 NSIS 自动装 `aishell` 到 PATH(Linux install.sh 的 `~/.local/bin` 同款),撤掉手动的"管理 dsh 命令"菜单项 |
+| D13 | mandatory-policy-off | `DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1` 让产物 manifest 不再内嵌强制更新策略——发行版自带更新器(A3),不应焊死一个会被运行时反复探测的策略源 |
+| D14 | first-party-update-menu | Application 菜单的"Check for Updates…"改问发行版自有更新器(A3),不再走哑火的官方链——异步执行,菜单不阻塞;只告知不安装,安装永远由用户发起(`aishell upgrade`) |
+| D15 | dialog-lifecycle | 对话框生命周期加固:输入解除幂等覆盖全部关闭路径(destroy() 旁路曾让父窗口输入被永久阻塞);页面永不就绪的对话框 3 秒超时自毁,不再作为隐形模态吞掉输入;两者均为底座潜在缺陷,被 A3 弹窗频率触发现形 |
 
 跟随官方演进 = 拉新 tag → `apply.sh`(某个补丁失败就单独 rebase 它)→
 重新构建。每个补丁在官方吸收对应能力后独立删除。
@@ -149,13 +153,36 @@ DSH 在 macOS 上对 `dsh` 的分配同构(PATH 命令 = CLI,桌面走图标/菜
 
 ```bash
 aishell web                 # 启动 web profile:本地起网页 UI 服务
-aishell --version           # 打印底座版本号
+aishell --version           # 打印发行版版本号
 aishell plugin --profile web add <包名>   # 官方 plugin 子命令(转发给 pnpm)
 ```
 
 端口行为:`aishell web` 默认用系统随机空闲端口(启动器注入 `--port 0`——
 与桌面形态同款机制——因此不会与同机的 dsh 沙箱或官方默认 3080 端口上的
 任何服务相撞;实际地址在启动时打印)。用户显式传 `--port N` 时始终尊重。
+
+## 自更新(自有更新器,方案 A3)
+
+更新这件事由发行版自己的机制完成:发现(feed 元数据在自有 OBS)、下载
+(sha256 校验)、安装(与一键安装器同一条链)。不依赖 electron-updater;
+任何更新提示都不会打断你。
+
+```bash
+aishell --version         # 打印发行版版本号(不是底座版本)
+aishell upgrade           # 检查 + 下载 + 安装更新的版本
+```
+
+- **CLI/Web 形态**:每次 `aishell` 调用后台静默查一次更新(缓存 12 小时;
+  无网走缓存,启动零延迟)。发现新版只打一行提示——`AI Shell <版本> 可用
+  — 运行 aishell upgrade 升级`。`aishell upgrade` 跑完整安装链(若应用
+  在运行会先询问关闭;拒绝则中止且无任何改动)。
+- **桌面形态**:应用菜单入口会问你,由你决定。发现新版弹出对话框
+  ("现在升级 / 暂不升级")——选"暂不"后该版本不再询问;菜单里的
+  "Check for Updates…" 随时可主动再查。没有你的选择,任何下载、暂存、
+  安装都不会发生。
+- **通道**:安装默认跟随 `latest/`(装时可用 `AISHELL_CHANNEL=<版本>` 钉
+  版);升级保持你原来的通道选择。降级一律拒绝(feed 版本 ≤ 本地即忽略)。
+- **失败行为**:下载失败时当前安装原样保留——不会出现半装状态。
 
 启动器在 CLI 启动前做的事(每次调用约 0.1 秒):
 

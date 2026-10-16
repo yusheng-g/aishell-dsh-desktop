@@ -1,0 +1,125 @@
+#!/bin/sh
+# AI Shell desktop wrapper — the graphical entry (applications menu) of the
+# dual-form product, carrying the A3 update semantics (plan §6 A3; design
+# §5, user-decision revision 2026-10-16).
+#
+# install.sh points the XDG menu entry's Exec at this script instead of the
+# Electron binary directly. It is an artifact-level, base-agnostic shell
+# file — the Electron app itself is never modified.
+#
+# SEMANTICS (user decision, not apply-on-quit — the product owner's law:
+# the updater NEVER decides for the user):
+#   1. on startup, run a forced update check (the update module, ~seconds,
+#      cached between sessions);
+#   2. if a NEWER version exists AND the user has not declined THIS version:
+#      ask once, visibly — zenity dialog where present (real modal choice:
+#      升级 now / 暂不 keep), notification-with-command as the fallback
+#      (WSL/minimal desktops have no zenity — a notification cannot be
+#      misread as consent, and nothing auto-installs either way);
+#   3. user says 升级 → download + verify + install NOW (the same
+#      `aishell upgrade` chain; asks before closing the app it replaces);
+#      user says 暂不 → record the decline (declined.json, per version) and
+#      NEVER ask again for THIS version — the D14 menu item
+#      ("Check for Updates…") remains the user's own door back: clicking it
+#      re-asks regardless of declines;
+#   4. run the app as a child and wait; exit code propagates. No staging,
+#      no apply-on-quit, nothing happens the user did not choose.
+#
+# A decline is per-version: a FUTURE release (alpha.14+) is a new question
+# the user has not answered — the startup path asks again for it.
+set -e
+
+launcher_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+# This wrapper ships at <install-root>/linux-unpacked/resources/
+# aishell-launcher/aishell-desktop (Linux tarball layout only — Windows
+# entries are NSIS-owned and never see this file). resources/ is one
+# dirname up; the install root is two MORE (resources → linux-unpacked →
+# root) — the same walk the update module's installRoot() performs. The
+# binary sits directly BESIDE resources/ (the launcher's own form:
+# "$resources/../@deepseek-aidsh-desktop"); appending another
+# linux-unpacked segment doubled the path and the app never started
+# (found by the check agent's stub run — the battery never launches the
+# .desktop entry, so no leg saw it).
+resources=$(CDPATH= cd -- "$launcher_dir/.." && pwd -P)
+binary="$resources/../@deepseek-aidsh-desktop"
+install_root=$(CDPATH= cd -- "$resources/../.." && pwd -P)
+update_module="$resources/aishell-update/aishell-update.mjs"
+state_dir="$install_root/.aishell-update"
+declined_file="$state_dir/declined.json"
+
+# The one ask. $1 = the new version string. Returns 0 (user chose upgrade),
+# 1 (declined), 2 (no asking surface — fell back to a notification).
+ask_upgrade() {
+  new_version="$1"
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --question --width=420 --title="AI Shell 更新" \
+      --text="发现新版本 <b>${new_version}</b>(当前 ${LOCAL_VERSION})。\n\n是否现在升级?\n选择「暂不升级」后本版本不再询问;可随时通过\n菜单 Application → Check for Updates… 重新选择。\n\n你的数据与凭据不受升级影响。" \
+      --ok-label="现在升级" --cancel-label="暂不升级" 2>/dev/null
+    return $?
+  fi
+  # No zenity: a notification carries the news; it cannot grant consent,
+  # so nothing installs. The user's door back is the command (or D14 menu).
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a "AI Shell" -t 30000 \
+      "AI Shell 新版本 ${new_version} 可用" \
+      "运行 aishell upgrade 升级 / run: aishell upgrade" 2>/dev/null || true
+  fi
+  printf 'AI Shell %s 可用 — 运行 aishell upgrade 升级 / update available: run aishell upgrade\n' "$new_version"
+  return 2
+}
+
+# 1. the startup question (skip entirely when the user already declined
+#    THIS version — silence is the promise a decline makes). The check
+#    runs even without the module file? No: no module, no updater, no ask.
+if [ -f "$update_module" ]; then
+  CHECK_JSON="$(AISHELL_BUCKET_BASE="${AISHELL_BUCKET_BASE:-}" ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals "$update_module" check --json --force 2>/dev/null || true)"
+  # Extraction anchors (found live on a real VM test): the greedy .*
+  # prefix matched the LAST "version": field in the JSON — the one inside
+  # "update" — so the dialog read "新版本 0.0.1-alpha.13 (当前
+  # 0.0.1-alpha.13)". The top-level version is the FIRST field of the
+  # object; anchor both patterns to the leading brace instead.
+  NEW_VERSION="$(printf '%s' "$CHECK_JSON" | sed -n 's/.*"update":{"version":"\([^"]*\)".*/\1/p')"
+  LOCAL_VERSION="$(printf '%s' "$CHECK_JSON" | sed -n 's/^{"version":"\([^"]*\)".*/\1/p')"
+  if [ -n "$NEW_VERSION" ]; then
+    DECLINED_FOR=""
+    if [ -f "$declined_file" ]; then
+      DECLINED_FOR="$(sed -n 's/.*"declinedFor":"\([^"]*\)".*/\1/p' "$declined_file" 2>/dev/null || true)"
+    fi
+    if [ "$DECLINED_FOR" != "$NEW_VERSION" ]; then
+      # set -e law (found live on a real VM): a bare `ask_upgrade` whose
+      # dialog returns "not now" (rc 1) killed the wrapper outright — the
+      # app never started, making "decline" equal "cannot use". The
+      # `|| ASK_RC=$?` form is set -e safe AND preserves the real choice.
+      ASK_RC=0
+      ask_upgrade "$NEW_VERSION" || ASK_RC=$?
+      if [ "$ASK_RC" = 0 ]; then
+        # User chose upgrade: run the full chain now (it asks before
+        # closing the running app — but nothing is running yet; the ask
+        # no-ops and the replace happens cleanly before first launch).
+        # Progress is the wrapper's job (field-tested: a silent 400MB
+        # download with no window yet reads as a freeze). The launcher's
+        # own lines (下载/校验/升级完成) print here; failures print too.
+        echo "正在升级 / upgrading to $NEW_VERSION — 下载与校验约需一两分钟,请稍候…"
+        AISHELL_BUCKET_BASE="${AISHELL_BUCKET_BASE:-}" \
+          "$resources/aishell-launcher/aishell" upgrade || true
+        echo "升级流程结束(如上) / upgrade flow finished above — 启动应用 / starting the app…"
+      elif [ "$ASK_RC" = 1 ]; then
+        # Declined for THIS version: record it; never ask again for it.
+        mkdir -p "$state_dir"
+        printf '{"declinedFor":"%s","at":"%s"}\n' "$NEW_VERSION" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$declined_file"
+      fi
+      # rc=2 (no zenity): the notification already spoke; no state change —
+      # the question stays open, the user answers it by running (or never
+      # running) the upgrade command.
+    fi
+  fi
+fi
+
+# 2. run the app as a child and wait — the wrapper must outlive it. The
+#    `|| app_exit=$?` form (not a bare call) keeps set -e from ending the
+#    wrapper on a non-zero app exit: the code is captured and propagates
+#    at the final exit.
+app_exit=0
+"$binary" --no-sandbox "$@" || app_exit=$?
+
+exit $app_exit

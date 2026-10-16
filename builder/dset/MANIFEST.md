@@ -3,12 +3,11 @@
 Base tag: `dsh-v0.2.1-alpha.1` (5badb15009ae1756c3afe0ae0cef1faafc290ccc)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-**D = 12** — five single-point patches (D1–D5), each independently rebasable and
+**D = 15** — five single-point patches (D1–D5), each independently rebasable and
 independently deletable when the official base absorbs the capability, plus seven
 later entries: D6, a permanent Windows branding patch that is never deleted (the
 brand is the distribution, not a feature the upstream will absorb); D7, the
-plugin internalization (alpha.5: the internalize-aishell-plugins task
-`.trellis/tasks/10-12-internalize-aishell-plugins/` repealed the plan's
+plugin internalization (alpha.5: the internalize-aishell-plugins task repealed the plan's
 equal-footing rule §2.2 "用户选择权" — the preinstalled set is the product, so
 its scope is hidden from management surfaces and its write paths refused); D8,
 runtime identity isolation (alpha.6: `app.setName('AI Shell')` + `aishell://`
@@ -40,12 +39,42 @@ of asking the user to manage it; renames `prepare-cli`'s Windows output from
 `dsh.cmd` to `aishell.cmd`; wires the NSIS `customInstall`/`customUnInstall`
 macros that prepend the command directory to `HKCU\Environment\Path` and clean
 it on uninstall — the same auto-install model Linux's `install.sh` uses, so
-Windows users get `aishell` on their PATH with no manual step).
+Windows users get `aishell` on their PATH with no manual step);
+and D13, the mandatory-policy off-switch (A3, 2026-10-15: the official chain
+requires a mandatory-update policy origin in every build — our A1-era dotenv
+satisfied it with the team's then-live `t-web` OBS bucket, which was deleted
+the same week; every shipped alpha consequently baked a dead origin that the
+runtime probes on every launch, a silent supply-chain surface since OBS bucket
+names are claimable. D13 adds `DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1`:
+`resolveDesktopPolicyEnvironment` returns `undefined`, electron-builder omits
+`dshMandatoryUpdatePolicy` from the packaged manifest entirely — the runtime's
+own "key absent ⇒ policy disabled" path — and the dotenv loader's shared-setting
+whitelist accepts the new key, without which the .env line would be silently
+dropped at packaging);
+and D14, the first-party update menu (A3, 2026-10-16, user-decision revision:
+the official "Check for Updates…" menu item drove the official electron-updater
+chain, inert in unsigned builds — a click answered with nothing. D14 rewires the
+click to the distribution's own updater: `checkAishellUpdates()` spawns
+`resources/aishell-update/aishell-update.mjs check --json --force` through the
+packaged Electron in Node mode and reports through the same dialog surface as
+About (found-new-version names the `aishell upgrade` command; up-to-date and
+failure states likewise). The user-decision law: the click only informs, never
+installs. Dev runs without the module stay stock — the click falls back to the
+official prompt exactly as upstream shipped it). (A3, 2026-10-15: the official chain
+requires a mandatory-update policy origin in every build — our A1-era dotenv
+satisfied it with the team's then-live `t-web` OBS bucket, which was deleted
+the same week; every shipped alpha consequently baked a dead origin that the
+runtime probes on every launch, a silent supply-chain surface since OBS bucket
+names are claimable. D13 adds `DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1`:
+`resolveDesktopPolicyEnvironment` returns `undefined`, electron-builder omits
+`dshMandatoryUpdatePolicy` from the packaged manifest entirely — the runtime's
+own "key absent ⇒ policy disabled" path — and the dotenv loader's shared-setting
+whitelist accepts the new key, without which the .env line would be silently
+dropped at packaging).
 The count is honest, not a
 quota: the plan's original D≈4 table omitted the preinstall entry point; the source-level
 seam was chosen over artifact-level `lib/main.js` injection because a minified bundle has
-no stable anchor to rebind across base bumps (full rationale: A1 design.md §3
-(task `.trellis/tasks/10-09-a1-builder-prototype/design.md`) and `docs/a1-builder-design.md` §1.2).
+no stable anchor to rebind across base bumps (full rationale: `docs/a1-builder-design.md` §1.2).
 
 | # | Patch | Files touched | Change |
 |---|---|---|---|
@@ -61,12 +90,21 @@ no stable anchor to rebind across base bumps (full rationale: A1 design.md §3
 | D10 | `linux-menu-i18n.patch` | `apps/desktop/src/main.ts` + `apps/desktop/tests/main-startup.spec.ts` | Linux native menu i18n (slimmed when D11 retired the native menubar): the webContents context menus (the role→label substitution gate widens from win32 to non-darwin) and the in-page application menu's Quit-label widening; the spec hunk repairs the `app.setName` harness gap D8 left and carries the right-click localization test |
 | D11 | `linux-chrome-theme.patch` | 4 files (`apps/desktop/src/windows-layout.ts`, `apps/desktop/src/main.ts`, `apps/desktop/src/preload-windows.ts`, `apps/desktop/tests/main-startup.spec.ts`) | Linux self-drawn chrome: the new `SELF_DRAWN_CHROME` gate (win32+linux) widens the Windows caption mechanism — `titleBarStyle: 'hidden'` + overlay, the `windowsMenu`/`windowsAppearance` IPC, devTools-only application menu — so the titlebar and menus draw in-page and follow the measured app palette and language; About/cliCommandMenu entries join the in-page application menu; spec: linux window-options flip, three new Linux caption tests, File-menu test deparametrized to darwin |
 | D12 | `windows-aishell-command.patch` | `apps/desktop/src/main.ts` + `apps/desktop/scripts/prepare-cli.ts` + `apps/desktop/scripts/installer.nsh` + `apps/desktop/installer/aishell-path.nsh` (new file) | Windows aishell command: narrows the cliCommandMenu gate from `darwin \|\| SELF_DRAWN_CHROME` to `darwin` (removes the "Manage dsh Command…" menu item on Windows — auto-install replaces manual management); renames `prepare-cli`'s Windows output `dsh.cmd` → `aishell.cmd`; wires NSIS `customInstall`/`customUnInstall` to prepend `$INSTDIR\resources\runtime\cli\bin` to `HKCU\Environment\Path` (idempotent, ownership-marked, `WM_SETTINGCHANGE` broadcast) and strip it on uninstall — the Windows counterpart of Linux `install.sh`'s `~/.local/bin` auto-install |
+| D13 | `mandatory-policy-off.patch` | 5 files (`apps/desktop/scripts/desktop-policy-environment.mjs` + `.d.mts`, `apps/desktop/scripts/desktop-package-environment.mjs`, `apps/desktop/scripts/electron-builder-config.mjs`, `apps/desktop/tests/desktop-policy-environment.spec.ts`) | Mandatory-policy off-switch: `DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1` makes `resolveDesktopPolicyEnvironment` return `undefined`, electron-builder omit `dshMandatoryUpdatePolicy` from the packaged manifest (the runtime's own absent-key path disables the service), and the dotenv loader whitelist accept the new key; spec carries the off-switch behavior tests (ignores other values, no origin required, loader accepts the key) |
+| D14 | `first-party-update-menu.patch` | `apps/desktop/src/main.ts` | First-party update check in the Application menu: the "Check for Updates…" item (present in every build; dev runs keep the official prompt, stock) routes to `resources/aishell-update/aishell-update.mjs` (A3) when the packaged module exists — async off the click path (rev2's ASYNC LAW, after rev1's sync block collided with the quit confirmation), informing only through the standard dialog (new version names the upgrade command, up-to-date, or failure); installs stay user-invoked (`aishell upgrade`). rev3/rev4's caption ⟳ button was withdrawn after field tests: the WSL "popup hang" that motivated it was a synthetic-click artifact — real desktops open the menu fine. rev6 adds decision-path instrumentation (stdout log line for every check result and suppressed-dialog cause) after a field report of "clicked, nothing appeared"; rev7 adopts the official dialog copy verbatim (updateCurrent / updateCurrentDetail / updateDownloadedTitle / updateCheckFailed via formatDesktopMessage) with the DISTRIBUTION version as {version} — never the base version, never the plugin-set version; rev8 replaces the acknowledge-only new-version box with the user-decision pair 「下载更新 / 稍后更新」(official updateDownload/updateLater) — 立即升级 spawns the packaged `aishell upgrade` chain detached with inherited stdio and AISHELL_UPGRADE_ACK=1 (rev9: the click is the consent to close the running app — the detached child has no tty, and the interactive close-ask read /dev/tty, failed, and aborted the install silently; the CLI keeps its interactive flow), 暂不 dismisses cleanly and records no decline (a user-initiated check); rev10 folds the About box into the same version-identity subject (no theme change): two lines — App version (the A3 aishell-version file) + Plugin version (the payload manifest base) — never the base version, degrading to the official single line in dev runs |
+| D15 | `dialog-lifecycle.patch` | `apps/desktop/src/update-overlay.ts` + `apps/desktop/src/update-dialog.ts` | Dialog lifecycle robustness, two field-diagnosed defects: (1) the parent-window input blocker released only on `closed`, which a destroy()-teardown bypasses (update-dialog's OK path ends in destroy after the 150ms fade) — menu/shortcuts/close-button dead until restart, X-dismissal fine, restart self-heals; release is now idempotent and wired to closed AND render-process-gone, and close() prefers graceful close() when visible. (2) a dialog whose page never reaches ready-to-show stays an INVISIBLE frameless modal swallowing the parent's input with nothing on screen to dismiss (CDP-diagnosed: the update-dialog.html target lingered hidden; about and check both dead); loads now carry a 10s visibility deadline — neither loaded nor failed in time ⇒ treated as failed, prompt cancelled, parent unblocked. (D17, folded here: ready-to-show does not fire reliably for transparent frameless windows — the update-dialog page loads to completion while the window stays show:false, an invisible modal; ready is now marked on ready-to-show OR did-finish-load, whichever fires first, so a finished page always becomes visible; the 3s deadline that masked this was both too tight for cold VM asar reads and a misdiagnosis — retracted and replaced by the show law + 10s net). Both latent upstream; A3's dialog frequency surfaced them |
 
 Audit check (AC9): after `apply.sh`, `git -C <worktree> diff --stat` must equal the
 table's file set — nothing more, nothing less. The patch list is one list for both
 platforms (D7 is platform-independent product logic; the packaging patches
 linux-support and windows-brand both apply on either chain's worktree). Verified:
-33 files changed, 386 insertions(+), 156 deletions(-) — D1–D5's 21 (packaging
+34 files changed, 393 insertions(+), 158 deletions(-) → with D13: 37 files,
+447 insertions(+), 165 deletions(-); with D14 (rev10, About fold-in): 37 files,
+633 insertions(+), 171 deletions(-); with D15 (dialog-lifecycle, incl. the D17 show law): 39 files,
+607 insertions(+), 170 deletions(-) (D15 adds update-overlay.ts + update-dialog.ts,
+new to the set) (single file — main.ts, already counted; preload-menu.ts returned to D12 state) — rev3 adds `apps/desktop/src/preload-menu.ts`
+(new to the set, the direct caption update-check button); main.ts carries the
+async check and the updatesOpen reroute to the same first-party path — D1–D5's 21 (packaging
 chain + platform types) + D2/D3/D4/D5's source files + D6's 6 + D7's two
 (`packages/boot/plugin-manager/src/index.ts` and
 `packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx`) + D8's
@@ -78,7 +116,25 @@ deletions)
 (D11 also edits main.ts and the spec, files already in the set)
 + D12's `apps/desktop/installer/aishell-path.nsh` (new file; the other
 three D12 files — main.ts, prepare-cli.ts, installer.nsh — are already counted
-under their earlier patches). apply.sh aborts loud on a pristine-tag worktree if any
+under their earlier patches)
++ D13's three previously-untracked files (`desktop-policy-environment.mjs`
++ its `.d.mts`, and its spec) and its hunks inside the two already-counted
+build scripts (loader whitelist +1 alternation; electron-builder-config
+extraMetadata omission + the A3 Windows extraResources entries (version
+file + updater dir sealed into the .exe); the spec hunk also narrows the
+resolved type back to non-undefined for the configured-policy assertions —
+the host tsc project compiles the spec, so an un-narrowed undefined type
+fails the official chain — the narrowing is an explicit throw, not a bare
+`assert`, which is not a TypeScript statement)
++ the 10-14 same-day amendments that landed inside already-counted files:
+`5e1f3c8f` (D9 ELF half: +7 in package-target.ts) and `bbb3391f` (D1 arch
+half: ±1 in desktop-build-paths.mjs). Re-audited 2026-10-15 during the A3
+D13 task after a fresh-tag apply exposed the stale headline (the 33/386/156
+numbers predated D12's new file and both amendments); the keep worktree was
+found missing both amendment hunks (forward-check read the amended patches as
+"already applied" — patch law §8's silent-drift case) and was surgically
+byte-aligned from the fresh audit worktree, with numstat equality verified
+outside the builder-injected brand PNGs. apply.sh aborts loud on a pristine-tag worktree if any
 patch's forward-check fails (the silent-skip that lost D7 from the Windows list
 and D6's locale hunk in alpha.2 is closed by that guard plus `.gitattributes`
 pinning `*.patch`/`apply.sh` to LF).

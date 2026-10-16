@@ -59,6 +59,35 @@ asar_cli="$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib
 export DSH_HOME="$HOME/.aishell"
 web_profile="$DSH_HOME/profiles/web"
 
+# AI Shell first-party update check (plan §6 A3; design §4): background,
+# non-blocking, cached (no-network fast path). Runs BEFORE the preinstall
+# guard so the notice is the first thing on a slow first run too — and
+# before the --version fast path below, so `aishell --version` also
+# delivers the notice (PRD AC4 names --version explicitly; with the check
+# sitting after that path's exit, --version never checked at all — found
+# in review: the battery's notice leg passed on the cache the module leg
+# had written, never on the launcher's own delivery). Any failure =
+# silence (the launcher never surfaces updater problems). The launcher
+# WAITS for the check only up to a cap, then stops waiting but NEVER kills
+# it — killing after 8s raced the Electron binary's cold start (5-8s by
+# itself), so the check died before its fetch and neither the notice line
+# nor the cache materialized (found live in the battery: the notice
+# verdict vanished on every launcher-mediated leg). The abandoned subshell
+# keeps writing to the same stdout; its line lands whenever it finishes,
+# after the CLI is already running — exactly the "background, never
+# blocks" semantic. $DSH_UPDATE_CHECK_OFF lets verify scenarios pin the
+# "no notice" path (the battery's cli legs set it; the update scenario
+# itself must NOT — its legs assert the check).
+if [ -z "${DSH_UPDATE_CHECK_OFF-}" ] && [ "${1-}" != "upgrade" ]; then
+  (
+    ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+      "$resources/aishell-update/aishell-update.mjs" check 2>/dev/null
+  ) &
+  DSH_UPDATE_PID=$!
+  # 20s wait cap: a hung feed server must never delay the CLI beyond this.
+  for _ in $(seq 1 20); do kill -0 "$DSH_UPDATE_PID" 2>/dev/null || break; sleep 1; done
+fi
+
 # Preinstall guard (see header note 2): every invocation, before any CLI
 # subcommand — "plugin" mutates the profile too, and the guard must run
 # before it, not around it. The module call is guarded by the payload
@@ -69,6 +98,151 @@ if [ -f "$resources/aishell-payload/aishell-payload-manifest.json" ]; then
   ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
     "$resources/aishell-payload/aishell-preinstall.mjs" "$web_profile" \
     || { echo "aishell: preinstall guard failed — see messages above" >&2; exit 1; }
+fi
+
+# Dist version authority (A3, design §2): `--version` answers the DIST
+# version from resources/aishell-version — the official CLI entry would
+# print the official base version (0.2.1-alpha.1) from the asar manifest,
+# which is not what a user comparing against a feed/release notes needs.
+# The file is build-authored by cli.mjs; absent (stripped artifact) →
+# fall through to the official entry.
+case "${1-}" in
+  --version|-v)
+    if [ -f "$resources/aishell-version" ]; then
+      cat "$resources/aishell-version"
+      exit 0
+    fi
+    ;;
+esac
+
+# AI Shell first-party upgrade (plan §6 A3; design §5): the user-facing
+# install executor. check → (update?) → run the install chain with the
+# channel PINNED to the feed's exact version (never 'latest': the checked
+# version and the installed bytes must match — a latest race between check
+# and install would break the sha256 contract), then preserve the original
+# channel choice in .release-channel (E1: a latest-tracking user must keep
+# tracking latest). install.sh's ask-to-close stays interactive; a refusal
+# aborts cleanly.
+#
+# The chain below is an embedded copy of install.sh's core (install.sh
+# itself lives on the bucket, not in the artifact) — it must be kept in
+# step with builder/install/install.sh BY HAND; the verify battery's
+# upgrade legs are the drift detector (the desktop-entry wrapper fallback
+# was exactly such a drift, found in review). Two deliberate differences
+# from install.sh: no .release-channel write (the channel must NOT become
+# the pinned dir — E1 keeps the user's choice by omission), and no PATH
+# rc rewrite (first install already wrote it; the symlink refresh below
+# keeps the command current).
+if [ "${1-}" = "upgrade" ]; then
+  echo "aishell upgrade: checking for updates…"
+  CHECK_JSON="$(ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+    "$resources/aishell-update/aishell-update.mjs" check --json --force 2>/dev/null || true)"
+  NEW_VERSION="$(printf '%s' "$CHECK_JSON" | sed -n 's/.*"update":{"version":"\([^"]*\)".*/\1/p')"
+  CHECK_ERROR="$(printf '%s' "$CHECK_JSON" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')"
+  if [ -z "$NEW_VERSION" ]; then
+    # Forced check (no cache): an empty update with an error means the feed
+    # was unreachable or invalid — NOT "up to date". Reporting the latter
+    # would send the user away from an upgrade that exists (offline + no
+    # cache). Empty output at all means the module itself failed to answer
+    # (crash, missing version file) — the same masquerade, fail loudly.
+    if [ -z "$CHECK_JSON" ] || ! printf '%s' "$CHECK_JSON" | grep -q '"version"'; then
+      echo "检查更新失败 / update check failed (no usable response from the update module)" >&2
+      exit 1
+    fi
+    if [ -n "$CHECK_ERROR" ]; then
+      echo "检查更新失败 / update check failed: $CHECK_ERROR" >&2
+      echo "稍后重试,或手动运行: AISHELL_CHANNEL=<版本> bash <install.sh 路径>" >&2
+      exit 1
+    fi
+    echo "已是最新 / up to date (no newer release on this channel)"
+    exit 0
+  fi
+  echo "发现新版本 / update available: $NEW_VERSION"
+  INSTALL_ROOT=$(CDPATH= cd -- "$resources/../.." && pwd -P)
+  CHANNEL_FILE="$INSTALL_ROOT/.release-channel"
+  ORIG_CHANNEL=""
+  [ -f "$CHANNEL_FILE" ] && ORIG_CHANNEL="$(cat "$CHANNEL_FILE")"
+  echo "下载并安装 / downloading and installing (the installer may ask to close the app)…"
+  if ! AISHELL_CHANNEL="$NEW_VERSION" bash -c '
+    BUCKET="${AISHELL_BUCKET_BASE:-https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell}"
+    CHANNEL="$AISHELL_CHANNEL"
+    TARGET=linux-x64
+    case "$(uname -m)" in aarch64) TARGET=linux-arm64 ;; esac
+    TARBALL="ai-shell-${TARGET}.tar.gz"
+    URL="${BUCKET%/}/${CHANNEL}/${TARBALL}"
+    DIR="$HOME/.aishell-app"
+    echo "downloading $URL …"
+    mkdir -p "$DIR"
+    curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
+    curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
+    EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
+    ACTUAL="$(sha256sum "/tmp/${TARBALL}" | cut -d" " -f1)"
+    [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch" >&2; exit 1; }
+    if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
+      if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
+        # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
+        # own dialog — the 下载更新 click IS the consent to close and replace;
+        # the detached child has no controlling terminal, so the interactive
+        # ask below reads /dev/tty, fails, and silently aborts (field-proven:
+        # "No such device or address" → 已取消, nothing installed). Skip the
+        # ask and proceed; the CLI keeps its interactive flow unchanged.
+        echo "AI Shell 正在运行,按授权直接关闭并升级 / closing the running app (pre-authorized)…"
+        pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
+        sleep 1
+      else
+        echo "AI Shell 正在运行,安装需要先关闭它。"
+        answer=""
+        [ -r /dev/tty ] && { printf "是否关闭并继续安装? [y/N] "; read -r answer < /dev/tty || answer=""; }
+        case "$answer" in
+          y|Y|yes|YES) pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
+          *) echo "已取消安装(未做任何改动)。"; exit 1 ;;
+        esac
+      fi
+    fi
+    rm -rf "$DIR/linux-unpacked"
+    tar -xzf "/tmp/${TARBALL}" -C "$DIR" || exit 1
+    rm -f "/tmp/${TARBALL}" "/tmp/${TARBALL}.sha256"
+    APP="$DIR/linux-unpacked/@deepseek-aidsh-desktop"
+    chmod +x "$APP" 2>/dev/null || true
+    LAUNCHER_SRC="$DIR/linux-unpacked/resources/aishell-launcher/aishell"
+    [ -f "$LAUNCHER_SRC" ] || { echo "artifact missing CLI launcher" >&2; exit 1; }
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$LAUNCHER_SRC" "$HOME/.local/bin/aishell"
+    # Desktop entry: wrapper first (apply-on-quit, design §5), raw binary as
+    # the pre-A3 fallback — the same choice install.sh itself makes, kept in
+    # step here so a CLI-driven upgrade leaves the SAME menu semantics a
+    # fresh install would (an $APP Exec here would silently drop the
+    # apply-on-quit update path on every launcher-mediated upgrade).
+    WRAPPER_SRC="$DIR/linux-unpacked/resources/aishell-launcher/aishell-desktop"
+    if [ -f "$WRAPPER_SRC" ]; then DESKTOP_EXEC="$WRAPPER_SRC"; else DESKTOP_EXEC="$APP"; fi
+    DESKTOP_DIR="$HOME/.local/share/applications"
+    mkdir -p "$DESKTOP_DIR"
+    cat > "$DESKTOP_DIR/com.huaweicloud.aishell.desktop" <<DESKTOP_ENTRY
+[Desktop Entry]
+Type=Application
+Name=AI Shell
+Comment=Huawei Cloud AI Shell
+Exec=$DESKTOP_EXEC --no-sandbox
+Icon=$DIR/linux-unpacked/resources/icon.png
+Terminal=false
+Categories=Development;
+StartupWMClass=@deepseek-aidsh-desktop
+DESKTOP_ENTRY
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
+    echo "installed: $CHANNEL"
+  ' ; then
+    echo "升级失败 / upgrade failed — 当前版本保持不变 / current install unchanged" >&2
+    exit 1
+  fi
+  # E1, belt and braces: the embedded chain never writes .release-channel,
+  # so the user's choice survives by omission — but if a future chain
+  # variant (or a hand-repair) leaves the pinned dir behind, restore the
+  # value read before the upgrade. Idempotent when nothing changed.
+  if [ -n "$ORIG_CHANNEL" ] && [ "$ORIG_CHANNEL" != "$(cat "$CHANNEL_FILE" 2>/dev/null)" ]; then
+    printf '%s\n' "$ORIG_CHANNEL" > "$CHANNEL_FILE"
+  fi
+  echo "升级完成 / upgraded to $NEW_VERSION — 数据与凭据不受影响 / user data untouched (~/.aishell)"
+  exit 0
 fi
 
 # Port collision avoidance (plan §8 coexistence, found on a real arm64

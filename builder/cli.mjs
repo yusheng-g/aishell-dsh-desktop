@@ -129,12 +129,15 @@ function writeDotenv(args) {
     '# aishell-builder generated (unsigned internal build).',
     `DSH_DESKTOP_APP_ID=${appId}`,
     'DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com',
-    // Policy metadata: "production" deployment (anonymous auth) fits AI Shell — the
-    // official "test" deployment assumes the DeepSeek feishu auth origins. A1 wires no
-    // update feed; the origin points at the OBS bucket that will host it (A3), inert
-    // until electron-updater is configured.
+    // Mandatory-update policy OFF (D13): the official chain would otherwise bake a
+    // policy origin into every packaged manifest, and the runtime probes it on every
+    // launch — the A1-era t-web origin outlived its deleted bucket through eleven
+    // alphas (silent 404 loop + a claimable-bucket-name supply-chain surface). The
+    // distribution ships its own updater (A3) on the dist layer; no official update
+    // surface may activate or probe anything in our builds (the ordinary
+    // electron-updater is already inert: unsigned builds carry no app-update.yml).
     'DSH_DESKTOP_AUTO_UPDATE_ENV=production',
-    'DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN=https://t-web.obs.cn-north-4.myhuaweicloud.com',
+    'DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1',
     // W2 signing stage appends (W1 unsigned leaves these unset):
     // DSH_DESKTOP_WINDOWS_CER_FILE=
     // DSH_DESKTOP_WINDOWS_SIGNTOOL=
@@ -142,7 +145,7 @@ function writeDotenv(args) {
     // DSH_DESKTOP_WINDOWS_TOKEN_PIN=
     '',
   ].join('\n'))
-  record(`[3/5] dotenv: ${envPath} (appId ${appId}, npmmirror registry, production policy)`)
+  record(`[3/5] dotenv: ${envPath} (appId ${appId}, npmmirror registry, mandatory-update policy OFF)`)
 }
 
 // ---------- step 3.5: Windows pre-chain payload (NSIS timing) ----------
@@ -324,6 +327,7 @@ function injectPayload(args, appDir) {
   cpSync(payloadSrc, payloadDst, { recursive: true })
   record(`  payload: ${readdirSync(payloadDst).length} files -> resources/aishell-payload/`)
   injectCliLauncher(args, appDir)
+  injectUpdateIdentity(args, appDir)
 }
 
 /**
@@ -347,6 +351,65 @@ function injectCliLauncher(args, appDir) {
   // best-effort on some filesystems; chmodSync makes it explicit).
   chmodSync(dst, 0o755)
   record(`  launcher: resources/aishell-launcher/aishell (CLI form, A5)`)
+  // A3 desktop wrapper (design §5): ships beside the launcher; install.sh
+  // points the XDG menu Exec at it for the apply-on-quit semantics.
+  const wrapperSrc = join(HERE, 'launcher', 'aishell-desktop')
+  const wrapperDst = join(dstDir, 'aishell-desktop')
+  cpSync(wrapperSrc, wrapperDst)
+  chmodSync(wrapperDst, 0o755)
+  record(`  launcher: resources/aishell-launcher/aishell-desktop (desktop wrapper, A3)`)
+}
+
+/**
+ * A3 update identity + runtime module, artifact-level (base-agnostic law).
+ *
+ * `resources/aishell-version` (one line, the --dist value) is the
+ * authoritative local version every form reads (launcher, update module,
+ * verify). The packaged asar manifest's `version` stays the official base
+ * version by the triple-check law, so this file is the only dist-version
+ * carrier inside the artifact.
+ *
+ * `resources/aishell-update/` carries the first-party updater runtime
+ * (aishell-update.mjs + update-lib.mjs). Shipped the same way as the
+ * payload — extraResources, zero registry dependencies (offline law) —
+ * but OUTSIDE the payload closure: the payload manifest gates the
+ * preinstaller; the updater must run even against a stripped artifact
+ * state, and its staleness is governed by the launcher guard instead.
+ *
+ * Windows note: called from BOTH the pre-chain (extraResources copy, sealed
+ * in the .exe) and the post-build path — see injectUpdatePreChain; the
+ * post-build call for win-x64 is a no-op guard.
+ */
+function injectUpdateIdentity(args, appDir) {
+  writeFileSync(join(appDir, 'resources', 'aishell-version'), `${args.dist}\n`)
+  const dstDir = join(appDir, 'resources', 'aishell-update')
+  rmSync(dstDir, { recursive: true, force: true })
+  mkdirSync(dstDir, { recursive: true })
+  cpSync(join(HERE, 'update', 'aishell-update.mjs'), join(dstDir, 'aishell-update.mjs'))
+  cpSync(join(HERE, 'update', 'update-lib.mjs'), join(dstDir, 'update-lib.mjs'))
+  record(`  update: resources/aishell-version (${args.dist}) + aishell-update/ (A3)`)
+}
+
+/**
+ * Windows pre-chain half of the A3 update identity: electron-builder's
+ * extraResources entries copy from buildPaths.root/aishell-payload; the
+ * version file and updater ride the same copy by landing them beside the
+ * payload BEFORE the chain runs (the .exe is sealed in one invocation).
+ */
+function injectUpdatePreChain(args) {
+  if (args.target !== 'win-x64') return
+  // buildPaths.root = .desktop-build/targets/win-x64 — the layer the D13
+  // extraResources entries read from (aishell-version file + aishell-update-src
+  // dir), mirroring how injectPayloadPreChain stages aishell-payload there.
+  const targetRoot = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', 'win-x64')
+  if (!existsSync(join(targetRoot, 'aishell-payload'))) throw new Error('pre-chain payload missing — run injectPayloadPreChain first')
+  writeFileSync(join(targetRoot, 'aishell-version'), `${args.dist}\n`)
+  const updateDir = join(targetRoot, 'aishell-update-src')
+  rmSync(updateDir, { recursive: true, force: true })
+  mkdirSync(updateDir, { recursive: true })
+  cpSync(join(HERE, 'update', 'aishell-update.mjs'), join(updateDir, 'aishell-update.mjs'))
+  cpSync(join(HERE, 'update', 'update-lib.mjs'), join(updateDir, 'update-lib.mjs'))
+  record(`  update (pre-chain): aishell-version + aishell-update-src staged for NSIS seal`)
 }
 
 /** Replace icon files (extraResources level — no asar work needed for these). */
@@ -600,6 +663,7 @@ if (!args.resumePost) {
   ensurePayload(args)
   writeDotenv(args)
   injectPayloadPreChain(args)  // Windows NSIS: payload before the chain (seals into the .exe)
+  injectUpdatePreChain(args)   // Windows NSIS: A3 version file + updater module, same seal timing
   injectBrandAssets(args)     // Source-level brand swap: icons + installer PNGs + artifactName
   runOfficialChain(args)
 }
@@ -614,8 +678,57 @@ const finalSize = totalSize(appDir)
 const payloadSize = totalSize(join(appDir, 'resources', 'aishell-payload'))
 record(`  size evidence: official chain ${mb(baselineSize)} MB + payload ${mb(payloadSize)} MB = final ${mb(finalSize)} MB`)
 const artifact = renameArtifact(args, appDir)
+writeFeed(args)
 writeFileSync(join(DIST_REPO, 'builder', 'out', 'build-log.txt'), `${log.join('\n')}\n`)
 record(`done: ${artifact}`)
+
+/**
+ * A3 feed generation (design §3): one update.json per channel directory in
+ * builder/out/<dist>/ — version + per-target URL + sha256, RELATIVE URLs so
+ * the same file serves aishell/<ver>/, aishell/latest/ (the copy step) and
+ * a local verify stand-in unchanged. Multi-target runs merge: the version
+ * dir is the accumulation point, a second target adds its entry beside the
+ * first instead of dropping it (merge-with-disk semantics). The feed's
+ * `version` must equal the artifacts in the same directory — enforced here
+ * because cli.mjs owns --dist.
+ */
+function writeFeed(args) {
+  const versionDir = join(DIST_REPO, 'builder', 'out', args.dist)
+  const feedPath = join(versionDir, 'update.json')
+  // Collect every target that exists on disk in this version dir (this run's
+  // artifact plus artifacts from sibling-target runs of the same --dist).
+  const targets = {}
+  for (const [target, file] of [
+    ['linux-x64', 'ai-shell-linux-x64.tar.gz'],
+    ['linux-arm64', 'ai-shell-linux-arm64.tar.gz'],
+    ['win-x64', 'ai-shell-win-x64-setup.exe'],
+  ]) {
+    const artifactPath = join(versionDir, file)
+    const sidecar = `${artifactPath}.sha256`
+    if (existsSync(sidecar)) {
+      const digest = readFileSync(sidecar, 'utf8').trim().split(/\s+/)[0]
+      if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error(`feed: sidecar for ${target} is not a sha256 digest`)
+      targets[target] = { url: file, sha256: digest }
+    }
+  }
+  if (Object.keys(targets).length === 0) throw new Error('feed: no artifact sidecars found — nothing to publish')
+  let feed = { format: 1, channel: args.dist, version: args.dist, releasedAt: new Date().toISOString(), targets }
+  // Merge-with-disk: preserve targets recorded by earlier runs of the same
+  // version that this run did not rebuild (e.g. linux first, win later).
+  if (existsSync(feedPath)) {
+    try {
+      const prior = JSON.parse(readFileSync(feedPath, 'utf8'))
+      if (prior.version === args.dist && prior.format === 1) {
+        for (const [target, entry] of Object.entries(prior.targets ?? {})) {
+          if (targets[target] === undefined && typeof entry?.url === 'string') targets[target] = entry
+        }
+        feed = { ...prior, releasedAt: feed.releasedAt, targets: { ...targets } }
+      }
+    } catch { /* corrupt prior feed → overwrite whole (this run is the authority) */ }
+  }
+  writeFileSync(feedPath, `${JSON.stringify(feed, null, 2)}\n`)
+  record(`  feed: ${feedPath} (${Object.keys(feed.targets).join(', ')}, version ${args.dist}) — copy to aishell/latest/ at publish`)
+}
 
 function totalSize(dir) {
   let total = 0

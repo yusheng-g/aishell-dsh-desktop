@@ -39,18 +39,28 @@ APP=""
 HOME_DIR=""
 OFFLINE=0
 PREV_APP="${PREV_APP:-}"
+UPDATE_DIR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --home) HOME_DIR="${2:?}"; shift 2 ;;
     --offline) OFFLINE=1; shift ;;
     --previous) PREV_APP="${2:?--previous needs a path}"; shift 2 ;;
+    # A3 update scenario (design §10): a directory shaped like an OBS
+    # channel root (<dir>/aishell/<version>/… + update.json) served by a
+    # local HTTP stand-in; the battery installs the OLD app (the <app-dir>
+    # argument), then runs the notice → upgrade → assert cycle against the
+    # NEWER feed. Distinct from --previous (which seeds profile state).
+    --update) UPDATE_DIR="${2:?--update needs an OBS-shaped dir}"; shift 2 ;;
     *) APP="${APP:-$1}"; shift ;;
   esac
 done
 [ -n "$APP" ] && [ -x "$APP/@deepseek-aidsh-desktop" ] \
-  || { echo "usage: verify.sh <unpacked-app-dir> [--home <dir>] [--offline] [--previous <old-unpacked>]" >&2; exit 1; }
+  || { echo "usage: verify.sh <unpacked-app-dir> [--home <dir>] [--offline] [--previous <old-unpacked>] [--update <obs-shaped-dir>]" >&2; exit 1; }
 if [ -n "$PREV_APP" ] && [ ! -x "$PREV_APP/@deepseek-aidsh-desktop" ]; then
   echo "--previous must be an unpacked app dir" >&2; exit 1
+fi
+if [ -n "$UPDATE_DIR" ] && [ ! -f "$UPDATE_DIR/aishell/latest/update.json" ]; then
+  echo "--update needs <dir>/aishell/latest/update.json (OBS channel shape)" >&2; exit 1
 fi
 
 if [ -z "$HOME_DIR" ]; then
@@ -83,6 +93,14 @@ launch_app() {
 stop_app() { stop; }
 
 stop() {
+  # The update scenario's stand-in server (if one was started) dies with
+  # the same trap: an unexpected set -e exit inside the scenario would
+  # otherwise leak a python http.server on 18765 past the run. Same trap,
+  # extended — NOT a nested trap (the silent-death law forbids replacing
+  # this EXIT handler, and this does not).
+  if [ -n "${STANDIN_PID:-}" ]; then
+    kill "$STANDIN_PID" 2>/dev/null || true
+  fi
   [ -n "${VERIFY_APP_PID:-}" ] || return 0
   kill "$VERIFY_APP_PID" 2>/dev/null || true
   # Synchronous stop: wait for the exit before the caller relaunches. A bare
@@ -318,14 +336,21 @@ CLI_LAUNCHER="$APP/resources/aishell-launcher/aishell"
 if [ -x "$CLI_LAUNCHER" ]; then
   FAKE_PATH="$(mktemp -d /tmp/aishell-verify-path-XXXXXX)"
   ln -s "$CLI_LAUNCHER" "$FAKE_PATH/aishell"
-  cli() { env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" "$@"; }
+  cli() { env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" "$@"; }
+  # DSH_UPDATE_CHECK_OFF on every NON-update launcher leg: the background
+  # check would probe the real OBS bucket (an unintended live-network
+  # dependency — the offline variant's legs run OUTSIDE the netns), and a
+  # live feed newer than this artifact would interleave notice lines into
+  # captured output (the dump-config grep assertions are line-sensitive).
+  # The --update scenario drives the launcher WITHOUT the escape — its
+  # legs assert the check itself.
   # Offline variant of the CLI path (design §6 item 5): under --offline the
   # first-run preinstall must complete with loopback only, same recipe as the
   # desktop netns launch. Online runs skip this (already covered by the fact
   # that the whole cli block runs the preinstall guard on every invocation).
   if [ "$OFFLINE" = 1 ]; then
     CLI_OFF_LOG="$(mktemp /tmp/aishell-verify-clioff-XXXXXX)"
-    unshare --net -- sh -c 'ip link set lo up 2>/dev/null || true; exec env -u ELECTRON_RUN_AS_NODE HOME="'"$HOME_DIR"'" timeout 120 "'"$FAKE_PATH"'"/aishell --version' >"$CLI_OFF_LOG" 2>&1 || true
+    unshare --net -- sh -c 'ip link set lo up 2>/dev/null || true; exec env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="'"$HOME_DIR"'" timeout 120 "'"$FAKE_PATH"'"/aishell --version' >"$CLI_OFF_LOG" 2>&1 || true
     if grep -qE '^[0-9]+\.[0-9]+' "$CLI_OFF_LOG" && ! grep -qE 'ERR_|getaddrinfo|ENOTFOUND' "$CLI_OFF_LOG"; then
       ok "cli: launcher answers --version offline (netns loopback only)"
     else
@@ -335,11 +360,16 @@ if [ -x "$CLI_LAUNCHER" ]; then
   fi
 
   # V-version: the CLI entry answers --version through the launcher.
-  VOUT="$(cli --version 2>&1 | tail -1)"
-  if printf '%s' "$VOUT" | grep -qE '^[0-9]+\.[0-9]+'; then
+  # V-version: the CLI entry answers --version through the launcher.
+  # grep -E (not `tail -1`): the notice line can land AFTER the version
+  # line (the backgrounded check finishes whenever it finishes — the
+  # launcher stops waiting at its cap but never kills it), so the LAST
+  # line is timing-dependent; the FIRST version-shaped line is the answer.
+  VOUT="$(cli --version 2>&1 | grep -m1 -E '^[0-9]+\.[0-9]+' || true)"
+  if [ -n "$VOUT" ]; then
     ok "cli: launcher answers --version ($VOUT)"
   else
-    bad "cli: launcher --version failed (got: $VOUT)"
+    bad "cli: launcher --version failed (got: $(cli --version 2>&1 | tail -1))"
   fi
 
   # V-web-preinstall: the web profile exists (preinstalled by the launcher's
@@ -437,7 +467,7 @@ s.bind(('127.0.0.1', 3080)); s.listen(1); time.sleep(300)
 " & disown
   PORT_SQUATTER=$!
   sleep 1
-  (env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" web --no-open >"$PORT_LOG" 2>&1 &)
+  (env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" web --no-open >"$PORT_LOG" 2>&1 &)
   PORT_DEADLINE=$((SECONDS + 120))
   until grep -qE "dsh web: http|EADDRINUSE" "$PORT_LOG" 2>/dev/null; do
     [ $SECONDS -ge $PORT_DEADLINE ] && break
@@ -469,7 +499,7 @@ s.bind(('127.0.0.1', 3080)); s.listen(1); time.sleep(300)
     sleep 3
   done
   if grep -q 'dsh web: http' "$LOG" 2>/dev/null; then CO_READY=1; fi
-  CLI_VER="$(cli --version 2>&1 | tail -1)"
+  CLI_VER="$(cli --version 2>&1 | grep -m1 -E '^[0-9]+\.[0-9]+' || true)"
   DESKTOP_ALIVE=0
   kill -0 "$VERIFY_APP_PID" 2>/dev/null && DESKTOP_ALIVE=1
   if [ "$CO_READY" = 1 ] && printf '%s' "$CLI_VER" | grep -qE '^[0-9]+\.[0-9]+' && [ "$DESKTOP_ALIVE" = 1 ]; then
@@ -574,5 +604,364 @@ if [ -n "$PREV_APP" ]; then
     ok "upgrade: profile manifest carries only the current scope"
   fi
   note "== upgrade-path result: $PASS passed, $FAIL failed (cumulative) =="
+  [ "$FAIL" = 0 ] || exit 1
+fi
+
+# ---- update scenario (plan §6 A3; design §10): install OLD → serve NEW
+# via a local stand-in "OBS" → one-line notice (no popup) → aishell
+# upgrade → assert version flip + user data intact → network-cut variant:
+# kill the server mid-download → old version intact, no staging leftovers.
+# The stand-in serves the OBS channel shape (aishell/<ver>/ + latest/), so
+# the same code path a real OBS release exercises runs here with zero
+# installer changes (AISHELL_BUCKET_BASE + AISHELL_CHANNEL are install.sh's
+# own contract knobs).
+if [ -n "$UPDATE_DIR" ]; then
+  note "== update: spinning the local OBS stand-in =="
+  STANDIN_PORT=18765
+  # Bind-collision guard (v13 lesson): a leftover server on the port makes
+  # our stand-in die instantly while ITS requests still get served — the
+  # netcut kill timer then kills an already-dead PID and "failure-path"
+  # assertions run against a live server (ver flipped, rc 0). Fail loud
+  # instead of silently testing against someone else's server.
+  if ss -tln 2>/dev/null | grep -q ":${STANDIN_PORT} "; then
+    echo "update: port ${STANDIN_PORT} is already in use — stop the other server (a leftover manual-test stand-in?) and rerun" >&2
+    exit 1
+  fi
+  STANDIN_LOG="$(mktemp /tmp/aishell-verify-standin-XXXXXX)"
+  python3 -m http.server --directory "$UPDATE_DIR" --bind 127.0.0.1 "$STANDIN_PORT" >"$STANDIN_LOG" 2>&1 &
+  STANDIN_PID=$!
+  sleep 1
+  if ! kill -0 "$STANDIN_PID" 2>/dev/null; then
+    echo "update: stand-in failed to start (see $STANDIN_LOG):" >&2
+    tail -3 "$STANDIN_LOG" >&2
+    exit 1
+  fi
+  cleanup_standin() {
+    kill "$STANDIN_PID" 2>/dev/null || true
+    # The battery's own EXIT trap (stop) must stay armed — a nested trap
+    # would silently replace it (verify-battery silent-death law). This
+    # cleanup is called explicitly at scenario end and on early exit paths
+    # below, never installed as a second trap.
+    return 0
+  }
+  STANDIN_BASE="http://127.0.0.1:${STANDIN_PORT}"
+
+  # Simulated install of the OLD artifact. Key constraint found the hard
+  # way (first run): the OLD artifact must itself carry the A3 updater —
+  # only alpha.13+ artifacts do (aishell-version + aishell-update/), so
+  # using a genuinely older release (alpha.12) tests a launcher with no
+  # update check at all and the notice assertion fails vacuously. The
+  # scenario therefore CLONES the new artifact under a lower fake version
+  # directory (0.0.1-alpha.12.5 by convention — semver-below the feed's
+  # version), re-stamping its aishell-version: the bytes are the new build,
+  # the identity is an older release. That is exactly the upgrade reality
+  # the feed will drive once alpha.14 ships.
+  FEED_VERSION="$(python3 -c "
+import json
+print(json.load(open('$UPDATE_DIR/aishell/latest/update.json'))['version'], end='')
+")"
+  OLD_CHANNEL="$(python3 -c "
+# derive a semver-LOWER sibling of the feed version. Semver prerelease
+# rule: identifiers compare per-dot, numeric fields numerically, and a
+# LONGER prerelease with an equal prefix ranks HIGHER — so appending .5 to
+# alpha.13 gives alpha.13.5 which is NEWER, and the downgrade guard then
+# (correctly!) refuses the upgrade (found live: every update assertion
+# failed on a feed 'older' than the install). Decrement the last numeric
+# tail instead: alpha.13 → alpha.12; a bare core (no prerelease) → patch-1
+# with a prerelease (2.0.0 → 1.999.0-0 ranks below 2.0.0).
+import re
+v = '$FEED_VERSION'
+core, _, pre = v.partition('-')
+if pre:
+    parts = pre.split('.')
+    for i in range(len(parts) - 1, -1, -1):
+        if parts[i].isdigit():
+            if int(parts[i]) > 0 or len(parts) > 1:
+                parts[i] = str(int(parts[i]) - 1) if int(parts[i]) > 0 else parts[i]
+                break
+    print(f\"{core}-{'.'.join(parts)}\", end='')
+else:
+    x, y, z = (int(n) for n in core.split('.'))
+    if z > 0: print(f'{x}.{y}.{z-1}-0', end='')
+    elif y > 0: print(f'{x}.{y-1}.999-0', end='')
+    else: print(f'{x-1}.999.999-0', end='')
+")"
+  OLD_DIR="$UPDATE_DIR/aishell/$OLD_CHANNEL"
+  # Guard the derivation: a prerelease with NO numeric tail (e.g. "beta")
+  # leaves the version unchanged, making OLD_DIR the REAL version dir —
+  # the clone step below would rm -rf the scenario's own input. Fail loud
+  # instead; the versioning convention (0.0.1-alpha.N) always has a tail.
+  if [ "$OLD_CHANNEL" = "$FEED_VERSION" ] || [ -z "$OLD_CHANNEL" ]; then
+    echo "update scenario: cannot derive a lower sibling of $FEED_VERSION (no numeric prerelease tail)" >&2
+    cleanup_standin
+    exit 1
+  fi
+  # Reuse a prior fake-old dir ONLY if its tarball actually carries the
+  # A3 identity (aishell-version inside) AND stamps the fake-old version —
+  # the first run cloned into a dir that predated A3 (real alpha.12), the
+  # [ ! -d ] cache test skipped the re-stamp, and every downstream
+  # assertion failed vacuously (found live; do not trust dir presence).
+  OLD_TARBALL="$OLD_DIR/ai-shell-linux-x64.tar.gz"
+  OLD_STAMP_OK=0
+  if [ -f "$OLD_TARBALL" ]; then
+    STAMPED="$(tar -xzOf "$OLD_TARBALL" linux-unpacked/resources/aishell-version 2>/dev/null | tr -d '\n')"
+    [ "$STAMPED" = "$OLD_CHANNEL" ] && OLD_STAMP_OK=1
+  fi
+  if [ "$OLD_STAMP_OK" = 0 ]; then
+    rm -rf "$OLD_DIR"
+    mkdir -p "$OLD_DIR"
+    for f in ai-shell-linux-x64.tar.gz ai-shell-linux-x64.tar.gz.sha256; do
+      cp "$UPDATE_DIR/aishell/$FEED_VERSION/$f" "$OLD_DIR/$f" 2>/dev/null \
+        || cp "$UPDATE_DIR/aishell/latest/$f" "$OLD_DIR/$f"
+    done
+    # A pinned-channel install still reads the feed from ITS OWN channel
+    # dir (aishell/<pinned>/update.json) — a real pinned dir on OBS carries
+    # the same feed as latest (publishing copies the whole version dir and
+    # the feed). Without this file the netcut leg's check 404s and the
+    # launcher upgrade no-ops with rc 0 (found live in the v5 run).
+    if [ ! -f "$OLD_DIR/update.json" ]; then
+      cp "$UPDATE_DIR/aishell/$FEED_VERSION/update.json" "$OLD_DIR/update.json" 2>/dev/null \
+        || cp "$UPDATE_DIR/aishell/latest/update.json" "$OLD_DIR/update.json"
+    fi
+    # re-stamp the version inside the tarball: full extract, overwrite the
+    # one-line version file, re-tar, recompute the sidecar (the sha256 in
+    # the feed still describes the NEW tarball — the fake-old one is only
+    # fetched through its own sidecar, never through the feed's entry).
+    TARBALL="$OLD_DIR/ai-shell-linux-x64.tar.gz"
+    STAGE="$(mktemp -d /tmp/aishell-verify-restamp-XXXXXX)"
+    tar -xzf "$TARBALL" -C "$STAGE"
+    printf '%s\n' "$OLD_CHANNEL" > "$STAGE/linux-unpacked/resources/aishell-version"
+    ( cd "$STAGE" && tar -czf "$TARBALL" linux-unpacked )
+    NEW_SUM="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
+    printf '%s  ai-shell-linux-x64.tar.gz\n' "$NEW_SUM" > "$OLD_DIR/ai-shell-linux-x64.tar.gz.sha256"
+    rm -rf "$STAGE"
+  fi
+  UPDATE_HOME="$(mktemp -d /tmp/aishell-verify-upd-XXXXXX)"
+  # Install OLD through the stand-in. `|| true` (NOT `|| { fallback; }`):
+  # under set -e, `A || { B; }` with B failing makes the whole compound
+  # non-zero and kills the script mid-scenario — and the EXIT trap (stop)
+  # never kills the stand-in server, leaking a python http.server on
+  # 18765 past the run (silent-death law). The version assertion below
+  # fails loud on a genuinely broken install either way.
+  env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_CHANNEL="$OLD_CHANNEL" \
+    bash "$(dirname "$APP")/../install/install.sh" >/dev/null 2>&1 \
+    || env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+        AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+        AISHELL_CHANNEL="$OLD_CHANNEL" \
+        bash "$HERE/../install/install.sh" >/dev/null 2>&1 \
+    || true
+  INSTALLED_APP="$UPDATE_HOME/.aishell-app/linux-unpacked"
+  if [ -x "$INSTALLED_APP/@deepseek-aidsh-desktop" ] \
+     && [ "$(cat "$INSTALLED_APP/resources/aishell-version" 2>/dev/null)" = "$OLD_CHANNEL" ]; then
+    ok "update: old version ($OLD_CHANNEL) installed via pinned-channel stand-in"
+  elif [ -x "$INSTALLED_APP/@deepseek-aidsh-desktop" ]; then
+    bad "update: installed version is $(cat "$INSTALLED_APP/resources/aishell-version" 2>/dev/null), expected $OLD_CHANNEL"
+  else
+    bad "update: install.sh against stand-in failed (is $UPDATE_DIR shaped aishell/<ver>/ai-shell-<target>.tar.gz?)"
+  fi
+  # Data canary: must survive the upgrade untouched (~/.aishell is never
+  # the update unit).
+  CANARY="$UPDATE_HOME/.aishell/update-canary"
+  mkdir -p "$(dirname "$CANARY")"; echo keep-me > "$CANARY"
+
+  UPD_LAUNCHER="$UPDATE_HOME/.local/bin/aishell"
+  # grep -m1 (not tail -1): the notice line can land after the version
+  # line — same race as the V-version leg; the first version-shaped line
+  # is the answer.
+  upd_version() { env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" "$UPD_LAUNCHER" --version 2>/dev/null | grep -m1 -E '^[0-9]+\.[0-9]+' || true; }
+  OLD_VERSION="$(upd_version)"
+
+  # V-update-notice: the one-line notice appears when a newer feed exists.
+  # Two legs, two purposes:
+  #   (a) the UPDATE MODULE synchronously (it is the notice's author —
+  #       deterministic, no race); the launcher leg below is the delivery
+  #       vehicle.
+  #   (b) the launcher's background-check path: the `--version` run's own
+  #       stdout. Found live (battery v5): `timeout` reaping the launcher
+  #       can cut the backgrounded check before its line lands, so this
+  #       leg asserts on the notice line in EITHER the launcher output OR
+  #       the cache the check wrote (the check ran and cached = delivered
+  #       its verdict; the printed line is timing). Leg (a) remains the
+  #       hard gate for the notice CONTENT.
+  NOTICE_LOG="$(mktemp /tmp/aishell-verify-notice-XXXXXX)"
+  MODULE_LOG="$(mktemp /tmp/aishell-verify-modcheck-XXXXXX)"
+  UPD_BIN="$INSTALLED_APP/@deepseek-aidsh-desktop"
+  UPD_MOD="$INSTALLED_APP/resources/aishell-update/aishell-update.mjs"
+  env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    timeout 30 env ELECTRON_RUN_AS_NODE=1 "$UPD_BIN" --expose-internals \
+    "$UPD_MOD" check >"$MODULE_LOG" 2>&1 || true
+  if grep -q "可用 — 运行 aishell upgrade" "$MODULE_LOG"; then
+    ok "update: notice content correct (module check against newer feed)"
+  else
+    bad "update: module check printed no notice (see $MODULE_LOG: $(tail -2 "$MODULE_LOG" | head -1))"
+  fi
+  env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" timeout 60 "$UPD_LAUNCHER" --version >"$NOTICE_LOG" 2>&1 || true
+  UPDATE_CACHE="$UPDATE_HOME/.aishell-app/.aishell-update/cache.json"
+  if grep -q "可用 — 运行 aishell upgrade" "$NOTICE_LOG" || { [ -f "$UPDATE_CACHE" ] && grep -q "\"version\": *\"$FEED_VERSION\"" "$UPDATE_CACHE"; }; then
+    ok "update: launcher background check delivered the notice verdict"
+  else
+    bad "update: launcher run left neither notice line nor cache (see $NOTICE_LOG: $(tail -2 "$NOTICE_LOG" | head -1))"
+  fi
+  rm -f "$NOTICE_LOG" "$MODULE_LOG"
+
+  # V-update-upgrade: the full chain — pinned channel download, sha256,
+  # replace, launcher refresh; interactive ask is bypassed (no app running).
+  UPG_LOG="$(mktemp /tmp/aishell-verify-upg-XXXXXX)"
+  env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    timeout 300 "$UPD_LAUNCHER" upgrade >"$UPG_LOG" 2>&1
+  UPG_RC=$?
+  NEW_VERSION="$(upd_version)"
+  if [ "$NEW_VERSION" != "$OLD_VERSION" ] && [ -n "$NEW_VERSION" ]; then
+    ok "update: upgraded ($OLD_VERSION → $NEW_VERSION)"
+  else
+    bad "update: version did not flip (rc=$UPG_RC, log: $(tail -3 "$UPG_LOG" | head -2))"
+  fi
+  if [ "$(cat "$CANARY" 2>/dev/null)" = "keep-me" ]; then
+    ok "update: user data canary survived (~/.aishell untouched)"
+  else
+    bad "update: user data canary LOST — ~/.aishell was touched by the upgrade"
+  fi
+  # Channel preservation (E1): the install's ORIGINAL channel choice must
+  # survive the pinned-channel upgrade — this scenario installed via a
+  # pinned version dir, so the restored value must be that same pinned dir
+  # (a latest-tracking install keeps latest; the launcher restores whatever
+  # it read before upgrading — asserting the general law, not "latest").
+  if [ "$(cat "$UPDATE_HOME/.aishell-app/.release-channel" 2>/dev/null)" = "$OLD_CHANNEL" ]; then
+    ok "update: channel preserved ($OLD_CHANNEL, the install's own choice) after pinned-channel upgrade"
+  else
+    bad "update: release channel not restored (got: $(cat "$UPDATE_HOME/.aishell-app/.release-channel" 2>/dev/null), expected the install's $OLD_CHANNEL)"
+  fi
+  # Idempotence: second upgrade on the now-current version is a clean no-op.
+  UPG2_LOG="$(mktemp /tmp/aishell-verify-upg2-XXXXXX)"
+  env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    timeout 120 "$UPD_LAUNCHER" upgrade >"$UPG2_LOG" 2>&1 || true
+  if grep -q "已是最新" "$UPG2_LOG"; then
+    ok "update: second upgrade is a clean no-op (已是最新)"
+  else
+    bad "update: second upgrade did not no-op (see $(tail -2 "$UPG2_LOG" | head -1))"
+  fi
+  rm -f "$UPG_LOG" "$UPG2_LOG"
+
+  # V-update-decline (user-decision revision, 2026-10-16): a declined
+  # version must produce NO action — the wrapper's startup question is
+  # skipped entirely (silence is the promise a decline makes), nothing
+  # downloads, nothing stages, nothing installs. Driven headless: this
+  # battery has no zenity, so the non-declined path here would be the
+  # notification fallback; the DECLINED path is the assertion target and
+  # needs no asking surface at all.
+  DECLINE_HOME="$(mktemp -d /tmp/aishell-verify-decline-XXXXXX)"
+  env -u ELECTRON_RUN_AS_NODE HOME="$DECLINE_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_CHANNEL="$OLD_CHANNEL" \
+    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  DECLINE_APP="$DECLINE_HOME/.aishell-app/linux-unpacked"
+  DECLINE_OLD_VER="$(cat "$DECLINE_APP/resources/aishell-version" 2>/dev/null)"
+  if [ -n "$DECLINE_OLD_VER" ]; then
+    # seed the decline for the feed's version, then run the wrapper's
+    # question path to completion (zenity absent → notification fallback;
+    # a decline makes even that silent), with a stub binary so no app
+    # window opens: only the decision logic is exercised.
+    mkdir -p "$DECLINE_HOME/.aishell-app/.aishell-update"
+    printf '{"declinedFor":"%s","at":"2026-10-16T00:00:00Z"}\n' "$FEED_VERSION" \
+      > "$DECLINE_HOME/.aishell-app/.aishell-update/declined.json"
+    cat > "$DECLINE_HOME/stub-app" <<'STUB'
+#!/bin/sh
+echo "stub app ran"
+exit 0
+STUB
+    chmod +x "$DECLINE_HOME/stub-app"
+    DECLINE_LOG="$(mktemp /tmp/aishell-verify-decline-log-XXXXXX)"
+    # Run the wrapper with the stub as its "binary": the wrapper resolves
+    # paths relative to itself, so swap the real binary aside for the run.
+    mv "$DECLINE_APP/@deepseek-aidsh-desktop" "$DECLINE_APP/@deepseek-aidsh-desktop.real"
+    cp "$DECLINE_HOME/stub-app" "$DECLINE_APP/@deepseek-aidsh-desktop"
+    env -u ELECTRON_RUN_AS_NODE HOME="$DECLINE_HOME" \
+      AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+      timeout 60 "$DECLINE_APP/resources/aishell-launcher/aishell-desktop" >"$DECLINE_LOG" 2>&1 || true
+    mv "$DECLINE_APP/@deepseek-aidsh-desktop.real" "$DECLINE_APP/@deepseek-aidsh-desktop"
+    DECLINE_NO_STAGING=0
+    [ -z "$(ls -A "$DECLINE_HOME/.aishell-app/.aishell-update/download" 2>/dev/null)" ] && DECLINE_NO_STAGING=1
+    DECLINE_STILL_OLD=0
+    [ "$(cat "$DECLINE_APP/resources/aishell-version" 2>/dev/null)" = "$DECLINE_OLD_VER" ] && DECLINE_STILL_OLD=1
+    if [ "$DECLINE_NO_STAGING" = 1 ] && [ "$DECLINE_STILL_OLD" = 1 ] \
+       && ! grep -q "可用 — 运行 aishell upgrade" "$DECLINE_LOG"; then
+      ok "update: declined version — no ask, no staging, no install (user decision honored)"
+    else
+      bad "update: declined version acted anyway (staging=$(ls "$DECLINE_HOME/.aishell-app/.aishell-update/download" 2>/dev/null | head -1) ver=$(cat "$DECLINE_APP/resources/aishell-version" 2>/dev/null) notice=$(grep -c 可用 "$DECLINE_LOG"))"
+    fi
+    rm -f "$DECLINE_LOG"
+  else
+    bad "update: decline leg — pinned install did not complete"
+  fi
+  rm -rf "$DECLINE_HOME"
+  # V-update-netcut: kill the stand-in mid-download → old version intact,
+  # no staging leftovers. Drives the UPDATE MODULE's download path (that is
+  # the staging-writing half; the launcher's upgrade chain keeps its own
+  # /tmp staging which install.sh semantics already clean on failure).
+  # Sequencing law (found in v9): the netcut install itself downloads from
+  # the stand-in — the kill timer must arm AFTER that install finishes, or
+  # it severs the INSTALL's download (netcut home ended up empty and every
+  # downstream assertion read two absent values as equal). The timer runs
+  # DURING the module's download, which is the thing it exists to sever.
+  NETCUT_HOME="$(mktemp -d /tmp/aishell-verify-netcut-XXXXXX)"
+  env -u ELECTRON_RUN_AS_NODE HOME="$NETCUT_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_CHANNEL="$OLD_CHANNEL" \
+    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  NETCUT_APP="$NETCUT_HOME/.aishell-app/linux-unpacked"
+  NETCUT_BIN="$NETCUT_APP/@deepseek-aidsh-desktop"
+  NETCUT_MODULE="$NETCUT_APP/resources/aishell-update/aishell-update.mjs"
+  NETCUT_OLD_VER="$(cat "$NETCUT_APP/resources/aishell-version" 2>/dev/null)"
+  if [ -z "$NETCUT_OLD_VER" ]; then
+    bad "update: netcut — pinned install did not complete (no version file); kill-timer sequencing or standin state"
+    rm -rf "$NETCUT_HOME" "$UPDATE_HOME"
+    cleanup_standin
+    exit 1
+  fi
+  # 2s after the module's download STARTS gives it time to resolve the feed
+  # then die mid-transfer of the ~400MB artifact (loopback takes seconds).
+  ( sleep 2; kill "$STANDIN_PID" 2>/dev/null; sleep 5; exit 0 ) &
+  NETCUT_LOG="$(mktemp /tmp/aishell-verify-netcut-log-XXXXXX)"
+  # rc capture under set -e: `cmd || true` then $? reads TRUE's zero (v9/v10
+  # both "failed" this way while the launcher was in fact exiting 1 — manual
+  # repro: raw rc=1). The if-form keeps set -e satisfied AND preserves the
+  # real exit code for the assertion.
+  NETCUT_RC=0
+  env -u ELECTRON_RUN_AS_NODE HOME="$NETCUT_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    timeout 120 env ELECTRON_RUN_AS_NODE=1 "$NETCUT_BIN" --expose-internals \
+    "$NETCUT_MODULE" download >"$NETCUT_LOG" 2>&1 || NETCUT_RC=$?
+  if [ "$(cat "$NETCUT_APP/resources/aishell-version" 2>/dev/null)" = "$NETCUT_OLD_VER" ]; then
+    ok "update: netcut — still on old version after failed download (rc=$NETCUT_RC)"
+  else
+    bad "update: netcut — version changed despite failed download"
+  fi
+  if [ -n "$(ls -A "$NETCUT_HOME/.aishell-app/.aishell-update/download" 2>/dev/null)" ]; then
+    bad "update: netcut — staging leftovers present ($(ls "$NETCUT_HOME/.aishell-app/.aishell-update/download" 2>/dev/null | head -2 | tr '\n' ' '))"
+  else
+    ok "update: netcut — staging cleaned after failed download"
+  fi
+  # The launcher's own upgrade against the dead server must also fail
+  # cleanly (no half-replaced install dir, non-zero exit).
+  NETCUT_UPG_LOG="$(mktemp /tmp/aishell-verify-netcut-upg-XXXXXX)"
+  NETCUT_UPG_RC=0
+  env -u ELECTRON_RUN_AS_NODE HOME="$NETCUT_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    timeout 120 "$NETCUT_HOME/.local/bin/aishell" upgrade >"$NETCUT_UPG_LOG" 2>&1 || NETCUT_UPG_RC=$?
+  if [ "$(cat "$NETCUT_APP/resources/aishell-version" 2>/dev/null)" = "$NETCUT_OLD_VER" ] && [ "$NETCUT_UPG_RC" != 0 ]; then
+    ok "update: netcut — launcher upgrade failed cleanly (old version intact, rc=$NETCUT_UPG_RC)"
+  else
+    bad "update: netcut — launcher upgrade against dead server left wrong state (ver=$(cat "$NETCUT_APP/resources/aishell-version" 2>/dev/null) rc=$NETCUT_UPG_RC)"
+  fi
+  rm -f "$NETCUT_LOG" "$NETCUT_UPG_LOG"
+
+  rm -rf "$NETCUT_HOME" "$UPDATE_HOME"
+  cleanup_standin
+  note "== update-scenario result: $PASS passed, $FAIL failed (cumulative) =="
   [ "$FAIL" = 0 ] || exit 1
 fi

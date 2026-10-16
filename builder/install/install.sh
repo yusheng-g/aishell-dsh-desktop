@@ -108,6 +108,16 @@ mkdir -p "$HOME/.local/bin"
 # across upgrades (fixed INSTALL_DIR layout, unpacked in place).
 ln -sfn "$LAUNCHER_SRC" "$HOME/.local/bin/aishell"
 
+# A3 desktop wrapper (design §5): the graphical entry carries apply-on-quit
+# update semantics. Absent in pre-A3 artifacts — fall back to the raw binary
+# so an old-artifact reinstall keeps working through this same install.sh.
+WRAPPER_SRC="$INSTALL_DIR/linux-unpacked/resources/aishell-launcher/aishell-desktop"
+if [ -f "$WRAPPER_SRC" ]; then
+  DESKTOP_EXEC="$WRAPPER_SRC"
+else
+  DESKTOP_EXEC="$APP"
+fi
+
 # Coexistence note (plan §1.5): the official DSH CLI is a separate command
 # (`dsh`) with its own data domain (~/.dsh). Both can live on one machine.
 if command -v dsh >/dev/null 2>&1; then
@@ -175,6 +185,7 @@ print_usage() {
   cat <<'USAGE'
 用法 / Usage:
   aishell web           启动网页版(浏览器打开即完整界面) / start the web form
+  aishell upgrade       检查并升级到最新版(需确认关闭正在运行的应用) / check & upgrade
   aishell --version     查看版本 / print the version
   应用菜单 → AI Shell   桌面版 / applications menu → AI Shell for the desktop
 USAGE
@@ -193,7 +204,7 @@ cat > "$DESKTOP_DIR/com.huaweicloud.aishell.desktop" <<DESKTOP_ENTRY
 Type=Application
 Name=AI Shell
 Comment=Huawei Cloud AI Shell
-Exec=$APP --no-sandbox
+Exec=$DESKTOP_EXEC --no-sandbox
 Icon=$INSTALL_DIR/linux-unpacked/resources/icon.png
 Terminal=false
 Categories=Development;

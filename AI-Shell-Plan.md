@@ -233,9 +233,9 @@ aishell/latest/<同名两套>                              ← 指向最新版;i
 |------|------|------|
 | A1 | 原型打通:builder 最小版(官方链 + asar 资产替换带压缩 + payload 注入 + 预装器) | 出一个 linux-x64 安装包,过 §4 验证 1-4 |
 | A2 | dist 仓成型:资产/插件/合规/预装器归拢,发 v1.0.0 | dist 独立发版跑通 |
-| A3 | **自有更新器**(发现+下载+安装全自有,2026-10-15 定案):feed 元数据在自有 OBS,安装复用 install.sh 链;仅继承官方"不打扰"体验语义,不依赖 electron-updater(底座替换前置下的底座无关设计) | 用户侧自动更新可用 |
+| A3 | **自有更新器**(发现+下载+安装全自有,2026-10-15 定案):feed 元数据在自有 OBS,安装复用 install.sh 链;仅继承官方"不打扰"体验语义,不依赖 electron-updater(底座替换前置下的底座无关设计)。**2026-10-15 落地**:产物内 `aishell-version`(版本权威)+ `aishell-update/`(check/download/status 模块,产物级、零依赖);feed = 各通道目录一个 `update.json`(相对 URL,兼容本地验证替身);CLI `aishell upgrade` 钉版安装链+通道保持+降级保护;桌面 `aishell-desktop` 壳(**用户决定语义**,2026-10-16 修订:发现新版弹窗询问,拒绝即记录、该版不再问;绝不替用户换装)+D14 菜单按钮接线;verify 电池 `--update` 场景(本地假 OBS:发现→提示→升级→断言+断网保护)。附带 D13:官方"强制更新策略必填"被关闭——A1 期填的 t-web 死桶地址曾烙进 alpha.1~12 的每个 manifest(每次启动探测已注销桶,且桶名可被抢注构成劫持面),实测证据链见任务 research | 用户侧自动更新可用 |
 | A4 | (触发式)上游支持 Linux 时删 patch | D=0 终态 |
-| A5 | CLI 形态:`aishell` 启动器(官方 CLI 入口 + DSH_HOME 注入)+ 预装双 profile(desktop + web)+ 与 `dsh` 共存验收 | `aishell` 命令可用,插件/凭据与桌面等价,同机与 dsh 双跑互不干扰。**2026-10-13 落地**(任务 `.trellis/tasks/10-13-a5-cli-form/`):启动器为产物级文件(`builder/launcher/aishell` → `resources/aishell-launcher/`),每次调用跑同一预装器模块(web profile 预种子 + spec 漂移健康检查 + profile 锁);桌面/CLI 同 HOME 双 profile 实测共存;官方 Linux 无 PATH 机制,自写启动器(官方 macOS 模板 exec 路径在 Linux 是坏的,实测),官方将来支持时两命令天然并存 |
+| A5 | CLI 形态:`aishell` 启动器(官方 CLI 入口 + DSH_HOME 注入)+ 预装双 profile(desktop + web)+ 与 `dsh` 共存验收 | `aishell` 命令可用,插件/凭据与桌面等价,同机与 dsh 双跑互不干扰。**2026-10-13 落地**:启动器为产物级文件(`builder/launcher/aishell` → `resources/aishell-launcher/`),每次调用跑同一预装器模块(web profile 预种子 + spec 漂移健康检查 + profile 锁);桌面/CLI 同 HOME 双 profile 实测共存;官方 Linux 无 PATH 机制,自写启动器(官方 macOS 模板 exec 路径在 Linux 是坏的,实测),官方将来支持时两命令天然并存 |
 | A6 | Web 形态(地基=A5):官方 web 服务 + 品牌一致;功能等价优先 | 浏览器访问本地服务,华为云模型/凭据/插件可用,品牌观感与桌面一致 |
 | A7 | linux-arm64 构建目标:builder 双架构 + 安装器 aarch64 感知 | arm64 产物过全套验证电池并经真机安装链路验收(0.0.1-alpha.7 落地:openEuler 22.03 原生机,在线 27 项 + CLI 电池;方案 = 原生机构建不交叉,与官方"每架构一原生机"矩阵一致;可行性边界实测——Electron 44 arm64 glibc 上限 2.25 vs 目标机 2.34、npm 原生子包 arm64 精确版本全在;构建指导入库 `docs/arm64-build-guide.md`) |
 
@@ -290,9 +290,10 @@ aishell/latest/<同名两套>                              ← 指向最新版;i
 - 发布产物附 `SHA256SUMS`(全文件清单),安装脚本**强制校验**后才解压安装(现在缺这环);
 - 公开读渠道阶段,这是主要防线;接入签名后升级:Windows 签名链 + macOS 公证 + 更新通道签名,构建器统一接。
 
-**更新通道安全(A3 后)**:
-- feed 托管自有 OBS,HTTPS;完整性以 sha256 为基线,签名(C2 证书到位后)作为增量补强——防 feed 被篡改投放恶意包;
-- 更新策略尊重官方的"任务运行中不打断"语义(官方已有该逻辑,零改动继承)。
+**更新通道安全(A3 落地后,2026-10-15)**:
+- feed 托管自有 OBS,HTTPS;形态 = 每个通道目录一个 `update.json`(format 版本门 + 相对 URL + 各平台 sha256;发版由构建器自动生成,上传时随版本目录复制到 `latest/`);
+- 完整性以 sha256 为基线,签名(C2 证书到位后)作为增量补强——防 feed 被篡改投放恶意包;降级保护:feed 版本 ≤ 本地即忽略(allowDowngrade=false 语义);
+- "任务运行中不打断"由自有机制继承:CLI 一行提示不弹窗;桌面壳**用户决定语义**(2026-10-16 修订):发现新版询问一次,升级与否由用户选择,拒绝记录后该版不再问,D14 的 Check for Updates… 菜单项随时可主动再查;更新器绝不替用户下载或换装(官方强制更新策略经 D13 关闭——发行版不消费第三方策略源,死桶地址不再烙进 manifest)。
 
 **用户全程体验(不止首启)**:
 - **升级不打扰**:后台静默下载、重启才应用、任务运行中绝不强制更新——官方已有该语义,零改动继承;
