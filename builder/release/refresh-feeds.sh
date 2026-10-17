@@ -16,6 +16,30 @@ V="${1:?usage: refresh-feeds.sh <version>}"
 FEED="builder/out/$V/update.json"
 [ -f "$FEED" ] || { echo "no feed at $FEED — build $V first" >&2; exit 1; }
 
+# Historical-dir feeds rewrite the url to a ROOT-RELATIVE path pointing at the
+# RELEASE's own dir (2026-10-17 review finding): the generated feed's url is
+# self-relative ("ai-shell-linux-x64.tar.gz") — resolved against the FEED'S OWN
+# directory. Copied as-is into an old dir, it advertises the NEW version's sha
+# but resolves to the OLD dir's tarball — the old bytes fail the new checksum.
+# The launcher path never trips this (it pins AISHELL_CHANNEL to the feed
+# version and downloads from that dir), but the module's download subcommand
+# and any feed-direct consumer would fail or be misled. Root-relative
+# "/aishell/<V>/<file>" resolves correctly from every channel dir AND from
+# the local verify stand-in (same root shape).
+REWRITTEN=$(mktemp /tmp/aishell-feed-rewrite-XXXXXX.json)
+python3 - "$FEED" "$REWRITTEN" "$V" <<'PYEOF'
+import json, sys
+src, dst, version = sys.argv[1], sys.argv[2], sys.argv[3]
+feed = json.load(open(src))
+for target in feed.get('targets', {}).values():
+    if isinstance(target, dict) and isinstance(target.get('url'), str):
+        name = target['url'].rsplit('/', 1)[-1]
+        target['url'] = f"/aishell/{version}/{name}"
+json.dump(feed, open(dst, 'w'), indent=2)
+PYEOF
+FEED="$REWRITTEN"
+trap 'rm -f "$REWRITTEN"' EXIT
+
 # Sweep every version dir currently on the bucket:
 for d in $(hcloud obs ls obs://aicore/aishell/ 2>/dev/null | grep -oE 'aishell/[0-9][^/]+/' | sed 's|aishell/||;s|/||' | sort -u); do
   [ "$d" = "$V" ] && continue   # the release dir itself already carries the feed
@@ -27,8 +51,21 @@ done
 BASE="https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell"
 FAIL=0
 for d in $(hcloud obs ls obs://aicore/aishell/ 2>/dev/null | grep -oE 'aishell/[0-9][^/]+/' | sed 's|aishell/||;s|/||' | sort -u) latest; do
-  GOT=$(curl -s "$BASE/$d/update.json" | python3 -c "import json,sys; print(json.load(sys.stdin)['version'])" 2>/dev/null || echo MISSING)
-  [ "$GOT" = "$V" ] && echo "  $d → $V ✓" || { echo "  $d → $GOT ✗"; FAIL=1; }
+  GOT=$(curl -s "$BASE/$d/update.json" | python3 -c "import json,sys; f=json.load(sys.stdin); print(f['version'], f['targets']['linux-x64']['url'])" 2>/dev/null || echo MISSING)
+  case "$d" in
+    latest|"$V")
+      # latest AND the release dir keep the SELF-relative url — their own dirs
+      # carry the current tarball, so self-relative lands on the right bytes.
+      case "$GOT" in
+        "$V ai-shell-linux-x64.tar.gz") echo "  $d → $V (self-relative) ✓" ;;
+        *) echo "  $d → $GOT ✗"; FAIL=1 ;;
+      esac ;;
+    *)
+      case "$GOT" in
+        "$V /aishell/$V/ai-shell-linux-x64.tar.gz") echo "  $d → $V (release-dir url) ✓" ;;
+        *) echo "  $d → $GOT ✗"; FAIL=1 ;;
+      esac ;;
+  esac
 done
 [ "$FAIL" = 0 ] || { echo "FEED SWEEP INCOMPLETE" >&2; exit 1; }
 echo "all feeds → $V"
