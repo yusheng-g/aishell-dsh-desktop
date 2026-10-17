@@ -147,3 +147,19 @@ Content split (both vs their correct bases):
   mapping, windowsAppearance follow, label localization — plus the File-menu
   test deparametrized to darwin-only and the caption test replacing the
   removed menubar test).
+
+## D17 slicing (2026-10-17, linux-close-quits task)
+
+- D15/D16 were already taken by other sessions (first-party-update-menu,
+  dialog-lifecycle) — this patch is D17. The first export attempt baked the
+  D17 edit into the "baseline" commit (lefthook rejected the commit but the
+  `git add -A` had already staged everything); redone by revert-in-place →
+  commit pure D16 → restore → `git diff HEAD` two-file increment (70 lines).
+- Fresh-apply audit: 17/17 on a pristine tag worktree
+  (/tmp/d17-fresh-verify), D17 marker present in both files; idempotent rerun
+  reads 17 skipped. Whole-chain stat vs tag: 50 files, 782(+), 198(-).
+- Spec baseline note: the D-set-state failure baseline for
+  main-startup.spec.ts is now TEN (9 menu/brand + 1 D3 welcome-recovery) —
+  the journal's "8" dates from the D10 era; verified by exact-block removal
+  of the D17 cases (10 failed with them removed, 10 failed + 3 new passing
+  with them restored).

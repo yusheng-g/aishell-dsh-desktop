@@ -1,0 +1,97 @@
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 228c6052e8..a50ad5f93e 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -1211,11 +1211,18 @@ async function main(): Promise<void> {
+     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
+     shortcuts.attach(window)
+     window.on('focus', automaticCheck)
+-    // Closing hides: the page and the Host keep running, and the next show resumes the same document.
++    // AI Shell distribution (D17): on Linux, closing the window exits — the
++    // official close-to-background design has no return channel there (the
++    // tray and the background notice are win32-only, the Dock is darwin-only),
++    // so a hidden window read as a dead window with resident processes. The
++    // quit routes through the application's own quit chain, so the task
++    // confirmation (active or scheduled work) still asks before stopping.
++    // Windows and macOS keep the official semantics unchanged.
+     window.on('close', (event) => {
+       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
+       event.preventDefault()
+       if (updateDialog.isOpen) { updateDialog.focus(); return }
++      if (process.platform === 'linux') { app.quit(); return }
+       const hide = (): void => {
+         if (!quitting && !shellInstallerOwnsQuit && !sessionEnding && !window.isDestroyed()) hideMainWindow(window)
+       }
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index 781de0cdb5..a1a3c1c87d 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -1258,6 +1258,68 @@ describe('desktop main startup', () => {
+     expect(harness.trays[0]!.setContextMenu.mock.calls.length).toBe(relabels + 1)
+   })
+ 
++  // AI Shell distribution (D17): Linux closing exits through the app's own
++  // quit chain instead of hiding to a background with no return channel.
++  it('exits through the quit chain on Linux close with nothing to interrupt', async () => {
++    vi.stubGlobal('process', { ...process, platform: 'linux', arch: 'x64', resourcesPath: 'desktop-test-resources' })
++    const host = await readyWorkspace()
++    const window = harness.windows[0]!
++    window.close()
++    // The close is routed into the application quit; nothing runs, so no dialog.
++    expect(harness.app.quit).toHaveBeenCalledOnce()
++    expect(window.hide).not.toHaveBeenCalled()
++    expect(harness.backgroundNotice.close).not.toHaveBeenCalled()
++    await vi.advanceTimersByTimeAsync(0)
++    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
++    await host.stopping.promise
++    host.exited.resolve()
++    await harness.quitCompleted.promise
++  })
++
++  it('asks before a Linux close that would interrupt running work, and a cancelled ask keeps running', async () => {
++    vi.stubGlobal('process', { ...process, platform: 'linux', arch: 'x64', resourcesPath: 'desktop-test-resources' })
++    const host = await readyWorkspace()
++    const window = harness.windows[0]!
++    host.inspectQuit.mockResolvedValue({ activeTasks: true, scheduledTasks: false })
++    harness.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
++    window.close()
++    expect(harness.app.quit).toHaveBeenCalledOnce()
++    expect(window.hide).not.toHaveBeenCalled()
++    await vi.advanceTimersByTimeAsync(0)
++    expect(harness.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ detail: en.quitActiveTasks }))
++    expect(host.stop).not.toHaveBeenCalled()
++    expect(window.isDestroyed()).toBe(false)
++    // The window stays usable after the cancelled quit; a second close asks again.
++    harness.dialog.showMessageBox.mockClear()
++    harness.app.quit.mockClear()
++    window.close()
++    await vi.advanceTimersByTimeAsync(0)
++    expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
++    expect(host.stop).not.toHaveBeenCalled()
++    // End through a bypassing quit (session end) so the harness tears down cleanly.
++    harness.powerMonitor.emit('shutdown')
++    harness.app.quit()
++    await vi.advanceTimersByTimeAsync(0)
++    expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
++    await host.stopping.promise
++    host.exited.resolve()
++    await harness.quitCompleted.promise
++  })
++
++  it('stops the Host when a Linux close confirmation is approved', async () => {
++    vi.stubGlobal('process', { ...process, platform: 'linux', arch: 'x64', resourcesPath: 'desktop-test-resources' })
++    const host = await readyWorkspace()
++    const window = harness.windows[0]!
++    host.inspectQuit.mockResolvedValue({ activeTasks: true, scheduledTasks: false })
++    harness.dialog.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
++    window.close()
++    await vi.advanceTimersByTimeAsync(0)
++    expect(harness.dialog.showMessageBox).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ detail: en.quitActiveTasks }))
++    await host.stopping.promise
++    host.exited.resolve()
++    await harness.quitCompleted.promise
++  })
++
+   it('keeps the workspace visible while acknowledgement is pending and ignores a destroyed window', async () => {
+     await readyWorkspace()
+     const window = harness.windows[0]!

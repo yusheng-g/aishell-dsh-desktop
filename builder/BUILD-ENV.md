@@ -60,3 +60,14 @@ Proxy traps on this machine (recorded for CI runners):
   wheels and died on one fetch (`TypeError: terminated`). When the keep path
   changes, copy the old `downloads/` over first — filenames are sha256, so
   `cp -n` is safe and idempotent.
+
+## Verify-battery close leg (added 2026-10-17, D17)
+
+- `python-xlib` is a battery dependency for the V-close leg (the X11
+  `WM_DELETE_WINDOW` delivery simulates the user clicking X). Missing → the
+  leg fails LOUD, never silently skips. Install:
+  `pip3 install --break-system-packages -i https://pypi.tuna.tsinghua.edu.cn/simple python-xlib`
+- WSLg specifics the leg encodes: Weston ignores `_NET_CLOSE_WINDOW`
+  (unsupported) — always deliver `WM_DELETE_WINDOW` to the content window;
+  the real window's WM_CLASS is `deepseek-ai-dsh-desktop` (no `@` prefix; the
+  `@deepseek-aidsh-desktop` 10x10 window is a Chromium message window).

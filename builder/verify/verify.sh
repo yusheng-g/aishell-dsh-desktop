@@ -702,6 +702,91 @@ fi
 # fired, so this block needs its own exit check covering both branches.
 [ "$FAIL" = 0 ] || exit 1
 
+# ---- 7 close-quits (D17): Linux window close exits the whole app ----
+# The official close handler hides the window and keeps every process alive
+# (tray/background-notice return channels are win32-only); D17 routes Linux
+# close into app.quit(). Verified at the true user seam: the WM_DELETE_WINDOW
+# ClientMessage is exactly what the window manager delivers when the user
+# clicks X. NOT _NET_CLOSE_WINDOW — WSLg's Weston does not support it (the
+# message is silently ignored; found live during the D17 repro). The real
+# content window's WM_CLASS is 'deepseek-ai-dsh-desktop' (no @ prefix; the
+# @-prefixed 10x10 window is a Chromium message window — matching it tests
+# nothing). All family processes must be gone: main, zygotes, GPU, network
+# utility, renderer, Host, MCP children.
+if python3 -c 'import Xlib' 2>/dev/null; then
+  launch
+  deadline=$((SECONDS + 180))
+  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+    if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "close: app exited before Host ready"; break; fi
+    [ $SECONDS -ge $deadline ] && { bad "close: Host not ready within 180s"; break; }
+    sleep 3
+  done
+  if grep -q 'dsh web: http' "$LOG"; then
+    CLOSE_SENT=0
+    python3 - <<'PYCLOSE' && CLOSE_SENT=1
+import sys, time
+from Xlib import X, display
+import Xlib.protocol.event as ev
+
+d = display.Display()
+root = d.screen().root
+WM_PROTOCOLS = d.intern_atom('WM_PROTOCOLS')
+WM_DELETE = d.intern_atom('WM_DELETE_WINDOW')
+
+deadline = time.time() + 60
+target = None
+while time.time() < deadline and target is None:
+    stack = [root]
+    while stack:
+        w = stack.pop()
+        try:
+            cls = w.get_wm_class()
+            if cls and 'deepseek-ai-dsh-desktop' in cls:
+                geom = w.get_geometry()._data
+                if geom['width'] > 100 and w.get_attributes().map_state:
+                    target = w
+                    break
+        except Exception:
+            pass
+        try:
+            stack.extend(w.query_tree().children)
+        except Exception:
+            pass
+    if target is None:
+        time.sleep(1)
+
+if target is None:
+    print('close: no mapped content window within 60s', file=sys.stderr)
+    sys.exit(1)
+
+cm = ev.ClientMessage(window=target.id, client_type=WM_PROTOCOLS,
+                      data=(32, (WM_DELETE, 0, 0, 0, 0)))
+cm.type = X.ClientMessage
+target.send_event(cm, event_mask=0)
+d.flush()
+print(f'close: WM_DELETE_WINDOW delivered to window {target.id}')
+PYCLOSE
+    if [ "$CLOSE_SENT" = 1 ]; then
+      # Poll the whole family: every process whose command line carries the
+      # unpacked app path must exit within 60s (Host teardown ladder is
+      # 10s graceful + 5s SIGTERM + 5s SIGKILL worst case).
+      deadline=$((SECONDS + 60))
+      while :; do
+        REMAIN="$(ps -eo args= | grep -F "$APP/@deepseek-aidsh-desktop" | grep -cv grep || true)"
+        [ "$REMAIN" = "0" ] && { ok "close: all app processes exited after WM_DELETE_WINDOW (D17)"; break; }
+        [ $SECONDS -ge $deadline ] && { bad "close: $REMAIN process(es) still alive 60s after close (D17 regression?)"; break; }
+        sleep 2
+      done
+    else
+      bad "close: WM_DELETE_WINDOW delivery failed (no mapped window or X11 error)"
+    fi
+    stop; unset VERIFY_APP_PID
+  fi
+else
+  bad "close: python3 python-xlib unavailable — close-quits check not run (install python-xlib)"
+fi
+[ "$FAIL" = 0 ] || exit 1
+
 # ---- upgrade / downgrade path (found broken in the wild: a scope change left
 # both plugin sets installed and the Host died with "AI Shell is unavailable").
 # Runs when --previous <unpacked-old-app-dir> is given, after the normal suite:

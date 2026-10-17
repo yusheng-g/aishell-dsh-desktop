@@ -39,7 +39,7 @@ node builder/payload/closure.mjs                # ① 重新生成插件 payload
 node builder/cli.mjs --dist 0.0.1-alpha.1       # ② 构建(版本号按发布阶梯;
                                                   #    arm64 加 --target linux-arm64,
                                                   #    见 docs/arm64-build-guide.md)
-bash builder/verify/verify.sh <解压目录>         # ③ 在线验证(16 项:
+bash builder/verify/verify.sh <解压目录>         # ③ 在线验证(34 项:
                                                   #    11 项存量 + 3 项 internalize + 2 项 restore)
 bash builder/verify/verify.sh <解压目录> --offline   # ④ 断网验证(13 项——3 项 RPC
                                                   #    线上检查在 netns 隔离下跳过)
@@ -78,7 +78,7 @@ builder/
   cli.mjs             # 构建编排:dset 应用 → 官方链 → 产物后处理
   dset/               # 相对钉定官方 tag 的十五个单点补丁
     apply.sh          # 准备纯净 tag 工作树并贴上全部补丁(幂等)
-    MANIFEST.md       # D-set 审计:官方源码偏差全量清单,计数 = 15
+    MANIFEST.md       # D-set 审计:官方源码偏差全量清单,计数 = 17
   payload/
     in/               # 来自插件仓的钉定插件 tgz(输入契约)
     closure.mjs       # 离线闭包生成器(store 解析、peer 铁律、digest)
@@ -94,7 +94,7 @@ docs/                 # 设计文档
 合规内容(遥测禁用)由预装器在首启时生成为 profile patch 层——
 **刻意不设**静态合规目录。
 
-## D-set:十五处可审计的源码偏差
+## D-set:十七处可审计的源码偏差
 
 对官方源码的每一处改动都是最小单点补丁,全量枚举于
 [builder/dset/MANIFEST.md](builder/dset/MANIFEST.md):
@@ -116,6 +116,8 @@ docs/                 # 设计文档
 | D13 | mandatory-policy-off | `DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1` 让产物 manifest 不再内嵌强制更新策略——发行版自带更新器(A3),不应焊死一个会被运行时反复探测的策略源 |
 | D14 | first-party-update-menu | Application 菜单的"Check for Updates…"改问发行版自有更新器(A3),不再走哑火的官方链——异步执行,菜单不阻塞;只告知不安装,安装永远由用户发起(`aishell upgrade`) |
 | D15 | dialog-lifecycle | 对话框生命周期加固:输入解除幂等覆盖全部关闭路径(destroy() 旁路曾让父窗口输入被永久阻塞);页面永不就绪的对话框 3 秒超时自毁,不再作为隐形模态吞掉输入;两者均为底座潜在缺陷,被 A3 弹窗频率触发现形 |
+| D16 | workspace-proxy | `--proxy-auth` 条件闸:华为云 Workspace 反向代理剥 Set-Cookie 的场景下跳过 Cookie 鉴权与浏览器信任栏(保 Host 白名单),CLI 传参才生效——本地直连与桌面 App 路径不变 |
+| D17 | linux-close-quits | Linux 点 X 直接退出:官方"关窗即隐藏到后台"在 Linux 没有任何回来通道(托盘/隐藏提示都是 Windows 专属),隐藏窗在用户眼里就是"窗口没了进程还在";改为走 App 自带退出链,运行中任务的确认弹窗照旧保留 |
 
 跟随官方演进 = 拉新 tag → `apply.sh`(某个补丁失败就单独 rebase 它)→
 重新构建。每个补丁在官方吸收对应能力后独立删除。
