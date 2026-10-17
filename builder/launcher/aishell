@@ -188,7 +188,29 @@ if [ "${1-}" = "upgrade" ]; then
   PREF=""
   for _pf in "$HOME/.aishell/profiles/"*/cordis.patch.yml; do
     [ -f "$_pf" ] || continue
-    _v="$(sed -n '/^locale:/,/^[^ ]/p' "$_pf" | sed -n 's/^[[:space:]]*preference:[[:space:]]*["'"'"']\?\([^"'"'"'[:space:]]*\).*/\1/p' | head -1)"
+    # The app persists the preference as a loader patch LIST entry, NOT a
+    # top-level mapping (field-proven 2026-10-17, the real file):
+    #   - id: locale
+    #     config:
+    #       preference: zh
+    # Read it entry-aware: after a "- id: locale" line, the next indented
+    # "preference:" (any nesting depth) under it. A top-level "locale:"
+    # mapping is ALSO accepted (older/manual shapes) — first match wins.
+    _v="$(awk '
+      /^- id:[[:space:]]*locale$/ { inlocale = 1; next }
+      inlocale && /^[^[:space:]#-]/ { inlocale = 0 }
+      inlocale && /^[[:space:]]*preference:/ {
+        sub(/^[[:space:]]*preference:[[:space:]]*/, "")
+        gsub(/^["'"'"']+|["'"'"']+$/, "")
+        print; exit
+      }
+      /^locale:/ { top = 1; next }
+      top && /^[[:space:]]*preference:/ {
+        sub(/^[[:space:]]*preference:[[:space:]]*/, "")
+        gsub(/^["'"'"']+|["'"'"']+$/, "")
+        print; exit
+      }
+    ' "$_pf")"
     if [ -n "$_v" ]; then PREF="$_v"; break; fi
   done
   ZH=0
@@ -242,12 +264,22 @@ if [ "${1-}" = "upgrade" ]; then
     # whole chain (auto-close killed it at download end — six invisible
     # minutes, field-proven 2026-10-17).
     UPGRADE_FIFO=$(mktemp -u /tmp/aishell-upgrade-fifo-XXXXXX)
+    # EXPORT for the bash -c chain child (same trap as the texts: an unexported
+    # var is invisible inside the chain — the child took the plain-curl branch,
+    # zenity starved, and the bar stayed blank while the meter went to the log;
+    # field-proven 2026-10-17, log showed curl progress lines = fifo branch
+    # never ran).
+    export UPGRADE_FIFO
     mkfifo "$UPGRADE_FIFO"
+    # Keep BOTH sides held open by this shell: a fifo write-open blocks until a
+    # reader appears — if zenity dies, an unheld write side hangs the whole
+    # upgrade (found in stub testing). Opening read-write (<>) on the fifo
+    # guarantees a reader always exists (ourselves) so later per-line writes
+    # never block; zenity (spawned with the read side) consumes the lines.
+    exec 9<>"$UPGRADE_FIFO"
     zenity --progress --no-cancel --title "$T_TITLE" \
       --text "$T_UPGRADING\n$T_UPGRADING_SUB" < "$UPGRADE_FIFO" 2>/dev/null &
     UPGRADE_PULSE_PID=$!
-    # keep the fifo writable even before/after the chain opens it
-    exec 9>"$UPGRADE_FIFO"
   fi
   UPGRADE_RC=0
   if [ "$UPGRADE_UI" = 1 ]; then
