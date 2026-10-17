@@ -141,7 +141,8 @@ async function runCheck(forceNetwork = false) {
 
   if (!forceNetwork) {
     const cached = readCache()
-    if (cached !== undefined && cached.feedUrl === feedUrl && isCacheFresh(cached.fetchedAtWallMs, Date.now())) {
+    if (cached !== undefined && cached.feedUrl === feedUrl
+      && isCacheFresh(cached.fetchedAtWallMs, Date.now(), undefined, cached.feed?.version, version)) {
       const parsed = parseFeed(JSON.stringify(cached.feed))
       if (parsed.available && isUpdateNewer(parsed.feed.version, version)) {
         return { update: { ...parsed.feed, targetEntry: parsed.feed.targets[target] }, notice: noticeLine(parsed.feed.version), target, fromCache: true }

@@ -21,8 +21,18 @@
 /** Feed format this build understands. Bump on breaking schema change. */
 export const FEED_FORMAT = 1
 
-/** Hours a successful feed fetch stays authoritative without re-probing. */
-export const CACHE_TTL_HOURS = 12
+/**
+ * Cache TTLs, split by VERDICT (2026-10-17, field-diagnosed): a cached
+ * "no update" answer goes stale fast — releases ship hourly in alpha, and a
+ * 12h no-update cache masked a published version from a real user for
+ * hours (the launcher's background check served the stale verdict silently;
+ * only the forced menu check could see past it). A cached "update
+ * available" answer ages slowly — a published version does not un-publish,
+ * so the longer window is safe there and keeps offline machines answering
+ * instantly.
+ */
+export const CACHE_TTL_NO_UPDATE_HOURS = 1
+export const CACHE_TTL_UPDATE_AVAILABLE_HOURS = 12
 
 /**
  * Parse and validate a channel feed document.
@@ -130,10 +140,17 @@ export function resolveTargetUrl(feedUrl, targetUrl) {
  * Decide whether a cached fetch is fresh enough to skip the network.
  * @param {number} fetchedAtWallMs - Wall-clock ms of the fetch (Date.now()).
  * @param {number} nowWallMs - Current wall-clock ms.
- * @param {number} [ttlHours=CACHE_TTL_HOURS] - Freshness window.
+ * @param {number} [ttlHours] - Freshness window; when omitted, the cached
+ *   feed's own verdict picks it (update available → the long window, no
+ *   update → the short one).
  * @returns {boolean} True when the cache is still authoritative.
  */
-export function isCacheFresh(fetchedAtWallMs, nowWallMs, ttlHours = CACHE_TTL_HOURS) {
+export function isCacheFresh(fetchedAtWallMs, nowWallMs, ttlHours, cachedFeedVersion, localVersion) {
   if (!Number.isFinite(fetchedAtWallMs) || !Number.isFinite(nowWallMs)) return false
+  if (ttlHours === undefined) {
+    const updateAvailable = cachedFeedVersion !== undefined && localVersion !== undefined
+      && isUpdateNewer(cachedFeedVersion, localVersion)
+    ttlHours = updateAvailable ? CACHE_TTL_UPDATE_AVAILABLE_HOURS : CACHE_TTL_NO_UPDATE_HOURS
+  }
   return nowWallMs - fetchedAtWallMs < ttlHours * 3600_000
 }

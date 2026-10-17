@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseFeed, isUpdateNewer, compareSemver, resolveTargetUrl, isCacheFresh, CACHE_TTL_HOURS, FEED_FORMAT } from './update-lib.mjs'
+import { parseFeed, isUpdateNewer, compareSemver, resolveTargetUrl, isCacheFresh, CACHE_TTL_NO_UPDATE_HOURS, CACHE_TTL_UPDATE_AVAILABLE_HOURS, FEED_FORMAT } from './update-lib.mjs'
 
 const goodFeed = JSON.stringify({
   format: 1, channel: 'latest', version: '0.0.1-alpha.14', releasedAt: '2026-10-16T00:00:00Z',
@@ -74,11 +74,20 @@ test('resolveTargetUrl resolves relative URLs against the feed location', () => 
     'http://127.0.0.1:8765/aishell/0.0.1-alpha.14/ai-shell-linux-x64.tar.gz')
 })
 
-test('isCacheFresh honors the TTL boundary', () => {
+test('isCacheFresh honors the verdict-split TTLs', () => {
   const now = Date.now()
-  const ttlMs = CACHE_TTL_HOURS * 3600_000
-  assert.equal(isCacheFresh(now - ttlMs + 1000, now), true)   // just inside
-  assert.equal(isCacheFresh(now - ttlMs - 1000, now), false)  // just outside
+  // "no update" cached verdict: the SHORT window (1h) — a published release
+  // must not be masked for hours (field-diagnosed 2026-10-17).
+  const shortMs = CACHE_TTL_NO_UPDATE_HOURS * 3600_000
+  assert.equal(isCacheFresh(now - shortMs + 60_000, now, undefined, '0.0.1-alpha.18', '0.0.1-alpha.18'), true)
+  assert.equal(isCacheFresh(now - shortMs - 60_000, now, undefined, '0.0.1-alpha.18', '0.0.1-alpha.18'), false)
+  // "update available" cached verdict: the LONG window (12h) — a published
+  // version does not un-publish.
+  const longMs = CACHE_TTL_UPDATE_AVAILABLE_HOURS * 3600_000
+  assert.equal(isCacheFresh(now - longMs + 60_000, now, undefined, '0.0.1-alpha.19', '0.0.1-alpha.18'), true)
+  assert.equal(isCacheFresh(now - longMs - 60_000, now, undefined, '0.0.1-alpha.19', '0.0.1-alpha.18'), false)
+  // explicit ttlHours still wins (escape hatch)
+  assert.equal(isCacheFresh(now - 7200_000, now, 3), true)
   assert.equal(isCacheFresh(NaN, now), false)
   assert.equal(isCacheFresh(now, NaN), false)
 })
