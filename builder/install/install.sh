@@ -181,16 +181,16 @@ ensure_path() {
 # The three entries of the dual-form product (plan §1.5): menu icon for the
 # desktop, `aishell` for the CLI. Terminal-to-GUI is `aishell web` (the web
 # form IS that path — no separate desktop command, user decision 2026-10-13).
+# English-only, and --proxy-auth stays out of this output (user decision
+# 2026-10-17): the flag serves one specific Workspace reverse-proxy
+# deployment, not the install audience — the README pair documents it.
 print_usage() {
   cat <<'USAGE'
-用法 / Usage:
-  aishell web           启动网页版(浏览器打开即完整界面) / start the web form
-  aishell upgrade       检查并升级到最新版(需确认关闭正在运行的应用) / check & upgrade
-  aishell web --proxy-auth  华为云桌面代理环境专用(跳过 Cookie 认证) / Workspace proxy mode
-  aishell --version     查看版本 / print the version
-  应用菜单 → AI Shell   桌面版 / applications menu → AI Shell for the desktop
-
-  note: 华为云桌面代理环境?运行 aishell web --proxy-auth(详见 README)
+Usage:
+  aishell web           start the web form (full UI opens in the browser)
+  aishell upgrade       check & upgrade (asks before closing a running app)
+  aishell --version     print the version
+  Applications menu → AI Shell   the desktop form
 USAGE
 }
 ensure_path
@@ -230,6 +230,6 @@ echo "Installed."
 # parent's environment — the PATH write above only reaches NEW terminals.
 # Say so plainly instead of implying "ready everywhere".
 if [ -z "${PATH_INHERITED:-}" ]; then
-  echo 'note: 当前终端立即使用请执行: export PATH="$HOME/.local/bin:$PATH" (新终端无需操作)'
+  echo 'note: to use it in the current terminal right away: export PATH="$HOME/.local/bin:$PATH" (new terminals need nothing)'
 fi
 print_usage
