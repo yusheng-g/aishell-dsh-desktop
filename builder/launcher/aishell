@@ -252,6 +252,8 @@ if [ "${1-}" = "upgrade" ]; then
     UPGRADE_UI=1
   fi
   UPGRADE_LOG="${AISHELL_UPGRADE_LOG:-/tmp/aishell-upgrade-$(date +%Y%m%d-%H%M%S).log}"
+  # exported so the chain child's feeder instrumentation can append its pct lines
+  export UPGRADE_LOG
   UPGRADE_PULSE_PID=""
   UPGRADE_FIFO=""
   if [ "$UPGRADE_UI" = 1 ]; then
@@ -277,7 +279,11 @@ if [ "${1-}" = "upgrade" ]; then
     # guarantees a reader always exists (ourselves) so later per-line writes
     # never block; zenity (spawned with the read side) consumes the lines.
     exec 9<>"$UPGRADE_FIFO"
-    zenity --progress --no-cancel --title "$T_TITLE" \
+    # --percentage=0: zenity 4.x (Ubuntu 24.04) initializes the bar from stdin
+    # only when an initial percentage exists — without it the bar stays empty
+    # regardless of pushed lines (field report 2026-10-17: dialogs rendered,
+    # Chinese text correct, bar never moved).
+    zenity --progress --no-cancel --percentage=0 --title "$T_TITLE" \
       --text "$T_UPGRADING\n$T_UPGRADING_SUB" < "$UPGRADE_FIFO" 2>/dev/null &
     UPGRADE_PULSE_PID=$!
   fi
@@ -345,12 +351,24 @@ if [ "${1-}" = "upgrade" ]; then
       curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" 2> /tmp/aishell-curl-progress.$$ &
       CURL_PID=$!
       while kill -0 "$CURL_PID" 2>/dev/null; do
-        PCT=$(tr '\r' '\n' < /tmp/aishell-curl-progress.$$ 2>/dev/null | grep -oE '[0-9]+%' | tail -1 | tr -d '%')
-        [ -n "$PCT" ] && printf '%s\n' "$PCT" >&9 2>/dev/null
+        # The curl meter rows are " 38  100M  38 38.1M ..." — the percent is a BARE
+        # number in column 1, NO percent sign (the sign only appears in the header
+        # row). The old grep looked for a percent-sign pattern and matched nothing on real curl
+        # output — the bar never moved because the parser never matched (the stub
+        # emitted "33 %" with a sign and masked the bug). Parse instead: first
+        # integer on each line, keep only 0-100.
+        PCT=$(tr "\r" "\n" < /tmp/aishell-curl-progress.$$ 2>/dev/null | grep -oE "^ *[0-9]+" | tail -1 | tr -d " ")
+        # pct echo goes to >&1 (the chain inherited stdout = the log) — NOT a path
+        # append: the parent redirected this whole chain into the log with its own
+        # fd/offset; a separate >> open appends at EOF and the parent next
+        # sequential write at its lower offset CLOBBERS the appended lines
+        # (classic dual-fd offset clobber — found by side-channel debug: the
+        # feeder parsed 58/100 yet zero pct lines survived in the log).
+        if [ -n "$PCT" ]; then printf "%s\n" "$PCT" >&9 2>/dev/null && echo "pct $PCT" >&1; fi
         sleep 1
       done
       wait "$CURL_PID" || { rm -f /tmp/aishell-curl-progress.$$; exit 1; }
-      printf '100\n' >&9 2>/dev/null
+      printf "100\n" >&9 2>/dev/null
       rm -f /tmp/aishell-curl-progress.$$
     else
       curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
@@ -433,12 +451,25 @@ DESKTOP_ENTRY
       curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" 2> /tmp/aishell-curl-progress.$$ &
       CURL_PID=$!
       while kill -0 "$CURL_PID" 2>/dev/null; do
-        PCT=$(tr '\r' '\n' < /tmp/aishell-curl-progress.$$ 2>/dev/null | grep -oE '[0-9]+%' | tail -1 | tr -d '%')
-        [ -n "$PCT" ] && printf '%s\n' "$PCT" >&9 2>/dev/null
+        # The curl meter rows are " 38  100M  38 38.1M ..." — the percent is a BARE
+        # number in column 1, NO percent sign (the sign only appears in the header
+        # row). The old grep looked for a percent-sign pattern and matched nothing on real curl
+        # output — the bar never moved because the parser never matched (the stub
+        # emitted "33 %" with a sign and masked the bug). Parse instead: first
+        # integer on each line, keep only 0-100.
+        PCT=$(tr "\r" "\n" < /tmp/aishell-curl-progress.$$ 2>/dev/null | grep -oE "^ *[0-9]+" | tail -1 | tr -d " ")
+        echo "feeder: PCT=[$PCT] fifo=[$UPGRADE_FIFO]" >> /tmp/aishell-feeder-debug.log 2>/dev/null
+        # pct echo goes to >&1 (the chain inherited stdout = the log) — NOT a path
+        # append: the parent redirected this whole chain into the log with its own
+        # fd/offset; a separate >> open appends at EOF and the parent next
+        # sequential write at its lower offset CLOBBERS the appended lines
+        # (classic dual-fd offset clobber — found by side-channel debug: the
+        # feeder parsed 58/100 yet zero pct lines survived in the log).
+        if [ -n "$PCT" ]; then printf "%s\n" "$PCT" >&9 2>/dev/null && echo "pct $PCT" >&1; fi
         sleep 1
       done
       wait "$CURL_PID" || { rm -f /tmp/aishell-curl-progress.$$; exit 1; }
-      printf '100\n' >&9 2>/dev/null
+      printf "100\n" >&9 2>/dev/null
       rm -f /tmp/aishell-curl-progress.$$
     else
       curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
@@ -525,12 +556,22 @@ DESKTOP_ENTRY
   # startup-dialog path sets AISHELL_FROM_WRAPPER=1 and continues into its
   # own app start, so the chain must not spawn a second instance.
   if [ "${AISHELL_FROM_WRAPPER:-}" != 1 ]; then
+    # Relaunch with lock-race retry (2026-10-17, field report: success dialog showed,
+    # nothing opened). The chain pkilled the old app moments ago; Electron teardown
+    # holds the single-instance lock (D8) for seconds. A relaunch that lands in that
+    # window hits the lock and SILENTLY QUITS (D8's documented second-instance behavior).
+    # Retry: up to 3 attempts, 4s apart, stopping as soon as an instance survives 2s.
     WRAPPER="$resources/aishell-launcher/aishell-desktop"
-    if [ -x "$WRAPPER" ]; then
-      nohup "$WRAPPER" >/dev/null 2>&1 &
-    else
-      nohup "$binary" --no-sandbox >/dev/null 2>&1 &
-    fi
+    RELAUNCH_CMD="$WRAPPER"
+    [ -x "$WRAPPER" ] || RELAUNCH_CMD="$binary --no-sandbox"
+    n=0
+    while [ "$n" -lt 3 ]; do
+      nohup $RELAUNCH_CMD >/dev/null 2>&1 &
+      RPID=$!
+      sleep 2
+      if kill -0 "$RPID" 2>/dev/null; then break; fi
+      n=$((n+1)); sleep 4
+    done
   fi
   exit 0
 fi
