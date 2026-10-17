@@ -1,9 +1,11 @@
 // settings-gate.mjs — 用户路径级验证门：驱动真实 UI，断言 aishell 插件在页面生效
 // 用法: node settings-gate.mjs <wsUrl>
 // 断言（全部满足才 PASS）:
-//   A. Settings 侧栏出现 "AI Shell" 节（credentials 插件注册）
-//   B. 页面出现 Huawei Cloud IAM credentials 提示（credentials 插件生效）
+//   A. 会话输入区上方的凭据 chip 存在（"未配置凭据"/"No credentials" 或账号名 hint）
+//   B. 点击 chip 后凭据表单弹出，含 Access Key / Secret Key 字段（credentials 插件生效）
 //   C. 会话输入区出现 aishell/ 模型前缀（llm 插件生效）
+// 0.0.1-alpha.26 起 Settings 侧栏不再有 AI Shell 节（chip 开表单取代区块），
+// 断言 A/B 随之改到 chip 路径；表单本体（IAM 引导文案）作为 B 的一部分。
 const WS = process.argv[2]
 if (!WS) { console.log('FAIL: no wsUrl'); process.exit(1) }
 
@@ -75,25 +77,33 @@ ws.onopen = async () => {
     log('  (已有 workspace,跳过选择)')
   }
 
-  // 阶段2: 打开 Settings
+  // 阶段2: 驱动凭据 chip — 找到输入区上方的 chip 并点击，弹出凭据表单
+  // chip 的稳定特征是它的可见文案（未配置态的警告词或已配置态的 AK hint）；
+  // 表单弹出后 body 会出现 Access Key / Secret Key 字段与 IAM 引导。
+  const chipState = await evalPage(`(() => {
+    const els = [...document.querySelectorAll('button, [role=button], span')]
+    const unconfigured = els.find(x => /未配置凭据|No credentials/i.test(x.innerText || '') && x.offsetParent !== null)
+    return unconfigured ? 'unconfigured' : 'configured-or-absent'
+  })()`)
   const clicked = await evalPage(`(() => {
-    const b = [...document.querySelectorAll('button, [role=button], a')]
-    const s = b.find(x => /^settings$/i.test(x.innerText.trim()))
-    if (!s) return 'NO_SETTINGS_BTN'
-    s.click()
+    const els = [...document.querySelectorAll('button, [role=button]')]
+    const chip = els.find(x => /未配置凭据|No credentials/i.test(x.innerText || '') && x.offsetParent !== null)
+      ?? els.find(x => x.getAttribute('title')?.length > 0 && /AK|HW|huawei/i.test(x.getAttribute('title') || '') && x.offsetParent !== null)
+    if (!chip) return 'NO_CHIP'
+    chip.click()
     return 'OK'
   })()`)
-  log(`  Settings 点击: ${clicked}`)
-  await sleep(3000)
+  log(`  凭据 chip 状态: ${chipState}, 点击: ${clicked}`)
+  await sleep(2500)
 
   // 阶段3: 断言
   const text = await evalPage('document.body.innerText') || ''
   const flat = text.replace(/\n/g, ' | ')
-  const A = /\bAI Shell\b/.test(flat)
-  const B = /IAM credentials|Huawei Cloud/i.test(flat)
+  const A = chipState === 'unconfigured' || clicked !== 'NO_CHIP'
+  const B = /Access Key/.test(flat) && /Secret Key/.test(flat) && /IAM|API Explorer/i.test(flat)
   const C = /aishell\//.test(flat)
-  results.push(['A. Settings 含 AI Shell 节', A])
-  results.push(['B. Huawei Cloud IAM credentials 提示', B])
+  results.push(['A. 输入区凭据 chip 存在', A])
+  results.push(['B. 点击 chip 弹出凭据表单（AK/SK + IAM 引导）', B])
   results.push(['C. aishell/ 模型前缀(llm 网关)', C])
 
   for (const [name, ok] of results) log(`${ok ? 'PASS' : 'FAIL'}: ${name}`)
