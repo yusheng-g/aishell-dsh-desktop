@@ -30,6 +30,19 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
+Test-cut pin (NOT the OBS pin-of-record; verification build for wzs PR #22)
+— plugins repo wzs branch tip (yusheng-g/aishell-dsh-plugins @ ff62a65,
+2026-10-17, packed for the 0.0.1-alpha.22 test cut): one commit over the
+365a99c line — PR #22, the credentials reconcile fix (stored flag and hint
+reconcile independently; new src/reconcile.ts + client credential-status
+module; 258-line spec). Version table unchanged (all 0.0.4, server 0.0.4);
+only huaweidevtools-aishell-dsh-client-credentials-0.0.4.tgz re-cut — same
+filename, different content (the §6 in/out cmp rule applies). Gates on
+ff62a65: typecheck pass, 288 tests pass (280 + 8 new reconcile specs),
+lint 0 errors (75 warnings). The wzs branch rides ahead of plugins main on
+purpose (owner decision: ship a verification package first, merge after) —
+when PR #22 merges to main, the merged-main pin supersedes this cut.
+
 Current pin — the 0.0.4 line (Web-Ton/aishell-dsh-plugins @ 365a99c,
 team/main state 2026-10-17, packed for the D17 close-quits release): all seven
 plugin packages moved together to 0.0.4 (the bump commit 3c90cd4 riding PR #20
