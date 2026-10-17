@@ -179,8 +179,45 @@ if [ "${1-}" = "upgrade" ]; then
   CHANNEL_FILE="$INSTALL_ROOT/.release-channel"
   ORIG_CHANNEL=""
   [ -f "$CHANNEL_FILE" ] && ORIG_CHANNEL="$(cat "$CHANNEL_FILE")"
+  # Dialog language (field feedback: mixed bilingual AND mismatched language —
+  # the launcher child saw LANG=en while the app UI was set to Chinese). The
+  # AUTHORITATIVE source is the app's own persisted preference: the profile
+  # patch document (cordis.patch.yml, locale.preference), read straight from
+  # the user data domain; LANG is only the fallback when no preference was
+  # ever saved. grep/sed the YAML by hand — no yq dependency.
+  PREF=""
+  for _pf in "$HOME/.aishell/profiles/"*/cordis.patch.yml; do
+    [ -f "$_pf" ] || continue
+    _v="$(sed -n '/^locale:/,/^[^ ]/p' "$_pf" | sed -n 's/^[[:space:]]*preference:[[:space:]]*["'"'"']\?\([^"'"'"'[:space:]]*\).*/\1/p' | head -1)"
+    if [ -n "$_v" ]; then PREF="$_v"; break; fi
+  done
+  ZH=0
+  case "${PREF:-${LANG:-${LC_ALL:-${LC_MESSAGES:-en}}}}" in zh*|zh*.*|*_CN|*_TW|*_HK) ZH=1 ;; esac
+  T_TITLE=$([ "$ZH" = 1 ] && echo "AI Shell 升级" || echo "AI Shell Upgrade")
+  T_UPGRADING=$([ "$ZH" = 1 ] && echo "正在升级到 $NEW_VERSION…" || echo "Upgrading to $NEW_VERSION…")
+  T_UPGRADING_SUB=$([ "$ZH" = 1 ] && echo "下载与校验约需一两分钟" || echo "download + verify takes 1-2 minutes")
+  T_ASK_HEAD=$([ "$ZH" = 1 ] && echo "AI Shell 正在运行,升级需要先关闭它。" || echo "AI Shell is running; upgrading must close it first.")
+  T_ASK_Q=$([ "$ZH" = 1 ] && echo "是否关闭并继续安装?" || echo "Close it and continue?")
+  T_ASK_NOTE=$([ "$ZH" = 1 ] && echo "正在运行的任务将被中断" || echo "running tasks will be interrupted")
+  T_ASK_OK=$([ "$ZH" = 1 ] && echo "关闭并升级" || echo "Close and Upgrade")
+  T_ASK_CANCEL=$([ "$ZH" = 1 ] && echo "取消" || echo "Cancel")
+  T_CANCELLED=$([ "$ZH" = 1 ] && echo "已取消,当前版本保持不变" || echo "Cancelled — the current install is unchanged")
+  T_FAILED=$([ "$ZH" = 1 ] && echo "升级失败,当前版本保持不变" || echo "Upgrade failed — the current install is unchanged")
+  T_LOG_AT=$([ "$ZH" = 1 ] && echo "日志" || echo "log")
+  T_DONE_1=$([ "$ZH" = 1 ] && echo "已升级到 $NEW_VERSION" || echo "Upgraded to $NEW_VERSION")
+  T_DONE_2=$([ "$ZH" = 1 ] && echo "数据与凭据不受影响" || echo "user data untouched")
+  T_DONE_3=$([ "$ZH" = 1 ] && echo "重新打开 AI Shell 即可使用新版" || echo "reopen AI Shell to run the new version")
+  # The chain below runs in a child bash (bash -c): export the texts so it
+  # inherits them (a plain shell var would expand to empty inside the child —
+  # caught in stub testing: the dialogs rendered with blank text).
+  export T_TITLE T_UPGRADING T_UPGRADING_SUB T_ASK_HEAD T_ASK_Q T_ASK_NOTE T_ASK_OK T_ASK_CANCEL T_CANCELLED T_FAILED T_LOG_AT T_DONE_1 T_DONE_2 T_DONE_3
+
   echo "下载并安装 / downloading and installing (the installer may ask to close the app)…"
 
+  # ASK BEFORE DOWNLOAD (2026-10-17, field timing): the close-ask used to
+  # ride AFTER the 2-minute download — the user saw a pulse flash (auto-close
+  # killed it at download end), then minutes of nothing, then a surprise
+  # question. The question now comes FIRST: consent, then the wait.
   # Headless mirror (A3, 2026-10-17, field reports #1/#3): an upgrade fired
   # from the icon or the app dialog has NO terminal — the chain's output
   # lands in the journal, invisible: minutes of apparent nothing while
@@ -194,10 +231,23 @@ if [ "${1-}" = "upgrade" ]; then
   fi
   UPGRADE_LOG="${AISHELL_UPGRADE_LOG:-/tmp/aishell-upgrade-$(date +%Y%m%d-%H%M%S).log}"
   UPGRADE_PULSE_PID=""
+  UPGRADE_FIFO=""
   if [ "$UPGRADE_UI" = 1 ]; then
-    zenity --progress --pulsate --auto-close --title "AI Shell 升级 / Upgrade" \
-      --text "正在升级到 / upgrading to $NEW_VERSION…\n下载与校验约需一两分钟 / download + verify ≈ 1-2 min" 2>/dev/null &
+    # REAL percentages (field feedback: the pulsate bar "starts full" — it is
+    # an animation, not progress; it reads as fake). A fifo feeds zenity's
+    # numeric mode: the chain's curl writes per-second REAL percent lines
+    # (parsed from curl's progress meter) into the pipe; the window shows
+    # the true crawl 0→100 across the ~2-minute download, then holds at 100
+    # through verify+replace. NO --auto-close: the window must outlive the
+    # whole chain (auto-close killed it at download end — six invisible
+    # minutes, field-proven 2026-10-17).
+    UPGRADE_FIFO=$(mktemp -u /tmp/aishell-upgrade-fifo-XXXXXX)
+    mkfifo "$UPGRADE_FIFO"
+    zenity --progress --no-cancel --title "$T_TITLE" \
+      --text "$T_UPGRADING\n$T_UPGRADING_SUB" < "$UPGRADE_FIFO" 2>/dev/null &
     UPGRADE_PULSE_PID=$!
+    # keep the fifo writable even before/after the chain opens it
+    exec 9>"$UPGRADE_FIFO"
   fi
   UPGRADE_RC=0
   if [ "$UPGRADE_UI" = 1 ]; then
@@ -209,13 +259,6 @@ if [ "${1-}" = "upgrade" ]; then
     TARBALL="ai-shell-${TARGET}.tar.gz"
     URL="${BUCKET%/}/${CHANNEL}/${TARBALL}"
     DIR="$HOME/.aishell-app"
-    echo "downloading $URL …"
-    mkdir -p "$DIR"
-    curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
-    curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
-    EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
-    ACTUAL="$(sha256sum "/tmp/${TARBALL}" | cut -d" " -f1)"
-    [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch" >&2; exit 1; }
     if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
@@ -244,20 +287,46 @@ if [ "${1-}" = "upgrade" ]; then
           # 2026-10-17: the tty read failed and the upgrade died silently
           # AFTER a full download, leaving the user on the old version with
           # no explanation).
-          if zenity --question --title "AI Shell 升级 / Upgrade" \
-            --text "AI Shell 正在运行,升级需要先关闭它。\n是否关闭并继续安装?\n(正在运行的任务将被中断 / running tasks will be interrupted)" \
-            --ok-label "关闭并升级 / Close && Upgrade" --cancel-label "取消 / Cancel" 2>/dev/null; then
+          if zenity --question --title "$T_TITLE" \
+            --text "$T_ASK_HEAD\n$T_ASK_Q\n($T_ASK_NOTE)" \
+            --ok-label "$T_ASK_OK" --cancel-label "$T_ASK_CANCEL" 2>/dev/null; then
             answer="y"
           else
-            answer=""
+            answer="cancel"
           fi
         fi
         case "$answer" in
           y|Y|yes|YES) pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
-          *) echo "已取消安装(未做任何改动)。"; exit 1 ;;
+          *) echo "已取消安装(未做任何改动)。"; exit 90 ;;
         esac
       fi
     fi
+    echo "downloading $URL …"
+    mkdir -p "$DIR"
+    if [ -n "${UPGRADE_FIFO:-}" ] && [ -p "${UPGRADE_FIFO:-}" ]; then
+      # Real percentage into the progress window. The curl progress meter is
+      # carriage-return-updated on stderr; tee it to a state file and let a
+      # feeder loop push the newest percent to the fifo once a second. The
+      # curl exit code is preserved (the feeder reads a file; curl is not
+      # piped).
+      rm -f /tmp/aishell-curl-progress.$$
+      curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" 2> /tmp/aishell-curl-progress.$$ &
+      CURL_PID=$!
+      while kill -0 "$CURL_PID" 2>/dev/null; do
+        PCT=$(tr '\r' '\n' < /tmp/aishell-curl-progress.$$ 2>/dev/null | grep -oE '[0-9]+%' | tail -1 | tr -d '%')
+        [ -n "$PCT" ] && printf '%s\n' "$PCT" >&9 2>/dev/null
+        sleep 1
+      done
+      wait "$CURL_PID" || { rm -f /tmp/aishell-curl-progress.$$; exit 1; }
+      printf '100\n' >&9 2>/dev/null
+      rm -f /tmp/aishell-curl-progress.$$
+    else
+      curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
+    fi
+    curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
+    EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
+    ACTUAL="$(sha256sum "/tmp/${TARBALL}" | cut -d" " -f1)"
+    [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch" >&2; exit 1; }
     rm -rf "$DIR/linux-unpacked"
     tar -xzf "/tmp/${TARBALL}" -C "$DIR" || exit 1
     rm -f "/tmp/${TARBALL}" "/tmp/${TARBALL}.sha256"
@@ -299,13 +368,6 @@ DESKTOP_ENTRY
     TARBALL="ai-shell-${TARGET}.tar.gz"
     URL="${BUCKET%/}/${CHANNEL}/${TARBALL}"
     DIR="$HOME/.aishell-app"
-    echo "downloading $URL …"
-    mkdir -p "$DIR"
-    curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
-    curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
-    EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
-    ACTUAL="$(sha256sum "/tmp/${TARBALL}" | cut -d" " -f1)"
-    [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch" >&2; exit 1; }
     if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
@@ -327,6 +389,32 @@ DESKTOP_ENTRY
         esac
       fi
     fi
+    echo "downloading $URL …"
+    mkdir -p "$DIR"
+    if [ -n "${UPGRADE_FIFO:-}" ] && [ -p "${UPGRADE_FIFO:-}" ]; then
+      # Real percentage into the progress window. The curl progress meter is
+      # carriage-return-updated on stderr; tee it to a state file and let a
+      # feeder loop push the newest percent to the fifo once a second. The
+      # curl exit code is preserved (the feeder reads a file; curl is not
+      # piped).
+      rm -f /tmp/aishell-curl-progress.$$
+      curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" 2> /tmp/aishell-curl-progress.$$ &
+      CURL_PID=$!
+      while kill -0 "$CURL_PID" 2>/dev/null; do
+        PCT=$(tr '\r' '\n' < /tmp/aishell-curl-progress.$$ 2>/dev/null | grep -oE '[0-9]+%' | tail -1 | tr -d '%')
+        [ -n "$PCT" ] && printf '%s\n' "$PCT" >&9 2>/dev/null
+        sleep 1
+      done
+      wait "$CURL_PID" || { rm -f /tmp/aishell-curl-progress.$$; exit 1; }
+      printf '100\n' >&9 2>/dev/null
+      rm -f /tmp/aishell-curl-progress.$$
+    else
+      curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
+    fi
+    curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
+    EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
+    ACTUAL="$(sha256sum "/tmp/${TARBALL}" | cut -d" " -f1)"
+    [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch" >&2; exit 1; }
     rm -rf "$DIR/linux-unpacked"
     tar -xzf "/tmp/${TARBALL}" -C "$DIR" || exit 1
     rm -f "/tmp/${TARBALL}" "/tmp/${TARBALL}.sha256"
@@ -360,14 +448,28 @@ DESKTOP_ENTRY
     echo "installed: $CHANNEL"
   ' || UPGRADE_RC=$?
   fi
+  if [ "$UPGRADE_RC" = 90 ]; then
+    # User declined the close-ask (or the dialog cancel button): a CHOICE,
+    # not a failure — the old copy called this "升级失败" (field report: wrong
+    # and confusing). Neutral confirmation, exit success: nothing is wrong.
+    if [ -n "$UPGRADE_PULSE_PID" ]; then
+      kill "$UPGRADE_PULSE_PID" 2>/dev/null || true
+      [ -n "$UPGRADE_FIFO" ] && { exec 9>&- 2>/dev/null; rm -f "$UPGRADE_FIFO" 2>/dev/null; }
+      [ "$UPGRADE_UI" = 1 ] && zenity --info --title "$T_TITLE" --timeout=6 \
+        --text "$T_CANCELLED" 2>/dev/null || true
+    fi
+    echo "$T_CANCELLED" >&2
+    exit 0
+  fi
   if [ "$UPGRADE_RC" != 0 ]; then
     if [ -n "$UPGRADE_PULSE_PID" ]; then
       kill "$UPGRADE_PULSE_PID" 2>/dev/null || true
-      zenity --error --title "AI Shell" --width=440 \
-        --text "升级失败 / upgrade failed — 当前版本保持不变 / current install unchanged\n\n日志 / log: $UPGRADE_LOG" 2>/dev/null || true
+      [ -n "$UPGRADE_FIFO" ] && { exec 9>&- 2>/dev/null; rm -f "$UPGRADE_FIFO" 2>/dev/null; }
+      [ "$UPGRADE_UI" = 1 ] && zenity --error --title "$T_TITLE" --width=440 \
+        --text "$T_FAILED\n\n$T_LOG_AT: $UPGRADE_LOG" 2>/dev/null || true
     fi
-    echo "升级失败 / upgrade failed — 当前版本保持不变 / current install unchanged" >&2
-    [ "$UPGRADE_UI" = 1 ] && echo "  (log: $UPGRADE_LOG)" >&2
+    echo "$T_FAILED" >&2
+    [ "$UPGRADE_UI" = 1 ] && echo "  ($T_LOG_AT: $UPGRADE_LOG)" >&2
     exit 1
   fi
   # E1, belt and braces: the embedded chain never writes .release-channel,
@@ -380,8 +482,23 @@ DESKTOP_ENTRY
   echo "升级完成 / upgraded to $NEW_VERSION — 数据与凭据不受影响 / user data untouched (~/.aishell)"
   if [ -n "$UPGRADE_PULSE_PID" ]; then
     kill "$UPGRADE_PULSE_PID" 2>/dev/null || true
-    zenity --info --title "AI Shell" --timeout=8 \
-      --text "已升级到 / upgraded to $NEW_VERSION\n数据与凭据不受影响 / user data untouched\n重新打开 AI Shell 即可使用新版 / reopen AI Shell to run it" 2>/dev/null || true
+    [ -n "$UPGRADE_FIFO" ] && rm -f "$UPGRADE_FIFO" 2>/dev/null
+    zenity --info --title "$T_TITLE" --timeout=8 \
+      --text "$T_DONE_1\n$T_DONE_2\n$T_DONE_3" 2>/dev/null || true
+  fi
+  # Relaunch (2026-10-17, field report #3: silent end — the success dialog
+  # auto-dismissed and NOTHING reopened; the user had to find the icon again).
+  # The 下载更新 click means "I want to use the new version": reopen it. Only
+  # for upgrades NOT already flowing into a launch — the wrapper's
+  # startup-dialog path sets AISHELL_FROM_WRAPPER=1 and continues into its
+  # own app start, so the chain must not spawn a second instance.
+  if [ "${AISHELL_FROM_WRAPPER:-}" != 1 ]; then
+    WRAPPER="$resources/aishell-launcher/aishell-desktop"
+    if [ -x "$WRAPPER" ]; then
+      nohup "$WRAPPER" >/dev/null 2>&1 &
+    else
+      nohup "$binary" --no-sandbox >/dev/null 2>&1 &
+    fi
   fi
   exit 0
 fi

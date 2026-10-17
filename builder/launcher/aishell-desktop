@@ -29,6 +29,11 @@
 # the user has not answered — the startup path asks again for it.
 set -e
 
+# Mark for the upgrade chain (see aishell's success tail): upgrades started
+# from THIS wrapper already flow into an app launch after the chain — the
+# chain must not spawn a second one.
+export AISHELL_FROM_WRAPPER=1
+
 launcher_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 # This wrapper ships at <install-root>/linux-unpacked/resources/
 # aishell-launcher/aishell-desktop (Linux tarball layout only — Windows
