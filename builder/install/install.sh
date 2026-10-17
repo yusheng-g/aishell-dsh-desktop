@@ -184,13 +184,16 @@ ensure_path() {
 # English-only, and --proxy-auth stays out of this output (user decision
 # 2026-10-17): the flag serves one specific Workspace reverse-proxy
 # deployment, not the install audience — the README pair documents it.
+# 2026-10-17, second round: the menu entry leads in plain language first,
+# the command list follows (menu as the primary entry, CLI as the other).
 print_usage() {
   cat <<'USAGE'
+You'll find AI Shell in your applications menu — you can also use it from the command line:
+
 Usage:
   aishell web           start the web form (full UI opens in the browser)
-  aishell upgrade       check & upgrade (asks before closing a running app)
+  aishell upgrade       check version and upgrade
   aishell --version     print the version
-  Applications menu → AI Shell   the desktop form
 USAGE
 }
 ensure_path
