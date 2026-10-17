@@ -39,11 +39,11 @@ fi
 # holds a single-instance lock, and unpacking over a live binary is
 # unreliable). Ask the user; a refused question aborts the install.
 if pgrep -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
-  echo "AI Shell 正在运行。安装需要先关闭它。"
+  echo "AI Shell is running. The install needs to close it first."
   # read from /dev/tty: under `curl | bash` stdin is the pipe, not the keyboard
   answer=""
   if [ -r /dev/tty ]; then
-    printf '是否关闭并继续安装? [y/N] '
+    printf 'Close it and continue? [y/N] '
     read -r answer < /dev/tty || answer=""
   fi
   case "$answer" in
@@ -52,7 +52,7 @@ if pgrep -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&
       sleep 1
       ;;
     *)
-      echo "已取消安装(未做任何改动)。"
+      echo "Install cancelled (nothing was changed)."
       exit 1
       ;;
   esac
