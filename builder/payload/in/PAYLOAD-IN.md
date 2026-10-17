@@ -30,32 +30,40 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Test cut (NOT the OBS pin-of-record; verification build for the owner's
-manual check, alpha.25, version dir only) — plugins repo branch
-`feat/chip-opened-credential-form` tip (Web-Ton/aishell-dsh-plugins @
-94ba12c, 2026-10-17, packed for the 0.0.1-alpha.25 test cut, uploaded to
-the version directory only: latest untouched, no feed sweep, per owner
-instruction): three commits over the 365a99c line — PR #23's chip-copy
-shortening (1012738 + merge eb18e9a, already on plugins team/main; the
-local main ref simply lags it) plus 94ba12c itself (the branch's single
-feature commit, amended once the same evening to add the
+Current pin — the merged 0.0.4 line (Web-Ton/aishell-dsh-plugins @
+1318430, team/main state 2026-10-18, PR #25 merged, packed for the
+0.0.1-alpha.26 release): the chip-opened credential form. The Settings →
+AI Shell section is deleted; both credential chips (composer + hero)
+open the credential form directly; the form gains a clear button; the
+Models-page dot title and the ops-deploy blocked-call error copy point
+at the chip, bilingual (the zh-only hardcoded strings gained en). PR
+#25 merged 94ba12c unchanged (merge commit 1318430 is the only commit
+over it), so this pin's tarballs are byte-equivalent to the 0.0.1-alpha.25
+test cut: same-version re-cut (all 0.0.4, server 0.0.4, no bumps) with
+credentials/llm/ops-deploy changed over the 365a99c line (functional),
+base dependency-key ordering only (cordis.patch.yml byte-identical),
+brand/credentials-store/huaweicloud-docs IDENTICAL — repacked from
+merged main and hash-compared per file. Gates on 94ba12c (= team/main
+content): typecheck pass, 287 tests (280 + 7 new visibility specs), lint
+0 errors (45 warnings). The pre-merge 0.0.1-alpha.25 test cut shipped
+this same content to the version directory only (latest untouched);
+alpha.26 is its formal release.
+
+Superseded test cut (NOT the OBS pin-of-record; verification build for
+the owner's manual check, alpha.25, version dir only) — plugins repo
+branch `feat/chip-opened-credential-form` tip (Web-Ton/
+aishell-dsh-plugins @ 94ba12c, 2026-10-17, packed for the 0.0.1-alpha.25
+test cut, uploaded to the version directory only: latest untouched, no
+feed sweep, per owner instruction): three commits over the 365a99c line
+— PR #23's chip-copy shortening (1012738 + merge eb18e9a) plus 94ba12c
+itself (amended once the same evening to add the
 request-takes-over-the-manual-form fix: a Host request landing on the
-manual form's session republishes a request-owned interaction instead of
-flipping a local flag the renderer never sees). The feature: the
-Settings → AI Shell section is deleted; both credential chips (composer
-+ hero) open the credential form directly; the form gains a clear
-button; the Models-page dot title and the ops-deploy blocked-call error
-copy now point at the chip, bilingual (the zh-only hardcoded strings
-gained en). Same-version re-cut (all 0.0.4, server 0.0.4, no bumps):
-re-cut tarballs — credentials, llm, ops-deploy (functional), base
-(dependency-key ordering only, cordis.patch.yml byte-identical — the §6
-in/out cmp rule applies); brand, credentials-store, huaweicloud-docs
-IDENTICAL. Gates on 94ba12c: typecheck pass, 287 tests (280 + 7 new
-visibility specs), lint 0 errors (45 warnings, down from 75). The first
-alpha.25 cut (190d5c2, pre-amend, sha ba881988…) was uploaded and then
-overwritten in place by this cut — same version dir, so the OBS channel
-never carried both. When the branch merges to main, the merged-main pin
-supersedes this cut for any latest-pointer release.
+manual form's session republishes a request-owned interaction instead
+of flipping a local flag the renderer never sees). The first alpha.25
+cut (190d5c2, pre-amend, sha ba881988…) was uploaded and then
+overwritten in place by the amended cut — same version dir, so the OBS
+channel never carried both. Superseded by the merged-main 1318430 pin
+above (byte-equivalent content, formal release channel).
 
 Test-cut pin (NOT the OBS pin-of-record; verification build for wzs PR #22)
 — plugins repo wzs branch tip (yusheng-g/aishell-dsh-plugins @ ff62a65,
