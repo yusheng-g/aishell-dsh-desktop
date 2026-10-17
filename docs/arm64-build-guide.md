@@ -213,7 +213,17 @@ node builder/cli.mjs --dist <版本> --target linux-arm64
 实用旗标:
 - `--resume-post`:官方链已跑完的 worktree 上**只重跑后处理阶段**
   (payload 注入 / 品牌替换 / 打 tar)——调后处理逻辑时省掉整条链;
-- 构建失败先看 `builder/out/build-log.txt` 的步骤行,定位卡在哪一步。
+- 构建失败先看 `builder/out/build-log.txt` 的步骤行,定位卡在哪一步;
+- **payload 复用前先对 sha(alpha.12 实测抓到)**:`ensurePayload` 的 stale
+  检测只比对 preinstall 脚本——上游把 `payload/in/` 的 tgz **同版本号重切**
+  (文件名不变、内容变,如 alpha.12 的 "rebuilt clean from merged main")
+  时,out/ 会静默复用旧内容,**构建全程不报错,产物打进旧插件**。日志里的
+  "reusing existing builder/payload/out" 本身无对错,先比对再说:
+  ```bash
+  for f in builder/payload/in/*.tgz; do n=$(basename "$f")
+    cmp -s "$f" "builder/payload/out/$n" || echo "stale: $n"; done
+  # 有 stale 行 → rm -rf builder/payload/out && node builder/payload/closure.mjs --target linux-arm64
+  ```
 
 **远端补丁链更新后(尤其上游重写了早期补丁)**:worktree 若停留在旧补丁
 状态,新补丁会 `patch does not apply`(实测:alpha.8 时上游的 D11 提交顺带
@@ -277,6 +287,12 @@ xvfb-run -a bash builder/verify/verify.sh /tmp/arm-test/linux-unpacked
   文件权限超过 600)——开发机上跑过旧版测试留下的凭据文件可能带着 750,
   新包验证时炸 smoke。`chmod 600 ~/.aishell/.credentials.yaml` 即过(alpha.11
   实测:11 个插件连锁 waiting 的根因全是它一个)。
+- **电池中途 shell 报错 ≠ 产物问题(alpha.12 实测)**:桌面 14 项全过之后
+  脚本以 `CLI_LAUNCHER: unbound variable` 中止——exit 1 但没有任何
+  FAIL 行。那是 verify.sh 自己的 bug(D13 把 proxy 段加在了变量定义之前,
+  set -u 下 use-before-define;修复 7883db8)。判别法:中止行以 `FAIL:`
+  开头 → 产物问题,查 app 日志;是 unbound variable / syntax error 一类
+  shell 错误 → 脚本自身,修脚本重跑,别动产物。
 
 ## 8. 安装合同:verify 全绿 ≠ 装得上
 
@@ -324,6 +340,18 @@ aishell web & curl -sI http://127.0.0.1:<port>   # HTTP 303/401 = 鉴权流正�
 (x64 + arm64 并存,install.sh 按 `uname -m` 自动挑)。**打包和上传必须等
 用户明确指令**——这条不因本文档存在而豁免。
 
+A3 自更新器的新发布合同(alpha.15 起)——每次发布多一个 `update.json` feed:
+
+- 构建器写出的是**单架构** feed(`builder/out/<版本>/update.json`,只含
+  本次 target);
+- 双架构合并:先从 OBS 版本目录拉另一架构已传的 feed,同版本吸收其
+  target(**保留先发者的 releasedAt**),再回传版本目录——cli.mjs 的合并
+  逻辑只在本地存在先发 feed 时生效,单架构构建机必须先拉;
+- `latest/` 从两件变**三件**:tar + sha256 + update.json;
+- 发布终检把**两个架构**的 latest sha 都对一遍版本目录(alpha.12 实测:
+  latest 的 x64 停在旧版——latest 是双架构共享频道,任何一方都可能漏
+  同步;alpha.15 复查时对方已同步)。
+
 ## 10. 环境层坑速查(全部实测)
 
 | 坑 | 症状 | 一句话处置 |
@@ -340,6 +368,9 @@ aishell web & curl -sI http://127.0.0.1:<port>   # HTTP 303/401 = 鉴权流正�
 | **环境被外部重置**(沙箱升级重建) | node 回 v22、`libnspr4.so not found`、`xvfb-run: No such file` 三连挂 | 跑 `bash /root/restore-build-env.sh`(持久化在 /root 的一键恢复:软链/dnf 包/ldconfig/凭据与 SSH 权限,幂等);**每次开构建前 `node --version` 体检** |
 | 凭据文件权限宽 | smoke 180s 超时,app 日志见 `mode 750` | `chmod 600 ~/.aishell/.credentials.yaml`(产品故意的安全行为) |
 | 插件 pin 升版,传递依赖缺 | `closure package not in store: <新依赖>` | 见 §4 闭包缺口流程(tgz 手放入 store) |
+| payload 同版本重切 | 构建正常但打进旧插件(无报错) | 构建前 in/out tgz 逐个 `cmp`,stale 清 out/ 重生成(见 §6) |
+| verify.sh 自身 bug | 电池 N 项绿后 shell 报错中止,无 FAIL 行 | unbound/syntax=脚本问题,修脚本;`FAIL:` 行才是产物问题 |
+| 环境重置后 mode 假改动 | 几十个文件 M 挡 ff-merge | `git diff --numstat` 全 0 确认纯 mode 后 `git checkout -- .` |
 
 **持久化边界(环境层关键知识,2026-10-16 确认)**:沙箱升级重建时只有
 `/root` 存活——三仓、worktree、冷缓存、pnpm store、`/root/tools/node24`
@@ -348,7 +379,7 @@ aishell web & curl -sI http://127.0.0.1:<port>   # HTTP 303/401 = 鉴权流正�
 `/root/restore-build-env.sh` 把这些一次性修齐(破坏-恢复实测通过:
 删软链→重建,凭据 750→600,dnf 缺包幂等补装)。
 
-## 11. 七条流程铁律
+## 11. 八条流程铁律
 
 1. **构建前先做 §6 的 x64 同步检查**。本机三仓独立 clone,
    x64 侧的 payload 钉定变更(preinstall 修复、插件/MCP 版本)
@@ -381,3 +412,9 @@ aishell web & curl -sI http://127.0.0.1:<port>   # HTTP 303/401 = 鉴权流正�
    先分辨**环境层**(node 版本/库缺失/工具没了)还是**代码层**:alpha.11
    一天内三连挂(v22、libnspr、xvfb)全是沙箱被外部重置,一次 `node
    --version` + `which xvfb-run` 体检能提前十分钟发现。
+
+8. **发布校验的是整个频道,不止自己这一架构**。latest/ 与 update.json
+   都是双架构共享物:任何一方漏同步,用户侧就是"同版本号、两架构不同
+   内容"(alpha.12 实测 latest 的 x64 停在旧版)。发布终检把两个架构的
+   latest sha、feed targets 都对一遍版本目录;发现对方落后,明确告知,
+   别默认"他传过了"。
