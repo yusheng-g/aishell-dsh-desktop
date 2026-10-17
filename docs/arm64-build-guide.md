@@ -287,6 +287,10 @@ xvfb-run -a bash builder/verify/verify.sh /tmp/arm-test/linux-unpacked
   文件权限超过 600)——开发机上跑过旧版测试留下的凭据文件可能带着 750,
   新包验证时炸 smoke。`chmod 600 ~/.aishell/.credentials.yaml` 即过(alpha.11
   实测:11 个插件连锁 waiting 的根因全是它一个)。
+- D17 起电池含 close-quits 检查,需要 `python-xlib`——注意**双解释器陷阱**:
+  dnf 的 `python3-xlib` 装给系统 3.9,而 PATH 的 `python3` 是 /usr/local 的
+  3.11,两边都要能 `import Xlib`(restore 脚本已含此双保险;缺了电池不挂,
+  但会跳过 close 检查并提示);
 - **电池中途 shell 报错 ≠ 产物问题(alpha.12 实测)**:桌面 14 项全过之后
   脚本以 `CLI_LAUNCHER: unbound variable` 中止——exit 1 但没有任何
   FAIL 行。那是 verify.sh 自己的 bug(D13 把 proxy 段加在了变量定义之前,
