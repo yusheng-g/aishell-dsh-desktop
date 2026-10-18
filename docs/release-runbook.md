@@ -15,10 +15,11 @@ bash builder/release/release.sh all 0.0.1-alpha.27
 Runs the whole line and stops at the first red step:
 
 1. `check` — environment self-check (the recorded field traps as gates)
-2. `build` — full official chain → `builder/out/<V>/` (~45 min cached)
+2. `build` — full official chain → `builder/out/<V>/` (~45 min cold /
+   ~5–7 min warm cache)
 3. `battery` — full verify suite incl. the update scenario vs a local
-   OBS-shaped stand-in (~25 min; a GPU-load session — see the battery
-   section before running it)
+   OBS-shaped stand-in (~3 min warm / ~25 min cold-ish; see the battery
+   section — it rides a virtual display, no host windows)
 4. `publish` — upload to OBS (version dir + latest), public pull-back
    three-way sha check, then the feed sweep
 
@@ -55,9 +56,9 @@ Run this before anything else; a red check names the exact failing item.
 Builds dist version `V` through `node builder/cli.mjs` (wrap-only). Lane
 choice:
 
-- `--full` (default, ~45 min): pristine tag → D-set → official chain →
-  injections. The safe lane — the script cannot detect asar-content
-  changes, so full is what you get unless you assert otherwise.
+- `--full` (default, ~45 min cold / ~5–7 min warm): pristine tag → D-set →
+  official chain → injections. The safe lane — the script cannot detect
+  asar-content changes, so full is what you get unless you assert otherwise.
 - `--fast` (~3 min): `--resume-post`, reuses the worktree's official-chain
   product and re-runs only the injection layer. Valid ONLY when the change
   since the last full build is version identity alone (aishell-version /
@@ -135,6 +136,25 @@ needs the same pair when a leg can spawn a GTK tool. Verification lesson:
 an X11 window-tree snapshot of the real display CANNOT see Wayland
 windows — "no new X window" is not "no new window"; the ground truth for
 "nothing reached the real screen" is the human at the screen.
+
+**Reading the battery output.** The update scenario's "old version" (e.g.
+`0.0.1-alpha.99` when batterying `alpha.100`) is a SYNTHETIC sibling:
+verify.sh clones the new tarball into a lower fake version dir and
+re-stamps its `aishell-version` (verify.sh ~880-913) — no such version
+exists in `builder/out/` or on OBS, and that is by design (the old
+artifact must itself carry the A3 updater, so a genuinely old release
+cannot serve). The same leg installs into throwaway HOMEs under
+`/tmp/aishell-verify-*`.
+
+**Disk note (what a battery leaves in /tmp).** On GREEN the OBS stand-in
+(`/tmp/aishell-release-battery/`) is removed, but verify.sh's throwaway
+HOMEs, logs, and netcut homes (`/tmp/aishell-verify-*`,
+`/tmp/aishell-test-home-*`) are deliberately NOT auto-deleted — on RED
+they are the post-mortem evidence (same law as the kept stand-in). Expect
+~4-5G per full battery run; clean between runs with
+`rm -rf /tmp/aishell-verify-* /tmp/aishell-test-home-*` when the evidence
+is no longer needed, and `rm -rf /tmp/aishell-release-battery` after a RED
+post-mortem.
 
 ### `publish <V> [--target X] [--yes]`
 

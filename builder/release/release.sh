@@ -293,6 +293,17 @@ cmd_check() {
     else
       fail "7. battery display: xvfb-run not found — the battery would draw dozens of real windows on the host's GPU (WSLg black-screen class); install xvfb (e.g. dnf install xorg-x11-server-Xvfb / apt install xvfb) or run the battery on a machine with a display server"
     fi
+    # Same gate class, same item: python-xlib is the V-close leg's hard
+    # dependency (BUILD-ENV.md). Missing it surfaces only ~20 min into a
+    # battery run — verify.sh fails the close leg AND exits 1 right there,
+    # so the entire update scenario never runs. Gate it here instead (found
+    # by a cold-session release drill, 2026-10-18: the doc said it, check
+    # didn't).
+    if python3 -c 'import Xlib' 2>/dev/null; then
+      pass "7. battery close leg: python-xlib importable (V-close WM_DELETE_WINDOW delivery)"
+    else
+      fail "7. battery close leg: python3 cannot import Xlib — the V-close leg would die mid-battery and the update scenario would never run (verify.sh exits at its close section); install per builder/BUILD-ENV.md (pip3 install --break-system-packages python-xlib)"
+    fi
   fi
 
   # 8. Disk space — the chain + artifacts + battery stand-in need >= 10G.

@@ -28,6 +28,11 @@ A1 构建器设计:[docs/a1-builder-design.md](docs/a1-builder-design.md)
 
 ## 构建产物
 
+发版只有一个入口:[docs/release-runbook.md](docs/release-runbook.md) ——
+`bash builder/release/release.sh all <V>`(check → build → battery →
+publish,跑前先读它的电池段)。下面的手动步骤是**调试路径**——用于单独
+检查链上的某一环,不是发版流程。
+
 前置条件(一次性):同级目录有底座仓克隆(`deepseek-harness`,已拉上游
 tag)和插件仓(`aishell-dsh-plugins`),并按
 [builder/BUILD-ENV.md](builder/BUILD-ENV.md) 完成镜像预取——官方链的
@@ -35,7 +40,16 @@ node/python/wheels 三类下载不走镜像变量,预取进内容寻址缓存才
 网络确定性构建(有缓存约 10 分钟;无缓存首次约 40 分钟且看网络脸色)。
 
 ```bash
-node builder/payload/closure.mjs                # ① 重新生成插件 payload
+node builder/payload/closure.mjs                # ① 可选:手动重新生成插件 payload。
+                                                  #    cli.mjs 会自动跑它([2/5] payload 步),
+                                                  #    只有想在不完整构建的情况下拿到闭包
+                                                  #    digest/manifest 时才需要手动跑。
+                                                  #    换插件 pin(builder/payload/in/)后
+                                                  #    要核对再生成产物:closure.mjs 自己会
+                                                  #    清空 out/(alpha.11 教训已治本),但
+                                                  #    cli.mjs 的复用判定只盯预装器源码——
+                                                  #    拿不准时把 in/ 的 tgz pin 与
+                                                  #    payload/out 逐个 diff。
 node builder/cli.mjs --dist 0.0.1-alpha.1       # ② 构建(版本号按发布阶梯;
                                                   #    arm64 加 --target linux-arm64,
                                                   #    见 docs/arm64-build-guide.md)

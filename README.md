@@ -29,6 +29,13 @@ The one table that maps every change to where it lives (plan §9):
 
 ## Building an artifact
 
+For a release, the one entry point is
+[docs/release-runbook.md](docs/release-runbook.md) —
+`bash builder/release/release.sh all <V>` (check → build → battery →
+publish; read its battery section first). The manual steps below are the
+DEBUG path — for inspecting a single stage of the chain, not for cutting a
+release.
+
 Prerequisites (one-time): sibling checkouts of the base repo
 (`deepseek-harness`, upstream tags fetched) and the plugins repo
 (`aishell-dsh-plugins`), plus the mirror prefetch recipe in
@@ -39,7 +46,19 @@ deterministic on a China-network machine (~10 min cached; first build
 without caches is ~40 min and network-dependent).
 
 ```bash
-node builder/payload/closure.mjs                # ① regenerate the plugin payload
+node builder/payload/closure.mjs                # ① OPTIONAL: regenerate the plugin payload
+                                                  #    by hand. cli.mjs runs closure.mjs
+                                                  #    automatically (its [2/5] payload step),
+                                                  #    so this is needed only when you want
+                                                  #    the closure's digest/manifest WITHOUT
+                                                  #    a full build. After changing the plugin
+                                                  #    pins (builder/payload/in/), verify the
+                                                  #    regenerated files: closure.mjs clears
+                                                  #    out/ itself (alpha.11 lesson), but the
+                                                  #    reuse check inside cli.mjs only watches
+                                                  #    the preinstaller source — diff the in/
+                                                  #    tgz pins against payload/out when in
+                                                  #    doubt.
 node builder/cli.mjs --dist 0.0.1-alpha.1       # ② build (version per the release ladder;
                                                   #    --target linux-arm64 for arm64 — see
                                                   #    docs/arm64-build-guide.md)

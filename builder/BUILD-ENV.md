@@ -50,7 +50,10 @@ Proxy traps on this machine (recorded for CI runners):
   six forms when bypassing.
 - `ELECTRON_RUN_AS_NODE=1` in an agent shell turns the packaged Electron into
   a plain Node and makes app flags "bad option" — unset it in every launch
-  wrapper.
+  wrapper. The practical fix when your shell carries it (VS Code integrated
+  terminals inherit it): wrap the one command, not the session —
+  `env -u ELECTRON_RUN_AS_NODE bash builder/release/release.sh <subcommand>`;
+  `release.sh check` item 2 names it and FAILs until you do.
 - **Worktree relocation (2026-10-13, Windows line)**: the builder's default
   keep path moved from `/tmp/aishell-base-worktree` to the project sibling
   `<dist-repo>/../aishell-base-worktree` (8.3 short-name avoidance). The
@@ -76,11 +79,15 @@ Proxy traps on this machine (recorded for CI runners):
 
 - `xvfb-run` (package `xvfb` / `xorg-x11-server-Xvfb`) is a battery
   dependency for BOTH linux targets — `release.sh battery` wraps verify.sh
-  in `xvfb-run -a` so the dozens of app launches draw on an in-memory
-  virtual display and never reach the host GPU (WSLg GPU-paravirtualization
-  black-screen class; twice in one day on a WSL host, including a
-  foregrounded run with the host idle). `release.sh check` item 7 FAILs
-  when it is missing.
+  in `xvfb-run -a` so the app launches draw on an in-memory virtual display
+  and never reach the host GPU (WSLg GPU-paravirtualization black-screen
+  class; twice in one day on a WSL host, including a foregrounded run with
+  the host idle). `release.sh check` item 7 FAILs when it is missing.
+- `python-xlib` is gated by the SAME check item (python3 must import
+  Xlib) — without the gate a missing install surfaces only ~20 min into a
+  battery run: verify.sh fails the V-close leg and exits before the
+  update scenario ever runs. Install:
+  `pip3 install --break-system-packages -i https://pypi.tuna.tsinghua.edu.cn/simple python-xlib`
 - The V-close leg works under xvfb (WM_DELETE_WINDOW via python-xlib goes
   straight to the content window — no window manager involved).
 - xvfb does NOT compose with verify.sh's `--offline` (netns): the X socket
