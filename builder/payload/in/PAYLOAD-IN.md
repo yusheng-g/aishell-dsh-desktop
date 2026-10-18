@@ -31,6 +31,23 @@ version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
 Current pin — the merged 0.0.4 line (yusheng-g/aishell-dsh-plugins main
+@ f955e63, 2026-10-19, packed for the 0.0.1-alpha.29 arm64 release):
+three commits over the 8ca2ce9 line — 09ca376 (require the Linux keyring
+store, harden the status mirror, and stop the brand DOM leak), 80120e1
+(own the chips' style sheet on the plugin fiber), f955e63 (reap a
+connection that lands after dispose in ops-deploy). Version table
+unchanged (all 0.0.4, server 0.0.4); same-version re-cut — five tgzs
+changed content (brand DOM-leak fix + chip style-sheet ownership;
+client-credentials status mirror; credentials-store keyring bumped
+@napi-rs/keyring ^2.0.0 → ^2.1.1; ops-deploy supervisor connection
+reap; base aggregate dependency-key ordering only), huaweicloud-docs and
+llm IDENTICAL (the §6 in/out cmp rule applies). Gates on f955e63:
+typecheck pass, 313 tests pass (295 + 18 new: brand-installs 7,
+chip-styles 4, status-mirror 3, favicon-shadow, supervisor, keyring
+failover growth), lint 0 errors (45 warnings). Owner decision 2026-10-19:
+plugins main remains the payload authority.
+
+Current pin — the merged 0.0.4 line (yusheng-g/aishell-dsh-plugins main
 @ 8ca2ce9, 2026-10-18, packed for the 0.0.1-alpha.28 arm64 release):
 one commit over the 1318430 line — PR #26, the credentials reconcile
 fix (stored flag and hint reconcile independently; src/reconcile.ts +
