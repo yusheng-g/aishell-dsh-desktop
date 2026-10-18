@@ -103,13 +103,36 @@ function ensurePayload(args) {
   // artifact because the old manifest made ensurePayload skip regeneration).
   const preinstallSrc = join(HERE, 'preinstall', 'aishell-preinstall.mjs')
   const preinstallOut = join(HERE, 'payload', 'out', 'aishell-preinstall.mjs')
-  const stale = existsSync(manifest) && (!existsSync(preinstallOut)
+  let stale = existsSync(manifest) && (!existsSync(preinstallOut)
     || readFileSync(preinstallSrc, 'utf8') !== readFileSync(preinstallOut, 'utf8'))
+  // Pin drift gate: the manifest records every plugin pin's sha256 at
+  // generation time (closure.mjs pluginEntries), so comparing each
+  // builder/payload/in/*.tgz against it catches a re-pinned input with NO
+  // new convention — the manifest IS the authority the verify battery's
+  // stamp assertion already trusts. Without this gate the reuse decision
+  // watched only the preinstaller source, and a pin change silently rode
+  // the STALE closure into the artifact (bit twice: alpha.11 dead-weight
+  // tgz, alpha.28 reconcile fix never reached the .29 build until the
+  // operator manually regenerated).
+  if (!stale && existsSync(manifest)) {
+    try {
+      const recorded = new Map(JSON.parse(readFileSync(manifest, 'utf8')).plugins
+        .map(p => [p.file, p.sha256]))
+      const hash = f => createHash('sha256').update(readFileSync(f)).digest('hex')
+      for (const f of readdirSync(join(HERE, 'payload', 'in')).filter(f => f.endsWith('.tgz'))) {
+        if (recorded.get(f) !== hash(join(HERE, 'payload', 'in', f))) {
+          record(`[2/5] payload: pin drift — ${f} differs from the generated manifest — regenerating closure`)
+          stale = true
+          break
+        }
+      }
+    } catch { /* unreadable manifest → the generic stale regeneration below is the safe path */ }
+  }
   if (args.skipPayload || (existsSync(manifest) && !stale)) {
     record('[2/5] payload: reusing existing builder/payload/out')
     return
   }
-  if (stale) record('[2/5] payload: preinstaller source changed — regenerating closure')
+  if (stale) record('[2/5] payload: preinstaller source or pins changed — regenerating closure')
   record('[2/5] payload: generating closure')
   const output = execSync('node', [join(HERE, 'payload', 'closure.mjs'), '--target', args.target], { cwd: DIST_REPO })
   process.stdout.write(output)
