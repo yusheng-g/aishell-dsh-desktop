@@ -115,6 +115,27 @@ verify.sh's `--offline` (netns) do not compose (the X socket is
 unreachable inside the namespace) — the battery never runs `--offline`, so
 this is safe; a manual `verify.sh --offline` run stays bare (no xvfb).
 
+**⚠️ xvfb alone is not the whole fence — the Wayland channel must be
+closed too, and unsetting `WAYLAND_DISPLAY` is NOT enough (found live
+2026-10-18, both halves the same day).** `xvfb-run` swaps only `DISPLAY`;
+WSLg always exports `WAYLAND_DISPLAY`, and GTK programs try Wayland
+before X11 — the launcher upgrade chain's zenity dialog escaped to the
+REAL host screen mid-battery through exactly this channel while every
+Electron window stayed virtual (Electron rides X11, which is why only the
+zenity legs were affected). The first cure tried, `env -u
+WAYLAND_DISPLAY`, was itself insufficient: libwayland falls back to the
+DEFAULT socket name `wayland-0` under `XDG_RUNTIME_DIR` when the variable
+is unset, and WSLg always provides that socket — a scrubbed test run
+still flashed a dialog on the host screen. The complete fence is
+`env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a …`: `GDK_BACKEND=x11`
+makes GTK skip the Wayland backend entirely (no socket probing at all),
+and the unset is belt-and-braces for non-GTK libwayland consumers
+(release.sh applies both for you). A manual `verify.sh` on a WSLg host
+needs the same pair when a leg can spawn a GTK tool. Verification lesson:
+an X11 window-tree snapshot of the real display CANNOT see Wayland
+windows — "no new X window" is not "no new window"; the ground truth for
+"nothing reached the real screen" is the human at the screen.
+
 ### `publish <V> [--target X] [--yes]`
 
 Preconditions (FAIL): `builder/out/<V>/` carries tar + sidecar +

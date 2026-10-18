@@ -538,6 +538,23 @@ cmd_battery() {
   tar -xzf "$out_dir/$tar_name" -C "$BATTERY_ROOT/unpacked"
 
   local rc=0
+  # xvfb-run swaps ONLY DISPLAY — WAYLAND_DISPLAY and the WSLg socket
+  # survive it, and GTK programs try Wayland BEFORE X11 (GDK backend
+  # order). Two escape channels, both live on a WSLg host (2026-10-18,
+  # live-proven: the update leg's zenity dialog flashed on the REAL host
+  # screen mid-battery while every Electron window stayed virtual —
+  # Electron rides X11/DISPLAY, zenity is GTK):
+  #   a) WAYLAND_DISPLAY set — a direct pointer at the host compositor;
+  #   b) WAYLAND_DISPLAY unset — libwayland falls back to the DEFAULT
+  #      socket name "wayland-0" under XDG_RUNTIME_DIR, which WSLg always
+  #      provides. Unsetting the variable alone does NOT close the class.
+  # The fix is env -u WAYLAND_DISPLAY GDK_BACKEND=x11: GDK_BACKEND=x11
+  # makes GTK skip the Wayland backend entirely (no socket probing at
+  # all), the unset is belt-and-braces for any non-GTK libwayland
+  # consumer. zenity then renders on the Xvfb display like every other
+  # battery window. Verification note: an X11 window-tree snapshot of the
+  # real display CANNOT see Wayland windows — "no new X window" is not
+  # "no new window"; ask the human at the screen.
   if [ "$TARGET" = linux-arm64 ]; then
     # verify.sh's --update scenario is x64-only today (it stages
     # ai-shell-linux-x64.tar.gz by name, verify.sh:919-951) — on arm64 run
@@ -545,15 +562,15 @@ cmd_battery() {
     # wrapped in xvfb-run (the arm machines have no display server; a bare
     # run dies with Trace/breakpoint trap).
     echo "battery: running verify.sh WITHOUT --update (update scenario is x64-only; arm64 guide §7)"
-    xvfb-run -a bash "$DIST_REPO/builder/verify/verify.sh" "$BATTERY_ROOT/unpacked/linux-unpacked" || rc=$?
+    env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a bash "$DIST_REPO/builder/verify/verify.sh" "$BATTERY_ROOT/unpacked/linux-unpacked" || rc=$?
   else
     # x64 rides the SAME virtual-display law since 2026-10-18: the battery's
     # dozens of app windows must never reach the host GPU (4th WSL black-
     # screen incident — foregrounded, operator watching, host idle, still
     # died ~2 min in; memory wsl-gui-actions-can-black-screen-host). The
     # update scenario stays (x64-only today).
-    echo "battery: running verify.sh --update under xvfb (virtual display — no window reaches the host GPU)"
-    xvfb-run -a bash "$DIST_REPO/builder/verify/verify.sh" "$BATTERY_ROOT/unpacked/linux-unpacked" --update "$BATTERY_ROOT" || rc=$?
+    echo "battery: running verify.sh --update under xvfb (virtual display, WAYLAND_DISPLAY scrubbed + GDK_BACKEND=x11 — no window reaches the host GPU or the real screen)"
+    env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a bash "$DIST_REPO/builder/verify/verify.sh" "$BATTERY_ROOT/unpacked/linux-unpacked" --update "$BATTERY_ROOT" || rc=$?
   fi
   if [ "$rc" = 0 ]; then
     echo "battery: GREEN — stand-in removed"

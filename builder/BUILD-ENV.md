@@ -86,3 +86,19 @@ Proxy traps on this machine (recorded for CI runners):
 - xvfb does NOT compose with verify.sh's `--offline` (netns): the X socket
   is unreachable inside the namespace. The battery never runs `--offline`;
   a manual offline verify stays BARE (no xvfb wrapper).
+- **The Wayland channel must be closed alongside xvfb, and unsetting
+  `WAYLAND_DISPLAY` is NOT enough (2026-10-18)**: `xvfb-run` swaps only
+  `DISPLAY` — WSLg's `WAYLAND_DISPLAY` survives it, GTK tools (zenity)
+  try Wayland before X11, and the launcher upgrade chain's dialog escaped
+  to the REAL host screen that way during a battery run (every Electron
+  window stayed virtual — Electron rides X11). The first cure, `env -u
+  WAYLAND_DISPLAY`, proved insufficient by the SAME law: libwayland falls
+  back to the DEFAULT socket name `wayland-0` under `XDG_RUNTIME_DIR`
+  when the variable is unset, and WSLg always provides it — a scrubbed
+  test still flashed a dialog on the host screen. The complete fence is
+  `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a …` (GDK_BACKEND=x11
+  skips the GTK Wayland backend entirely; the unset covers non-GTK
+  libwayland consumers). `release.sh` applies both; a manual verify on a
+  WSLg host needs the same pair when a leg spawns GTK. And an X11
+  window-tree snapshot CANNOT see Wayland windows — "no new X window" is
+  not "no new window"; the human at the screen is the ground truth.
