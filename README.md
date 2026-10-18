@@ -80,6 +80,8 @@ Build-machine recipe (China network): [builder/BUILD-ENV.md](builder/BUILD-ENV.m
 mirror prefetch into the content-addressed download caches makes the chain
 deterministic.
 
+Release operations (build → verify → publish): [docs/release-runbook.md](docs/release-runbook.md) — one entry point, five subcommands.
+
 ## Layout
 
 ```

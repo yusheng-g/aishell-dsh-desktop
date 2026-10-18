@@ -71,6 +71,8 @@ tag 记录在 payload manifest 与构建日志中。
 构建机配方(国内网络):[builder/BUILD-ENV.md](builder/BUILD-ENV.md)——
 按内容寻址缓存做镜像预取,让打包链确定性可重跑。
 
+发布操作(构建 → 验证 → 发布):[docs/release-runbook.md](docs/release-runbook.md)——统一入口,五个子命令。
+
 ## 目录结构
 
 ```

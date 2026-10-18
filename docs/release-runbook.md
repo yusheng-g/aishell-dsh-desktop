@@ -1,0 +1,207 @@
+# Release runbook — one entry point, five subcommands
+
+> Audience: any session or teammate driving an AI Shell release from this
+> repo. This page is the ONLY document you need to read before releasing;
+> the scattered knowledge (mirror prefetch, proxy traps, arm64 field
+> lessons, updater-chain discipline) is encoded in `builder/release/release.sh`
+> gates and cross-referenced below, not duplicated here.
+
+## Quick start
+
+```bash
+bash builder/release/release.sh all 0.0.1-alpha.27
+```
+
+Runs the whole line and stops at the first red step:
+
+1. `check` — environment self-check (the recorded field traps as gates)
+2. `build` — full official chain → `builder/out/<V>/` (~45 min cached)
+3. `battery` — full verify suite incl. the update scenario vs a local
+   OBS-shaped stand-in (~25 min; a GPU-load session — see the battery
+   section before running it)
+4. `publish` — upload to OBS (version dir + latest), public pull-back
+   three-way sha check, then the feed sweep
+
+Every step prints its verdict; a failure prints `STOPPED AT <step>`.
+Pure version-bump release (see "skipping the battery" below):
+
+```bash
+bash builder/release/release.sh all 0.0.1-alpha.27 --skip-battery --fast --yes
+```
+
+## The five commands
+
+### `check [--target X]`
+
+Environment self-check. Runs every check, reports all failures, exits 1 if
+any FAIL. WARNs do not fail the run (they name conditions you may accept
+deliberately). Gated items, in order:
+
+| # | Item | FAIL / WARN |
+|---|---|---|
+| 1 | proxy six-variable sweep — FAIL only on upper/lower case disagreement or a dead `all_proxy` endpoint; consistently-set proxies are noted, not failed | FAIL on disagreement / dead endpoint |
+| 2 | `ELECTRON_RUN_AS_NODE` unset (kills the packaged Electron) | FAIL |
+| 3 | electron mirror (`ELECTRON_MIRROR`, default npmmirror) + huaweicloud node mirror reachability | WARN (warm cache may carry the build) |
+| 4 | `hcloud obs ls obs://aicore/aishell/` works (publish path) | FAIL |
+| 5 | base worktree at the keep path, HEAD == `dsh-v0.2.1-alpha.1`, D-set diff present; file-count vs MANIFEST.md audit line | FAIL on missing/tag mismatch; WARN on count mismatch |
+| 6 | payload pins (`builder/payload/in/*.tgz` + out manifest) | WARN (build regenerates) |
+| 7 | target specifics — arm64 remote via `AISHELL_ARM64_HOST` (WARN if unset), win-x64 evidence status | WARN |
+| 8 | ≥ 10G free on the repo root | WARN |
+
+Run this before anything else; a red check names the exact failing item.
+
+### `build <V> [--target X] [--fast|--full] [--force]`
+
+Builds dist version `V` through `node builder/cli.mjs` (wrap-only). Lane
+choice:
+
+- `--full` (default, ~45 min): pristine tag → D-set → official chain →
+  injections. The safe lane — the script cannot detect asar-content
+  changes, so full is what you get unless you assert otherwise.
+- `--fast` (~3 min): `--resume-post`, reuses the worktree's official-chain
+  product and re-runs only the injection layer. Valid ONLY when the change
+  since the last full build is version identity alone (aishell-version /
+  feed / dir name). This is the operator's assertion, not a detection.
+- `--force`: wipe an existing `builder/out/<V>/` before rebuilding
+  (same-version rebuilds refuse without it).
+
+Post-build spot checks (independent of the builder's own log): tarball
+`aishell-version` == V; asar manifest version == the official base
+`0.2.1-alpha.1` and NO `dshMandatoryUpdatePolicy` (D13 baseline);
+first-party update module present (asar main.js marker + `aishell-update/`
+in the tar); sidecar sha256 == recomputed. A red spot check aborts.
+
+arm64 on an x64 host and win-x64 always run in MANUAL MODE: the exact
+on-machine command block is printed and the script exits 0 without
+building (no cross-compilation — the official chain executes target-arch
+binaries during packaging).
+
+### `battery <V> [--target X]`
+
+Stands up the OBS-shaped stand-in at `/tmp/aishell-release-battery/`
+(`aishell/<V>/` + `aishell/latest/`, each with tar + sidecar + feed),
+extracts the new tarball, and runs `bash builder/verify/verify.sh <unpacked>
+--update <root>`. Exit code is verify.sh's. On RED the stand-in stays in
+place for post-mortem; on green it is removed.
+
+linux-arm64: the battery runs ON the arm machine (verify.sh executes the
+artifact binary; the x64 host refuses with exit 1) and WITHOUT the update
+scenario — verify.sh's `--update` stages `ai-shell-linux-x64.tar.gz` by
+name, so the update legs are x64-only today (arm64 guide §7's contract);
+the run is wrapped in `xvfb-run -a` because the arm machines have no
+display server. win-x64: no battery yet (the M1.5 evidence build owns
+Windows verification).
+
+**⚠️ Run it in the foreground, with the operator watching.** The battery
+launches the desktop app dozens of times over ~25 minutes — every launch
+is a real window with real rendering. On a WSL build host those windows
+and the SwiftShader software-rendering load land on the Windows host's
+GPU paravirtualization; running it in the background while the host is in
+normal use has caused a full host black-screen freeze (2026-10-18 field
+incident). The battery is a GPU stress test in disguise: never schedule
+it unattended, never background it, and prefer running it when the host is
+otherwise idle.
+
+### `publish <V> [--target X] [--yes]`
+
+Preconditions (FAIL): `builder/out/<V>/` carries tar + sidecar +
+`update.json`; feed version == V; feed has an entry for the target.
+
+Approval gate — OBS upload needs explicit user instruction (standing
+team rule). Either pass `--yes`, or run without it on a terminal and type
+the exact version number when prompted. Neither → exit 1, nothing uploaded.
+
+Upload: `hcloud obs cp` each of tar / sidecar / feed to the version dir
+AND `latest/` (`-f -acl=public-read`; obsutil and SDK are forbidden). Every
+cp's exit code is checked individually — a half-uploaded release never
+passes silently (a real incident: a cp run under a relative path failed
+entirely with zero successes and zero loud errors).
+
+Public pull-back (never trust the upload tool): fetch the feed, sidecar,
+and the FULL tarball back from
+`https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell` for both the
+version dir and latest — HTTP 200, downloaded size == local size, gzip
+magic, and a three-way sha MATCH (local sidecar == feed sha == remote
+sidecar == remote bytes).
+
+Then `bash builder/release/refresh-feeds.sh <V>` — the feed is the
+uniform switch: a release refreshes EVERY version dir's feed plus latest,
+flipped last. Idempotent by construction (fixed filenames, OBS overwrite).
+
+Dual-arch note: `latest/` and the version-dir feed are SHARED channels.
+`cli.mjs` writes a single-target feed and merges only from local disk, so
+publishing the second arch of a version from a machine that holds only that
+arch's artifact would overwrite the merged feed and strand the first arch.
+`publish` guards this: it refuses (naming the stranded targets) when the
+OBS version dir already carries a feed with targets the local feed lacks —
+follow the [arm64 guide §9](arm64-build-guide.md) merge recipe (pull the
+remote feed, absorb its targets, upload the merged feed) before retrying.
+
+### `all <V> [--target X] [--skip-battery] [--yes] [--fast] [--force]`
+
+check → build → battery → publish, `[n/4]`-prefixed verdicts, `STOPPED AT
+<step>` on any red. `--yes` passes through to publish; `--fast`/`--force`
+pass through to build.
+
+## When the battery may be skipped
+
+The recorded convention (owner's decision, from the A3 marathon):
+`--skip-battery` is legitimate ONLY for a pure version bump with zero
+content diff — the new version's tarball differs from the already-battered
+previous one in nothing but the version identity (aishell-version file,
+feed, directory name). Any source, D-set, payload, or brand change
+requires the full battery. Evidence standard: what the battery ran green
+on must be byte-equivalent to what ships except the version identity.
+Rationale and incident history:
+`.trellis/tasks/archive/2026-10/10-15-a3-first-party-updater/research/official-updater-chain.md`.
+
+## Common failures — where to look
+
+| Symptom | Look in |
+|---|---|
+| proxy case mismatch, dead all_proxy, mirror timeouts, cold-cache fetch deaths, `ELECTRON_RUN_AS_NODE` | [builder/BUILD-ENV.md](../builder/BUILD-ENV.md) — mirror prefetch recipe + proxy trap list |
+| arm64 build dies (node/libnspr/xvfb/musl/wheel variants/payload pins) | [docs/arm64-build-guide.md](arm64-build-guide.md) — environment table + closure-gap flow |
+| battery fails with no `FAIL:` line | verify.sh's own health, not the artifact (unbound variable / syntax = script; see arm64 guide §7) |
+| publish upload fails / half-uploaded | this script never passes it silently; rerun `publish` (idempotent) after fixing `hcloud` auth or the network |
+| pinned users don't see the new version | feed sweep — `refresh-feeds.sh <V>` must have run (uniform-switch law) |
+
+## Platforms
+
+### linux-x64 (the default)
+
+Full automation: `all <V>` end-to-end. Build on the x64 host; battery and
+publish run there too.
+
+### linux-arm64 (manual mode)
+
+No cross-compilation — build on the native arm64 machine. On the x64 host,
+`check` probes the arm machine only if `AISHELL_ARM64_HOST` is set
+(`ssh -o ConnectTimeout=5`); `build` prints the exact on-machine command
+block (environment prep → plugins `pnpm install` → dset apply →
+`node builder/cli.mjs --dist V --target linux-arm64`) and exits 0. Then
+`battery` must run on the arm machine too (verify.sh executes the artifact
+binary; the x64 host refuses with exit 1). Copy `builder/out/<V>/` back to
+the x64 host and run `publish` there — or publish on the arm machine
+directly; either way, read the dual-arch note in the publish section first
+(never overwrite the other arch's feed entries). Full field walkthrough:
+[docs/arm64-build-guide.md](arm64-build-guide.md).
+
+### win-x64 (evidence-build status: M1.5 pending)
+
+The Windows chain (NSIS `.exe`, sealed artifact) has no historical green
+run yet — the evidence build is the M1.5 milestone's business. `check`
+always WARNs; `build` prints the on-machine command and exits 0;
+`battery` exits 1 (no Windows battery); `publish` exits 1 (Windows release
+unscheduled). Design: [docs/windows-build-design.md](windows-build-design.md).
+
+## The publish approval gate — why it exists
+
+OBS is the team's public distribution surface: every upload is
+user-visible immediately (`-acl=public-read`) and feeds drive real
+self-updaters. The standing rule (memory: obs-pack-upload-needs-explicit-
+approval) is that packaging and uploading wait for an explicit user
+instruction — a green battery means "ready to publish", never "published".
+The gate's two legitimate forms are `--yes` (explicit flag, for scripts
+and already-approved pipelines) and the interactive version-typing prompt
+(a human transcribing the exact version number cannot do it by accident).
+A non-interactive run without `--yes` refuses — there is no third form.

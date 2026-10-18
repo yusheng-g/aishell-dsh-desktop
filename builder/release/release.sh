@@ -1,0 +1,780 @@
+#!/usr/bin/env bash
+# Unified release entry point for the aishell-dsh-desktop dist repo.
+#
+# One wrapper over the existing chain — it CALLS ONLY: builder/cli.mjs,
+# builder/verify/verify.sh, builder/release/refresh-feeds.sh, hcloud obs,
+# curl — and never modifies their internals (explicit non-goal of the task).
+#
+# Subcommands (all accept --target <linux-x64|linux-arm64|win-x64>, default
+# linux-x64; the three-platform dispatch shape exists from day one):
+#   check              environment self-check (recorded field traps as gates)
+#   build <V>          build version V (FULL chain ~45 min by default; --fast
+#                      = --resume-post ~3 min, valid ONLY when asar-compiled
+#                      content is unchanged — see the lane rationale inline)
+#   battery <V>        full verify battery incl. --update vs a local OBS stand-in
+#   publish <V>        upload tar + sha256 + update.json to <V>/ AND latest/,
+#                      public pull-back three-way sha check, then refresh-feeds
+#   all <V>            check -> build -> battery -> publish (--skip-battery)
+#
+# Idempotent by construction: fixed filenames everywhere, OBS objects
+# overwrite in place, and every subcommand is runnable standalone (the
+# manual dispatch path through cli.mjs / verify.sh stays fully usable).
+set -euo pipefail
+
+SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DIST_REPO="$(cd "$HERE/../.." && pwd)"
+
+# Fixed contracts (do not derive these at runtime — they ARE the release law).
+PINNED_TAG="dsh-v0.2.1-alpha.1"
+OFFICIAL_BASE_VERSION="0.2.1-alpha.1"  # packaged asar manifest version; the DIST version lives ONLY in resources/aishell-version
+KEEP_WORKTREE="$DIST_REPO/../aishell-base-worktree"
+BASE_REPO="$DIST_REPO/../deepseek-harness"
+OBS_BUCKET="obs://aicore/aishell"
+OBS_PUBLIC="https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell"
+BATTERY_ROOT="/tmp/aishell-release-battery"
+
+CHECK_FAILS=0
+pass() { echo "PASS: $*"; }
+warn() { echo "WARN: $*"; }
+fail() { echo "FAIL: $*"; CHECK_FAILS=$((CHECK_FAILS + 1)); }
+
+usage() {
+  cat <<'EOF'
+Usage: release.sh <subcommand> [flags]
+
+Subcommands:
+  check                 Environment self-check: proxy case-sweep, ELECTRON_RUN_AS_NODE,
+                        mirror reachability, hcloud credentials, base worktree state,
+                        payload pins, target specifics, disk space. Runs every check,
+                        reports all failures, exits 1 if any FAIL.
+  build <V>             Build dist version V through builder/cli.mjs.
+                        --fast   resume-post lane (~3 min) — ONLY when asar-compiled
+                                 content is unchanged since the last full build
+                                 (version-identity-only change). Operator's assertion.
+                        --full   full chain (~45 min) — the default, the safe lane.
+                        --force  wipe an existing builder/out/<V> before rebuilding.
+  battery <V>           Stand up the /tmp OBS-shaped stand-in, run verify.sh --update.
+                        Red aborts; the stand-in is kept for post-mortem on red.
+  publish <V>           Upload tar + .sha256 + update.json to the version dir AND
+                        latest/ (hcloud obs cp, public-read), pull everything back
+                        from the public network (three-way sha match), then run
+                        refresh-feeds.sh <V>. Requires explicit approval: --yes or
+                        an interactive version-typing confirmation.
+  all <V>               check -> build -> battery -> publish. Any red step stops the
+                        line. --skip-battery omits the battery step; --yes passes
+                        through to publish.
+
+Common flags:
+  --target <linux-x64|linux-arm64|win-x64>   (default linux-x64)
+  -h / --help                                this help
+
+Notes:
+  build/battery/publish for linux-arm64 are MANUAL MODE on non-arm64 hosts (no
+  cross-compilation): build prints the exact commands to run on the arm machine
+  and exits 0. See docs/release-runbook.md for the full flow.
+EOF
+}
+
+artifact_name() {
+  case "$1" in
+    linux-x64)  echo "ai-shell-linux-x64.tar.gz" ;;
+    linux-arm64) echo "ai-shell-linux-arm64.tar.gz" ;;
+    win-x64)    echo "ai-shell-win-x64-setup.exe" ;;
+    *) echo "unsupported target $1" >&2; return 1 ;;
+  esac
+}
+
+# ---------- arg parsing ----------
+CMD=""
+V=""
+TARGET="linux-x64"
+FAST=0
+FORCE=0
+YES=0
+SKIP_BATTERY=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    check|build|battery|publish|all)
+      [ -z "$CMD" ] || { echo "error: multiple subcommands ($CMD, $1)" >&2; usage; exit 2; }
+      CMD="$1"; shift ;;
+    --target)
+      [ $# -ge 2 ] || { echo "error: --target needs a value" >&2; usage; exit 2; }
+      TARGET="$2"; shift 2 ;;
+    --fast) FAST=1; shift ;;
+    --full) FAST=0; shift ;;
+    --force) FORCE=1; shift ;;
+    --yes) YES=1; shift ;;
+    --skip-battery) SKIP_BATTERY=1; shift ;;
+    -h|--help) usage; exit 2 ;;
+    --*) echo "error: unknown flag $1" >&2; usage; exit 2 ;;
+    *)
+      if [ -z "$CMD" ]; then echo "error: unknown subcommand $1" >&2; usage; exit 2
+      elif [ -n "$V" ]; then echo "error: unexpected extra argument $1" >&2; usage; exit 2
+      else V="$1"; shift; fi ;;
+  esac
+done
+
+case "$TARGET" in
+  linux-x64|linux-arm64|win-x64) ;;
+  *) echo "error: unsupported target '$TARGET' (expected linux-x64|linux-arm64|win-x64)" >&2; usage; exit 2 ;;
+esac
+
+[ -n "$CMD" ] || { usage; exit 2; }
+case "$CMD" in
+  check) [ -z "$V" ] || { echo "error: check takes no version argument" >&2; usage; exit 2; } ;;
+  *) [ -n "$V" ] || { echo "error: $CMD needs a version (e.g. 0.0.1-alpha.27)" >&2; usage; exit 2; } ;;
+esac
+if [ "$CMD" != build ] && [ "$CMD" != all ]; then
+  [ "$FORCE" = 0 ] || { echo "error: --force only applies to build (and all, passed through)" >&2; usage; exit 2; }
+  [ "$FAST" = 0 ] || { echo "error: --fast only applies to build (and all, passed through)" >&2; usage; exit 2; }
+fi
+
+semver_shaped() {
+  printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+}
+
+# ---------- check ----------
+cmd_check() {
+  echo "== check: dist repo $DIST_REPO, target $TARGET =="
+  local host_arch
+  host_arch="$(uname -m)"
+
+  # 1. Proxy six-variable sweep. The recorded trap (BUILD-ENV.md): upper/lower
+  #    case forms pointing at different endpoints make different tools hit
+  #    different ports. Disagreement = FAIL. Consistently set = fine (the
+  #    script may be invoked behind a deliberate proxy) — noted, not failed.
+  local name upper lv uv
+  for name in http_proxy https_proxy all_proxy; do
+    upper="$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
+    lv="${!name:-}"
+    uv="${!upper:-}"
+    if [ -z "$lv" ] && [ -z "$uv" ]; then
+      pass "1. proxy: $name unset/empty in both cases"
+    elif [ "$lv" != "$uv" ]; then
+      fail "1. proxy: $name case disagreement — lowercase '${lv:-<unset>}' vs $upper '${uv:-<unset>}' (mixed-case proxies route different tools to different ports; align or clear all six)"
+    else
+      warn "1. proxy: $name='$lv' (consistent in both cases — fine if the proxy is intentional)"
+    fi
+  done
+  # all_proxy deserves an alive test: it survives partial env cleanup and
+  # silently redirects everything to a dead local endpoint (arm64 incident).
+  local ap
+  ap="${all_proxy:-${ALL_PROXY:-}}"
+  if [ -n "$ap" ]; then
+    if proxy_alive "$ap"; then
+      pass "1. proxy: all_proxy endpoint reachable ($ap)"
+    else
+      fail "1. proxy: all_proxy points at a dead endpoint ($ap) — it outlives https_proxy/http_proxy cleanup and silently redirects the chain's downloads (clear all six forms)"
+    fi
+  fi
+
+  # 2. ELECTRON_RUN_AS_NODE must be unset — it turns the packaged Electron
+  #    into a plain Node and makes every app flag "bad option".
+  if [ -n "${ELECTRON_RUN_AS_NODE:-}" ]; then
+    fail "2. ELECTRON_RUN_AS_NODE='$ELECTRON_RUN_AS_NODE' is set — unset it in every launch/build shell (it kills the packaged Electron)"
+  else
+    pass "2. ELECTRON_RUN_AS_NODE unset"
+  fi
+
+  # 3. Mirror reachability — WARN, not FAIL: a warm content-addressed cache
+  #    (builder/BUILD-ENV.md prefetch recipe) may carry the whole build.
+  #    Probe the ACTUAL electron mirror (ELECTRON_MIRROR overrides the
+  #    default npmmirror) so a custom mirror is tested, not the default.
+  local u code electron_mirror
+  electron_mirror="${ELECTRON_MIRROR:-https://npmmirror.com/mirrors/electron/}"
+  for u in "$electron_mirror" https://mirrors.huaweicloud.com/nodejs/; do
+    code="$(curl -sI -o /dev/null -w '%{http_code}' --max-time 10 "$u" 2>/dev/null)" || code=000
+    case "$code" in
+      2*|3*) pass "3. mirror reachable: $u (HTTP $code)" ;;
+      *) warn "3. mirror unreachable: $u (HTTP $code) — the build may still work from the warm cache; see builder/BUILD-ENV.md for the prefetch recipe" ;;
+    esac
+  done
+
+  # 4. hcloud credentials (publish-critical for every target — the team
+  #    bucket is the only sanctioned upload path; obsutil and SDK are banned).
+  if hcloud obs ls obs://aicore/aishell/ >/dev/null 2>&1; then
+    pass "4. hcloud credentials work (obs://aicore/aishell/ listable)"
+  else
+    fail "4. hcloud obs ls obs://aicore/aishell/ failed — no credentials/config; publish cannot run"
+  fi
+
+  # 5. Base worktree state. Uncommitted changes are EXPECTED (the D-set is
+  #    uncommitted by design) — never fail on porcelain. Gates: worktree
+  #    exists, HEAD == pinned tag, and the D-set diff vs the tag exists. A
+  #    file-count mismatch vs MANIFEST.md's recorded audit line is a WARN
+  #    (either the manifest audit line is stale or the worktree drifted —
+  #    re-running apply.sh self-heals the latter).
+  if [ -d "$KEEP_WORKTREE/apps/desktop" ]; then
+    pass "5. base worktree present at $KEEP_WORKTREE"
+  else
+    fail "5. base worktree missing at $KEEP_WORKTREE — run: bash builder/dset/apply.sh $BASE_REPO --keep $KEEP_WORKTREE"
+  fi
+  if [ -d "$BASE_REPO/.git" ]; then
+    local tag_sha head_sha
+    tag_sha="$(git -C "$BASE_REPO" rev-parse -q --verify "$PINNED_TAG^{commit}" 2>/dev/null)" || tag_sha=""
+    if [ -z "$tag_sha" ]; then
+      fail "5. pinned tag $PINNED_TAG not found in $BASE_REPO — fetch upstream tags first"
+    else
+      head_sha="$(git -C "$KEEP_WORKTREE" rev-parse HEAD 2>/dev/null)" || head_sha=""
+      if [ "$head_sha" = "$tag_sha" ]; then
+        pass "5. base worktree HEAD == $PINNED_TAG ($tag_sha)"
+      else
+        fail "5. base worktree HEAD '$head_sha' != pinned $PINNED_TAG — remove it or re-run apply.sh"
+      fi
+      local diff_stat diff_count png_count manifest_count
+      diff_stat="$(git -C "$KEEP_WORKTREE" diff --stat "$PINNED_TAG" 2>/dev/null | tail -1)" || diff_stat=""
+      # git's summary line may carry a leading space; tolerate it.
+      diff_count="$(printf '%s\n' "$diff_stat" | sed 's/^[[:space:]]*//' | grep -oE '^[0-9]+ files? changed' | grep -oE '^[0-9]+')" || diff_count=""
+      # The keep worktree's two icon PNG diffs are builder-injected brand
+      # assets, deliberately OUTSIDE the manifest's audit file set (dset
+      # patch law section 8) — exclude them before comparing counts.
+      png_count="$(git -C "$KEEP_WORKTREE" diff --name-only "$PINNED_TAG" 2>/dev/null | grep -c '\.png$')" || png_count=0
+      manifest_count="$(grep -oE '[0-9]+ files? changed' "$DIST_REPO/builder/dset/MANIFEST.md" 2>/dev/null | head -1 | grep -oE '^[0-9]+')" || manifest_count=""
+      if [ -z "$diff_stat" ]; then
+        fail "5. base worktree carries no D-set diff vs $PINNED_TAG — re-run: bash builder/dset/apply.sh $BASE_REPO --keep $KEEP_WORKTREE"
+      elif [ -n "$manifest_count" ] && [ "$((diff_count - png_count))" != "$manifest_count" ]; then
+        warn "5. worktree D-set diff touches $((diff_count - png_count)) patch files (+$png_count brand PNGs outside the audit set); MANIFEST.md audit line records $manifest_count — re-run apply.sh to self-heal drift, or update the manifest audit line"
+      else
+        pass "5. base worktree carries the D-set diff ($diff_stat)"
+      fi
+    fi
+  else
+    fail "5. base repo missing at $BASE_REPO — clone deepseek-harness and fetch the dsh-* tags (docs/arm64-build-guide.md section 4)"
+  fi
+
+  # 6. Payload pins — WARN only, the build regenerates the closure.
+  if ls "$DIST_REPO"/builder/payload/in/*.tgz >/dev/null 2>&1 \
+     && [ -f "$DIST_REPO/builder/payload/out/aishell-payload-manifest.json" ]; then
+    pass "6. payload pins present (builder/payload/in/*.tgz + out manifest)"
+  else
+    warn "6. payload in/ tgz pins or out/ manifest missing — the build regenerates the closure (needs the plugins repo store, docs/arm64-build-guide.md section 4)"
+  fi
+
+  # 7. Target specifics.
+  if [ "$TARGET" = linux-arm64 ]; then
+    if [ -n "${AISHELL_ARM64_HOST:-}" ]; then
+      if ssh -o ConnectTimeout=5 -o BatchMode=yes "$AISHELL_ARM64_HOST" true >/dev/null 2>&1; then
+        pass "7. arm64 remote reachable: $AISHELL_ARM64_HOST"
+      else
+        fail "7. arm64 remote unreachable: AISHELL_ARM64_HOST=$AISHELL_ARM64_HOST (ssh failed)"
+      fi
+    else
+      warn "7. arm64 remote: AISHELL_ARM64_HOST unset — manual mode; see docs/arm64-build-guide.md for the on-machine walkthrough"
+    fi
+  elif [ "$TARGET" = win-x64 ]; then
+    warn "7. win-x64: the Windows chain has no historical green run yet (M1.5 evidence-build pending) — proceed at your own risk"
+  fi
+  if [ "$TARGET" = linux-x64 ] && [ "$host_arch" != x86_64 ] && [ "$host_arch" != i386 ]; then
+    fail "7. linux-x64 build requested on $host_arch — cross-compilation is not supported; build on an x64 host"
+  fi
+  if [ "$TARGET" = linux-arm64 ] && [ "$host_arch" != aarch64 ]; then
+    echo "note 7. linux-arm64 on $host_arch: build/battery run in MANUAL MODE (no cross-compilation)"
+  fi
+
+  # 8. Disk space — the chain + artifacts + battery stand-in need >= 10G.
+  local avail_kb
+  avail_kb="$(df -Pk "$DIST_REPO" 2>/dev/null | awk 'NR==2 {print $4}')" || avail_kb=0
+  if [ "${avail_kb:-0}" -ge 10485760 ]; then
+    pass "8. disk space: $(df -h "$DIST_REPO" | awk 'NR==2 {print $4}') available on $DIST_REPO"
+  else
+    warn "8. disk space low: ${avail_kb}KB available on $DIST_REPO (need >= 10G for chain + artifacts + battery stand-in)"
+  fi
+
+  echo "== check summary: $CHECK_FAILS failed =="
+  [ "$CHECK_FAILS" = 0 ] || return 1
+  return 0
+}
+
+proxy_alive() {
+  # TCP-connect probe of an http(s)/socks proxy URL; unparseable => assume
+  # alive (never FAIL on a parsing limitation).
+  local stripped host port
+  stripped="${1#http://}"; stripped="${stripped#https://}"
+  stripped="${stripped#socks5://}"; stripped="${stripped#socks://}"
+  stripped="${stripped%/}"
+  case "$stripped" in
+    *:*) host="${stripped%:*}"; port="${stripped##*:}" ;;
+    *) return 0 ;;
+  esac
+  case "$port" in ''|*[!0-9]*) return 0 ;; esac
+  [ -n "$host" ] || return 0
+  python3 -c 'import socket,sys
+s = socket.socket(); s.settimeout(3)
+sys.exit(0 if s.connect_ex((sys.argv[1], int(sys.argv[2]))) == 0 else 1)' \
+    "$host" "$port" 2>/dev/null
+}
+
+# ---------- build ----------
+cmd_build() {
+  semver_shaped "$V" || { echo "error: version '$V' is not semver-shaped (e.g. 0.0.1-alpha.27)" >&2; return 1; }
+  local host_arch
+  host_arch="$(uname -m)"
+
+  # Manual modes — no cross-compilation, ever (the official chain EXECUTES
+  # target-arch binaries during packaging; see docs/arm64-build-guide.md §0).
+  if [ "$TARGET" = linux-arm64 ] && [ "$host_arch" != aarch64 ]; then
+    print_arm64_manual
+    return 0
+  fi
+  if [ "$TARGET" = linux-x64 ] && [ "$host_arch" != x86_64 ] && [ "$host_arch" != i386 ]; then
+    echo "error: linux-x64 build requested on $host_arch — cross-compilation is not supported; build on an x64 host" >&2
+    return 1
+  fi
+  if [ "$TARGET" = win-x64 ]; then
+    print_win_manual
+    return 0
+  fi
+
+  local tar_name out_dir
+  tar_name="$(artifact_name "$TARGET")"
+  out_dir="$DIST_REPO/builder/out/$V"
+
+  # Re-building the same version requires an explicit wipe.
+  if [ -f "$out_dir/$tar_name" ]; then
+    if [ "$FORCE" = 1 ]; then
+      echo "build: --force — wiping $out_dir"
+      rm -rf "$out_dir"
+    else
+      echo "error: $out_dir already carries $tar_name — a same-version rebuild must wipe it first; pass --force" >&2
+      return 1
+    fi
+  fi
+
+  # Lane choice. The fast lane (--resume-post, ~3 min) reuses the worktree's
+  # official-chain product and re-runs ONLY the injection layer; it is valid
+  # ONLY when asar-compiled content is unchanged (a version-identity-only
+  # change: aishell-version / feed / dir name). The script CANNOT safely
+  # auto-detect that (source or D-set changes are not observable from here
+  # without a full content diff), so FULL (~45 min) is the safe default and
+  # --fast is the operator's assertion that nothing but the version moved.
+  if [ "$FAST" = 1 ]; then
+    echo "build: FAST lane (--resume-post, ~3 min) — operator asserts asar-compiled content is UNCHANGED since the last full build"
+  else
+    echo "build: FULL chain (~45 min) — pristine tag -> D-set -> official chain -> injections"
+    echo "build: hint — if ONLY the version identity changed since the last full build, --fast runs the ~3 min resume-post lane"
+  fi
+
+  if [ "$FAST" = 1 ]; then
+    (cd "$DIST_REPO" && node builder/cli.mjs --dist "$V" --target "$TARGET" --resume-post) \
+      || { echo "error: builder/cli.mjs (resume-post) failed — see $DIST_REPO/builder/out/build-log.txt" >&2; return 1; }
+  else
+    (cd "$DIST_REPO" && node builder/cli.mjs --dist "$V" --target "$TARGET") \
+      || { echo "error: builder/cli.mjs failed — see $DIST_REPO/builder/out/build-log.txt" >&2; return 1; }
+  fi
+
+  build_spot_checks "$V" "$TARGET" "$tar_name" || return 1
+  echo "build: OK — $out_dir/$tar_name"
+  return 0
+}
+
+print_arm64_manual() {
+  cat <<EOF
+build: linux-arm64 MANUAL MODE — run on the arm machine (no cross-compilation;
+the official chain executes target-arch binaries during packaging).
+
+On the arm64 host (full walkthrough: docs/arm64-build-guide.md):
+  # one-time environment (guide sections 1-3): dnf deps, Node 24 from the
+  # huaweicloud tarball (sha256 vs scripts/primary-runtime/lock.json), pnpm
+  cd <dist-repo>                                   # aishell-dsh-desktop, branch twb
+  git fetch origin && git merge --ff-only          # x64-side sync check (guide section 6)
+  cd ../aishell-dsh-plugins && pnpm install        # arm64 native subpackages (guide section 4)
+  cd ../aishell-dsh-desktop
+  bash builder/dset/apply.sh ../deepseek-harness --keep ../aishell-base-worktree
+  node builder/cli.mjs --dist $V --target linux-arm64
+
+Then copy builder/out/$V/ (tar + .sha256 + update.json) back to THIS machine
+and publish from here (battery runs ON the arm machine — verify.sh executes
+the artifact binary; and WITHOUT the update scenario, which is x64-only):
+  ssh <arm-host> 'cd <dist-repo> && bash builder/release/release.sh battery $V --target linux-arm64'
+  bash builder/release/release.sh publish $V --target linux-arm64 --yes
+
+Nothing was built on this host.
+EOF
+}
+
+print_win_manual() {
+  cat <<EOF
+build: win-x64 MANUAL MODE — the Windows chain has no historical green run yet
+(M1.5 evidence-build pending; docs/windows-build-design.md section 11, W1).
+
+On the Windows machine (PowerShell, from the dist repo):
+  node builder/cli.mjs --dist $V --target win-x64
+
+Spot checks a/b/c are SKIP for win-x64 by design (sealed .exe, no tar to
+inspect) — the evidence build owns Windows verification. Nothing was built here.
+EOF
+}
+
+# Post-build spot checks — independent of the builder's own success output
+# ("log success != artifact correct"; verify against the artifact bytes).
+build_spot_checks() {
+  local v="$1" target="$2" tar_name="$3"
+  local out_dir="$DIST_REPO/builder/out/$v"
+  local tar="$out_dir/$tar_name"
+  local sidecar="$tar.sha256"
+
+  # a. dist version identity inside the tarball.
+  local stamped
+  stamped="$(tar -xzOf "$tar" linux-unpacked/resources/aishell-version 2>/dev/null | tr -d '\n')" || stamped=""
+  if [ "$stamped" = "$v" ]; then
+    echo "  spot a: aishell-version == $v"
+  else
+    echo "FAIL: spot a: tarball aishell-version is '${stamped:-<missing>}', expected $v" >&2
+    return 1
+  fi
+
+  # b/c. asar manifest identity (official base version, NO dshMandatoryUpdatePolicy
+  #      — the D13 baseline) and the D14/D15 update-module marker. extract-file
+  #      (not full extract) avoids needing the app.asar.unpacked sibling tree.
+  local spot asar_bin
+  spot=""
+  asar_bin="$(ls "$KEEP_WORKTREE"/node_modules/.pnpm/@electron+asar@*/node_modules/@electron/asar/bin/asar.js 2>/dev/null | head -1 || true)"
+  if [ -z "$asar_bin" ]; then
+    warn "  spot b/c: SKIP (no @electron/asar under $KEEP_WORKTREE — rebuild the worktree to enable the asar checks)"
+  else
+    spot="$(mktemp -d /tmp/aishell-build-spot-XXXXXX)"
+    tar -xzf "$tar" -C "$spot" linux-unpacked/resources/app.asar
+    (cd "$spot" && node "$asar_bin" extract-file "$spot/linux-unpacked/resources/app.asar" package.json >/dev/null 2>&1) \
+      || { echo "FAIL: spot b: asar package.json extraction failed" >&2; rm -rf "$spot"; return 1; }
+    (cd "$spot" && node "$asar_bin" extract-file "$spot/linux-unpacked/resources/app.asar" lib/main.js >/dev/null 2>&1) \
+      || { echo "FAIL: spot c: asar lib/main.js extraction failed" >&2; rm -rf "$spot"; return 1; }
+    local asar_ver policy
+    asar_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$spot/package.json")"
+    if [ "$asar_ver" = "$OFFICIAL_BASE_VERSION" ]; then
+      echo "  spot b: asar manifest version == $OFFICIAL_BASE_VERSION (dist version lives only in aishell-version)"
+    else
+      echo "FAIL: spot b: asar manifest version is '$asar_ver', expected the official base $OFFICIAL_BASE_VERSION" >&2
+      rm -rf "$spot"; return 1
+    fi
+    policy="$(python3 -c 'import json,sys; print("present" if "dshMandatoryUpdatePolicy" in json.load(open(sys.argv[1])) else "absent")' "$spot/package.json")"
+    if [ "$policy" = absent ]; then
+      echo "  spot b: dshMandatoryUpdatePolicy absent (D13 baseline)"
+    else
+      echo "FAIL: spot b: dshMandatoryUpdatePolicy present in the packaged manifest (D13 regression — dead-origin supply-chain surface)" >&2
+      rm -rf "$spot"; return 1
+    fi
+    # pipefail note: `tar -tzf | grep -q` dies on SIGPIPE when grep exits
+    # first (the artifact's file list overruns the pipe buffer) — list to a
+    # file, then grep the file.
+    tar -tzf "$tar" > "$spot/tarlist" 2>/dev/null
+    if grep -aqF 'aishell-update' "$spot/main.js" \
+       && grep -q 'linux-unpacked/resources/aishell-update/aishell-update.mjs' "$spot/tarlist"; then
+      echo "  spot c: first-party update module present (asar main.js marker + aishell-update/aishell-update.mjs in tar)"
+    else
+      echo "FAIL: spot c: first-party update module missing (no aishell-update marker in asar main.js or tar list)" >&2
+      rm -rf "$spot"; return 1
+    fi
+    rm -rf "$spot"
+  fi
+
+  # d. sidecar sha256 matches the recomputed artifact bytes.
+  local h_local h_side
+  h_local="$(sha256sum "$tar" | cut -d' ' -f1)"
+  h_side="$(cut -d' ' -f1 "$sidecar")"
+  if [ "$h_local" = "$h_side" ]; then
+    echo "  spot d: sidecar sha256 matches recomputed artifact hash"
+  else
+    echo "FAIL: spot d: sidecar sha256 '$h_side' != recomputed '$h_local'" >&2
+    return 1
+  fi
+  return 0
+}
+
+# ---------- battery ----------
+cmd_battery() {
+  if [ "$TARGET" = win-x64 ]; then
+    echo "error: no battery for windows yet (win-x64 verification is the M1.5 evidence build's business)" >&2
+    return 1
+  fi
+  local host_arch
+  host_arch="$(uname -m)"
+  if [ "$TARGET" = linux-arm64 ] && [ "$host_arch" != aarch64 ]; then
+    echo "error: battery for linux-arm64 must run ON the arm machine (verify.sh executes the artifact binary; no cross-execution)" >&2
+    return 1
+  fi
+
+  local tar_name out_dir
+  tar_name="$(artifact_name "$TARGET")"
+  out_dir="$DIST_REPO/builder/out/$V"
+  local missing=0 f
+  for f in "$tar_name" "$tar_name.sha256" update.json; do
+    [ -f "$out_dir/$f" ] || { echo "error: $out_dir/$f missing — build first (arm64 manual mode: copy builder/out/$V/ back from the arm machine)" >&2; missing=1; }
+  done
+  [ "$missing" = 0 ] || return 1
+
+  # OBS-shaped stand-in at a FIXED path: <root>/aishell/<V>/ + aishell/latest/,
+  # each carrying tar + sidecar + update.json — exactly the shape verify.sh's
+  # --update expects (it checks <root>/aishell/latest/update.json).
+  rm -rf "$BATTERY_ROOT"
+  mkdir -p "$BATTERY_ROOT/aishell/$V" "$BATTERY_ROOT/aishell/latest" "$BATTERY_ROOT/unpacked"
+  for f in "$tar_name" "$tar_name.sha256" update.json; do
+    cp "$out_dir/$f" "$BATTERY_ROOT/aishell/$V/$f"
+    cp "$out_dir/$f" "$BATTERY_ROOT/aishell/latest/$f"
+  done
+  tar -xzf "$out_dir/$tar_name" -C "$BATTERY_ROOT/unpacked"
+
+  local rc=0
+  if [ "$TARGET" = linux-arm64 ]; then
+    # verify.sh's --update scenario is x64-only today (it stages
+    # ai-shell-linux-x64.tar.gz by name, verify.sh:919-951) — on arm64 run
+    # the suite WITHOUT the update scenario (arm64 guide §7's contract),
+    # wrapped in xvfb-run (the arm machines have no display server; a bare
+    # run dies with Trace/breakpoint trap).
+    echo "battery: running verify.sh WITHOUT --update (update scenario is x64-only; arm64 guide §7)"
+    xvfb-run -a bash "$DIST_REPO/builder/verify/verify.sh" "$BATTERY_ROOT/unpacked/linux-unpacked" || rc=$?
+  else
+    # x64 keeps --update per the PRD (the update scenario is the release
+    # gate: install-old → flip → notice → upgrade → canary). The stand-in
+    # shape <root>/aishell/{<V>,latest}/ is exactly what its --update
+    # expects (it checks <root>/aishell/latest/update.json).
+    echo "battery: running verify.sh --update"
+    bash "$DIST_REPO/builder/verify/verify.sh" "$BATTERY_ROOT/unpacked/linux-unpacked" --update "$BATTERY_ROOT" || rc=$?
+  fi
+  if [ "$rc" = 0 ]; then
+    echo "battery: GREEN — stand-in removed"
+    rm -rf "$BATTERY_ROOT"
+  else
+    echo "battery: RED (exit $rc) — stand-in LEFT IN PLACE for post-mortem: $BATTERY_ROOT" >&2
+  fi
+  return "$rc"
+}
+
+# ---------- publish ----------
+cmd_publish() {
+  if [ "$TARGET" = win-x64 ]; then
+    echo "error: Windows release unscheduled (M1.5 evidence build pending — no win-x64 publish path yet)" >&2
+    return 1
+  fi
+
+  local tar_name out_dir
+  tar_name="$(artifact_name "$TARGET")"
+  out_dir="$DIST_REPO/builder/out/$V"
+  local tar="$out_dir/$tar_name"
+  local sidecar="$tar.sha256"
+  local feed="$out_dir/update.json"
+
+  # Preconditions.
+  [ -f "$tar" ] || { echo "error: $tar missing — build first" >&2; return 1; }
+  [ -f "$sidecar" ] || { echo "error: $sidecar missing — build first" >&2; return 1; }
+  [ -f "$feed" ] || { echo "error: $feed missing — build first (the feed is generated with the artifact)" >&2; return 1; }
+  # Dual-arch guard: latest/ is a SHARED channel — publishing a second arch
+  # of the same version from a machine holding only that arch's artifact
+  # would overwrite the merged feed with a single-target feed, stranding
+  # the first arch's users (arm64 guide §9: pull the remote feed, absorb its
+  # targets, upload the MERGED feed — cli.mjs merges from local disk only).
+  # Guard instead: if the OBS version dir already carries a parseable feed
+  # with targets the local feed lacks, refuse and name them.
+  local remote_feed orphans
+  remote_feed="$(curl -sS --max-time 30 "$OBS_PUBLIC/$V/update.json" 2>/dev/null)" || remote_feed=""
+  if [ -n "$remote_feed" ]; then
+    orphans="$(printf '%s' "$remote_feed" | python3 -c '
+import json, sys
+try:
+    remote = json.load(sys.stdin).get("targets", {})
+except Exception:
+    sys.exit(0)  # unparseable remote feed: proceed; this upload replaces it
+try:
+    local_targets = json.load(open(sys.argv[1])).get("targets", {})
+except Exception:
+    sys.exit(0)  # local parseability is checked below
+print(",".join(sorted(set(remote) - set(local_targets))))' "$feed" 2>/dev/null || true)"
+    if [ -n "$orphans" ]; then
+      echo "error: OBS $OBS_BUCKET/$V/ already carries a feed with target(s) '$orphans' absent from the local feed — a single-target upload would strand them (dual-arch merge law, docs/arm64-build-guide.md §9: pull the remote feed, absorb its targets, upload the merged feed)" >&2
+      return 1
+    fi
+  fi
+  local feed_ver
+  feed_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$feed")" \
+    || { echo "error: $feed is not parseable JSON" >&2; return 1; }
+  [ "$feed_ver" = "$V" ] || { echo "error: feed version '$feed_ver' != requested $V" >&2; return 1; }
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in d.get("targets", {}) else 1)' "$feed" "$TARGET" \
+    || { echo "error: feed carries no entry for target $TARGET" >&2; return 1; }
+
+  # Explicit-approval gate (standing rule: OBS upload needs explicit user
+  # instruction). --yes, or an interactive terminal where the operator types
+  # the exact version number.
+  if [ "$YES" != 1 ]; then
+    if [ -t 0 ]; then
+      echo "publish: will upload to $OBS_BUCKET (public-read):"
+      local f d
+      for f in "$tar_name" "$tar_name.sha256" update.json; do
+        for d in "$V" latest; do echo "  $OBS_BUCKET/$d/$f"; done
+      done
+      printf 'Type "%s" to confirm: ' "$V"
+      local confirm=""
+      read -r confirm || true
+      if [ "${confirm:-}" != "$V" ]; then
+        echo "publish: confirmation mismatch — aborting (nothing uploaded)" >&2
+        return 1
+      fi
+    else
+      echo "publish requires --yes or an interactive terminal (OBS upload needs explicit approval)" >&2
+      return 1
+    fi
+  fi
+
+  # Local three-way pre-check — BEFORE any byte leaves the machine: local
+  # sidecar == feed sha == recomputed tarball bytes. A locally inconsistent
+  # version must never reach OBS (half-uploaded-state discipline applies to
+  # the source side too: a mismatch here means rebuild, not upload-then-fix).
+  local h_local h_feed h_bytes
+  h_local="$(cut -d' ' -f1 "$sidecar")"
+  h_feed="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["targets"][sys.argv[2]]["sha256"])' "$feed" "$TARGET")"
+  h_bytes="$(sha256sum "$tar" | cut -d' ' -f1)"
+  [ "$h_local" = "$h_feed" ] && [ "$h_local" = "$h_bytes" ] \
+    || { echo "error: local three-way sha mismatch (sidecar '$h_local', feed '$h_feed', recomputed '$h_bytes') — rebuild $V; nothing uploaded" >&2; return 1; }
+
+  # Upload. Every cp's exit code is checked INDIVIDUALLY and counted — a
+  # half-uploaded release must NEVER pass silently (real incident: a cp run
+  # from a relative path failed entirely, zero successes, zero errors loud).
+  # Absolute source paths throughout (same incident class).
+  local up_ok=0 up_fail=0 f d
+  for f in "$tar_name" "$tar_name.sha256" update.json; do
+    for d in "$V" latest; do
+      if hcloud obs cp "$out_dir/$f" "$OBS_BUCKET/$d/$f" -f -acl=public-read >/dev/null 2>&1; then
+        up_ok=$((up_ok + 1))
+        echo "  uploaded $OBS_BUCKET/$d/$f"
+      else
+        up_fail=$((up_fail + 1))
+        echo "FAIL: upload $OBS_BUCKET/$d/$f (source $out_dir/$f)" >&2
+      fi
+    done
+  done
+  if [ "$up_fail" != 0 ]; then
+    echo "publish: $up_fail of $((up_ok + up_fail)) uploads FAILED — aborting BEFORE any feed flip; the channel is only as uniform as its last complete sweep" >&2
+    return 1
+  fi
+
+  # Public pull-back self-check (never trust the upload tool's own success):
+  # for BOTH the version dir and latest — feed version, sidecar, the FULL
+  # tarball bytes, HTTP 200 + downloaded size == local size, gzip magic, and
+  # a three-way sha MATCH against the pre-checked local hash.
+  local local_size
+  local_size="$(stat -c '%s' "$tar")"
+  for d in "$V" latest; do
+    publish_verify_dir "$d" "$tar_name" "$V" "$h_local" "$local_size" || return 1
+  done
+
+  # Feed sweep LAST — the feed is the uniform switch (publish discipline).
+  # Run from $DIST_REPO: refresh-feeds.sh resolves its feed input
+  # (builder/out/$V/update.json) RELATIVE TO THE CWD — without the cd, a
+  # publish started anywhere else uploads everything and then dies with a
+  # misleading "no feed — build first", leaving every historical dir's feed
+  # unswept (the stranded-pins incident class, live-proven 2026-10-18).
+  (cd "$DIST_REPO" && bash builder/release/refresh-feeds.sh "$V") \
+    || { echo "FAIL: refresh-feeds.sh exited non-zero — feed sweep incomplete; rerun publish (idempotent) after fixing" >&2; return 1; }
+
+  # Idempotence note: fixed filenames + OBS overwrite semantics mean a
+  # re-run re-cps the same objects and re-sweeps the feeds — no duplicates,
+  # no corruption, by construction.
+  echo "publish: OK — $OBS_BUCKET/$V/ + latest/ carry $V ($TARGET), all feeds swept"
+  return 0
+}
+
+publish_verify_dir() {
+  local d="$1" tar_name="$2" v="$3" want_sha="$4" want_size="$5"
+  local base="$OBS_PUBLIC/$d"
+  local tmp
+  tmp="$(mktemp -d /tmp/aishell-publish-XXXXXX)"
+  local code size
+
+  code="$(curl -sS --max-time 30 -o "$tmp/feed.json" -w '%{http_code}' "$base/update.json" 2>/dev/null)" || code=000
+  [ "$code" = 200 ] || { echo "FAIL: pull-back $d/update.json HTTP $code (expected 200)" >&2; rm -rf "$tmp"; return 1; }
+  local rv
+  rv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$tmp/feed.json")" \
+    || { echo "FAIL: pull-back $d/update.json unparseable" >&2; rm -rf "$tmp"; return 1; }
+  [ "$rv" = "$v" ] || { echo "FAIL: pull-back $d/update.json advertises '$rv', expected $v" >&2; rm -rf "$tmp"; return 1; }
+
+  code="$(curl -sS --max-time 30 -o "$tmp/sidecar" -w '%{http_code}' "$base/$tar_name.sha256" 2>/dev/null)" || code=000
+  [ "$code" = 200 ] || { echo "FAIL: pull-back $d/$tar_name.sha256 HTTP $code" >&2; rm -rf "$tmp"; return 1; }
+  local h_rs
+  h_rs="$(cut -d' ' -f1 "$tmp/sidecar")"
+
+  local dl
+  dl="$(curl -sS --max-time 600 -o "$tmp/tar" -w '%{http_code} %{size_download}' "$base/$tar_name" 2>/dev/null)" || dl="000 0"
+  code="${dl% *}"; size="${dl#* }"
+  [ "$code" = 200 ] || { echo "FAIL: pull-back $d/$tar_name HTTP $code (expected 200)" >&2; rm -rf "$tmp"; return 1; }
+  [ "$size" = "$want_size" ] || { echo "FAIL: pull-back $d/$tar_name downloaded $size bytes, local artifact is $want_size" >&2; rm -rf "$tmp"; return 1; }
+
+  local h_rt magic
+  h_rt="$(sha256sum "$tmp/tar" | cut -d' ' -f1)"
+  magic="$(od -An -tx1 -N2 "$tmp/tar" | tr -d ' \n')"
+  [ "$magic" = "1f8b" ] || { echo "FAIL: pull-back $d/$tar_name is not gzip (magic $magic, expected 1f8b)" >&2; rm -rf "$tmp"; return 1; }
+  if [ "$h_rt" = "$want_sha" ] && [ "$h_rs" = "$want_sha" ]; then
+    echo "  pull-back $d: three-way sha MATCH ($want_sha), size $size, gzip OK"
+  else
+    echo "FAIL: pull-back $d: sha mismatch — local/feed '$want_sha', remote sidecar '$h_rs', remote tarball '$h_rt'" >&2
+    rm -rf "$tmp"; return 1
+  fi
+  rm -rf "$tmp"
+  return 0
+}
+
+# ---------- all ----------
+cmd_all() {
+  semver_shaped "$V" || { echo "error: version '$V' is not semver-shaped" >&2; return 1; }
+  local steps=4
+  [ "$SKIP_BATTERY" = 1 ] && steps=3
+  echo "== release all: version $V, target $TARGET, $steps steps =="
+
+  local build_args=(build "$V" --target "$TARGET")
+  [ "$FORCE" = 1 ] && build_args+=(--force)
+  [ "$FAST" = 1 ] && build_args+=(--fast)
+  local publish_args=(publish "$V" --target "$TARGET")
+  [ "$YES" = 1 ] && publish_args+=(--yes)
+
+  echo
+  echo "[1/$steps] check"
+  if bash "$SCRIPT_PATH" check --target "$TARGET"; then
+    echo "[1/$steps] check: OK"
+  else
+    echo "STOPPED AT check (step 1/$steps)" >&2; return 1
+  fi
+
+  echo
+  echo "[2/$steps] build"
+  if bash "$SCRIPT_PATH" "${build_args[@]}"; then
+    echo "[2/$steps] build: OK"
+  else
+    echo "STOPPED AT build (step 2/$steps)" >&2; return 1
+  fi
+
+  if [ "$SKIP_BATTERY" != 1 ]; then
+    echo
+    echo "[3/$steps] battery"
+    if bash "$SCRIPT_PATH" battery "$V" --target "$TARGET"; then
+      echo "[3/$steps] battery: OK"
+    else
+      echo "STOPPED AT battery (step 3/$steps)" >&2; return 1
+    fi
+  else
+    echo
+    echo "battery: SKIPPED (--skip-battery — allowed only for a pure version bump with zero content diff; see docs/release-runbook.md)"
+  fi
+
+  echo
+  echo "[$steps/$steps] publish"
+  if bash "$SCRIPT_PATH" "${publish_args[@]}"; then
+    echo "[$steps/$steps] publish: OK"
+  else
+    echo "STOPPED AT publish (step $steps/$steps)" >&2; return 1
+  fi
+
+  echo
+  echo "== release all: DONE — $V published ($TARGET) =="
+  return 0
+}
+
+# ---------- dispatch ----------
+# The subcommand's own exit status is the script's exit status (an explicit
+# `exit $?` — a bare `exit 0` here would swallow every FAIL above).
+case "$CMD" in
+  check)   cmd_check ;;
+  build)   cmd_build ;;
+  battery) cmd_battery ;;
+  publish) cmd_publish ;;
+  all)     cmd_all ;;
+esac
+exit $?
