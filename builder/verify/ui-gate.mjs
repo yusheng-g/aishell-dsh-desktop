@@ -1,11 +1,14 @@
-// settings-gate.mjs — 用户路径级验证门：驱动真实 UI，断言 aishell 插件在页面生效
-// 用法: node settings-gate.mjs <wsUrl>
+// ui-gate.mjs — 用户路径级验证门：驱动真实 UI，断言 aishell 插件在页面生效
+// 用法: node ui-gate.mjs <wsUrl>
 // 断言（全部满足才 PASS）:
 //   A. 会话输入区上方的凭据 chip 存在（"未配置凭据"/"No credentials" 或账号名 hint）
 //   B. 点击 chip 后凭据表单弹出，含 Access Key / Secret Key 字段（credentials 插件生效）
 //   C. 会话输入区出现 aishell/ 模型前缀（llm 插件生效）
-// 0.0.1-alpha.26 起 Settings 侧栏不再有 AI Shell 节（chip 开表单取代区块），
-// 断言 A/B 随之改到 chip 路径；表单本体（IAM 引导文案）作为 B 的一部分。
+// 命名：这是"界面层"的门（与 verify.sh 的安装/服务层互补），不绑死任何页面 —
+// 出生时断言 Settings 侧栏（settings-gate），0.0.1-alpha.26 起 Settings 无 AI Shell
+// 节（chip 开表单取代区块），断言 A/B 移到 chip 路径时随之更名。
+// 环境前提：workspace 选择需走页面内 browse 选择器 — 有 zenity + 显示器的机器
+// 上 auto 后端解析为原生对话框，CDP 驱动不到；无头/无 zenity 环境可全程驱动。
 const WS = process.argv[2]
 if (!WS) { console.log('FAIL: no wsUrl'); process.exit(1) }
 
@@ -108,7 +111,7 @@ ws.onopen = async () => {
 
   for (const [name, ok] of results) log(`${ok ? 'PASS' : 'FAIL'}: ${name}`)
   const failed = results.filter(r => !r[1]).length
-  log(failed === 0 ? '== settings-gate: ALL PASS ==' : `== settings-gate: ${failed} FAILED ==`)
+  log(failed === 0 ? '== ui-gate: ALL PASS ==' : `== ui-gate: ${failed} FAILED ==`)
   log('  页面文本样本: ' + flat.slice(0, 400))
   process.exit(failed === 0 ? 0 : 1)
 }
