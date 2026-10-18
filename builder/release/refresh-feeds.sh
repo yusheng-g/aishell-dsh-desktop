@@ -12,8 +12,17 @@
 # Requires: hcloud obs configured (team bucket aicore).
 set -euo pipefail
 
+# Anchor at THIS script's location, never the caller's CWD: the feed input
+# used to be the relative "builder/out/$V/update.json", so a run started
+# from anywhere else died with a misleading "no feed — build first" AFTER
+# the caller had already uploaded everything (live-proven 2026-10-18; the
+# release.sh wrapper works around it with an explicit cd, but a manual
+# run must be safe on its own too).
+HERE="$(cd "$(dirname "$0")" && pwd)"
+DIST_REPO="$(cd "$HERE/../.." && pwd)"
+
 V="${1:?usage: refresh-feeds.sh <version>}"
-FEED="builder/out/$V/update.json"
+FEED="$DIST_REPO/builder/out/$V/update.json"
 [ -f "$FEED" ] || { echo "no feed at $FEED — build $V first" >&2; exit 1; }
 
 # Historical-dir feeds rewrite the url to a ROOT-RELATIVE path pointing at the
