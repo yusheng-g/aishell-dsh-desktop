@@ -71,3 +71,18 @@ Proxy traps on this machine (recorded for CI runners):
   (unsupported) — always deliver `WM_DELETE_WINDOW` to the content window;
   the real window's WM_CLASS is `deepseek-ai-dsh-desktop` (no `@` prefix; the
   `@deepseek-aidsh-desktop` 10x10 window is a Chromium message window).
+
+## Battery virtual display (2026-10-18, 4th WSL black-screen incident)
+
+- `xvfb-run` (package `xvfb` / `xorg-x11-server-Xvfb`) is a battery
+  dependency for BOTH linux targets — `release.sh battery` wraps verify.sh
+  in `xvfb-run -a` so the dozens of app launches draw on an in-memory
+  virtual display and never reach the host GPU (WSLg GPU-paravirtualization
+  black-screen class; twice in one day on a WSL host, including a
+  foregrounded run with the host idle). `release.sh check` item 7 FAILs
+  when it is missing.
+- The V-close leg works under xvfb (WM_DELETE_WINDOW via python-xlib goes
+  straight to the content window — no window manager involved).
+- xvfb does NOT compose with verify.sh's `--offline` (netns): the X socket
+  is unreachable inside the namespace. The battery never runs `--offline`;
+  a manual offline verify stays BARE (no xvfb wrapper).

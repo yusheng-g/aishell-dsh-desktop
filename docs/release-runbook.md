@@ -81,7 +81,8 @@ binaries during packaging).
 Stands up the OBS-shaped stand-in at `/tmp/aishell-release-battery/`
 (`aishell/<V>/` + `aishell/latest/`, each with tar + sidecar + feed),
 extracts the new tarball, and runs `bash builder/verify/verify.sh <unpacked>
---update <root>`. Exit code is verify.sh's. On RED the stand-in stays in
+--update <root>` under `xvfb-run -a` (a virtual display — see the battery
+section below). Exit code is verify.sh's. On RED the stand-in stays in
 place for post-mortem; on green it is removed.
 
 linux-arm64: the battery runs ON the arm machine (verify.sh executes the
@@ -92,15 +93,27 @@ the run is wrapped in `xvfb-run -a` because the arm machines have no
 display server. win-x64: no battery yet (the M1.5 evidence build owns
 Windows verification).
 
-**⚠️ Run it in the foreground, with the operator watching.** The battery
-launches the desktop app dozens of times over ~25 minutes — every launch
-is a real window with real rendering. On a WSL build host those windows
-and the SwiftShader software-rendering load land on the Windows host's
-GPU paravirtualization; running it in the background while the host is in
-normal use has caused a full host black-screen freeze (2026-10-18 field
-incident). The battery is a GPU stress test in disguise: never schedule
-it unattended, never background it, and prefer running it when the host is
-otherwise idle.
+**⚠️ Every battery rides a virtual display (`xvfb-run -a`) — x64 since
+2026-10-18, arm64 since day one.** The battery launches the desktop app
+dozens of times over ~25 minutes; without xvfb every launch is a real
+window with real rendering, and on a WSL build host those windows and the
+SwiftShader software-rendering load land on the Windows host's GPU
+paravirtualization. The 2026-10-18 field record: black-screen host freezes
+happened TWICE IN ONE DAY on this class of machine — once backgrounded
+while the host was in normal use, and once in the foreground with the
+operator watching and the host otherwise idle (dead ~2 minutes in; the
+4th incident of its class). The conclusion recorded from that pair: the
+battery's own serial window load is sufficient to kill the host GPU
+paravirtualization on a WSL host — host idleness and operator presence are
+NOT safety factors. The cure is structural, not procedural: `xvfb-run -a`
+draws every battery window on an in-memory virtual display, so nothing
+reaches the host GPU at all (the arm64 recipe, now the x64 law too).
+`check` item 7 FAILs if `xvfb-run` is missing. The V-close leg still works
+under xvfb — it delivers WM_DELETE_WINDOW via python-xlib directly to the
+content window, no window manager involved. One composition rule: xvfb and
+verify.sh's `--offline` (netns) do not compose (the X socket is
+unreachable inside the namespace) — the battery never runs `--offline`, so
+this is safe; a manual `verify.sh --offline` run stays bare (no xvfb).
 
 ### `publish <V> [--target X] [--yes]`
 

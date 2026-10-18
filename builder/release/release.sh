@@ -273,6 +273,28 @@ cmd_check() {
     echo "note 7. linux-arm64 on $host_arch: build/battery run in MANUAL MODE (no cross-compilation)"
   fi
 
+  # 7. Battery display surface — x64 INCLUDED since 2026-10-18 (4th WSL
+  #    black-screen incident): the battery launches the desktop app dozens
+  #    of times and every real window lands on the host's GPU
+  #    paravirtualization via WSLg. On this class of machine that load alone
+  #    can kill the host (twice in one day — once backgrounded, once
+  #    foregrounded with the operator watching and the host idle; see
+  #    memory wsl-gui-actions-can-black-screen-host). The recorded cure is
+  #    the arm64 recipe (guide §7): draw every window on a virtual display
+  #    (xvfb) so NOTHING reaches the host GPU. The V-close leg still works
+  #    on xvfb — it delivers WM_DELETE_WINDOW via python-xlib directly to
+  #    the content window, no window manager involved. NOTE: xvfb and
+  #    verify.sh's --offline (netns) do not compose (X socket unreachable
+  #    inside the namespace) — the battery never runs --offline, so this is
+  #    safe here; a manual `verify.sh --offline` run stays bare (no xvfb).
+  if [ "$TARGET" = linux-x64 ] || [ "$TARGET" = linux-arm64 ]; then
+    if command -v xvfb-run >/dev/null 2>&1; then
+      pass "7. battery display: xvfb-run available — battery windows go to a virtual display, not the host GPU"
+    else
+      fail "7. battery display: xvfb-run not found — the battery would draw dozens of real windows on the host's GPU (WSLg black-screen class); install xvfb (e.g. dnf install xorg-x11-server-Xvfb / apt install xvfb) or run the battery on a machine with a display server"
+    fi
+  fi
+
   # 8. Disk space — the chain + artifacts + battery stand-in need >= 10G.
   local avail_kb
   avail_kb="$(df -Pk "$DIST_REPO" 2>/dev/null | awk 'NR==2 {print $4}')" || avail_kb=0
@@ -525,12 +547,13 @@ cmd_battery() {
     echo "battery: running verify.sh WITHOUT --update (update scenario is x64-only; arm64 guide §7)"
     xvfb-run -a bash "$DIST_REPO/builder/verify/verify.sh" "$BATTERY_ROOT/unpacked/linux-unpacked" || rc=$?
   else
-    # x64 keeps --update per the PRD (the update scenario is the release
-    # gate: install-old → flip → notice → upgrade → canary). The stand-in
-    # shape <root>/aishell/{<V>,latest}/ is exactly what its --update
-    # expects (it checks <root>/aishell/latest/update.json).
-    echo "battery: running verify.sh --update"
-    bash "$DIST_REPO/builder/verify/verify.sh" "$BATTERY_ROOT/unpacked/linux-unpacked" --update "$BATTERY_ROOT" || rc=$?
+    # x64 rides the SAME virtual-display law since 2026-10-18: the battery's
+    # dozens of app windows must never reach the host GPU (4th WSL black-
+    # screen incident — foregrounded, operator watching, host idle, still
+    # died ~2 min in; memory wsl-gui-actions-can-black-screen-host). The
+    # update scenario stays (x64-only today).
+    echo "battery: running verify.sh --update under xvfb (virtual display — no window reaches the host GPU)"
+    xvfb-run -a bash "$DIST_REPO/builder/verify/verify.sh" "$BATTERY_ROOT/unpacked/linux-unpacked" --update "$BATTERY_ROOT" || rc=$?
   fi
   if [ "$rc" = 0 ]; then
     echo "battery: GREEN — stand-in removed"
