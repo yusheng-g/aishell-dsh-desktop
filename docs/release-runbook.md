@@ -87,12 +87,12 @@ section below). Exit code is verify.sh's. On RED the stand-in stays in
 place for post-mortem; on green it is removed.
 
 linux-arm64: the battery runs ON the arm machine (verify.sh executes the
-artifact binary; the x64 host refuses with exit 1) and WITHOUT the update
-scenario — verify.sh's `--update` stages `ai-shell-linux-x64.tar.gz` by
-name, so the update legs are x64-only today (arm64 guide §7's contract);
-the run is wrapped in `xvfb-run -a` because the arm machines have no
-display server. win-x64: no battery yet (the M1.5 evidence build owns
-Windows verification).
+artifact binary; the x64 host refuses with exit 1), including the update
+scenario — verify.sh's `--update` derives the tarball name from the host
+arch (UPD_TARGET, same uname -m convention as install.sh), so the update
+legs run on both x64 and arm64; the run is wrapped in `xvfb-run -a`
+because the arm machines have no display server. win-x64: no battery yet
+(the M1.5 evidence build owns Windows verification).
 
 **⚠️ Every battery rides a virtual display (`xvfb-run -a`) — x64 since
 2026-10-18, arm64 since day one.** The battery launches the desktop app

@@ -182,6 +182,6 @@ index 24e82cdb..b261734c 100644
 +    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))
 +      ? checkAishellUpdates()
 +      : openUpdatePrompt(true)) } },
-     ...process.platform === 'darwin'
+     ...process.platform === 'darwin' || SELF_DRAWN_CHROME
        ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
      ...development ? [

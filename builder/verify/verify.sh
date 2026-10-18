@@ -861,6 +861,17 @@ if [ -n "$UPDATE_DIR" ]; then
   }
   STANDIN_BASE="http://127.0.0.1:${STANDIN_PORT}"
 
+  # The update scenario clones and re-stamps THIS HOST's tarball; derive the
+  # name exactly as install.sh does (uname -m), so the pinned-channel install
+  # below requests the file the scenario staged. x64 hardcode made every arm64
+  # --update run red (fixed 2026-10-18, arm64 machine).
+  case "$(uname -m)" in
+    x86_64)  UPD_TARGET="linux-x64" ;;
+    aarch64) UPD_TARGET="linux-arm64" ;;
+    *) echo "update scenario: unsupported host arch $(uname -m)" >&2; cleanup_standin; exit 1 ;;
+  esac
+  UPD_TARBALL="ai-shell-${UPD_TARGET}.tar.gz"
+
   # Simulated install of the OLD artifact. Key constraint found the hard
   # way (first run): the OLD artifact must itself carry the A3 updater —
   # only alpha.13+ artifacts do (aishell-version + aishell-update/), so
@@ -916,7 +927,7 @@ else:
   # the first run cloned into a dir that predated A3 (real alpha.12), the
   # [ ! -d ] cache test skipped the re-stamp, and every downstream
   # assertion failed vacuously (found live; do not trust dir presence).
-  OLD_TARBALL="$OLD_DIR/ai-shell-linux-x64.tar.gz"
+  OLD_TARBALL="$OLD_DIR/$UPD_TARBALL"
   OLD_STAMP_OK=0
   if [ -f "$OLD_TARBALL" ]; then
     STAMPED="$(tar -xzOf "$OLD_TARBALL" linux-unpacked/resources/aishell-version 2>/dev/null | tr -d '\n')"
@@ -925,7 +936,7 @@ else:
   if [ "$OLD_STAMP_OK" = 0 ]; then
     rm -rf "$OLD_DIR"
     mkdir -p "$OLD_DIR"
-    for f in ai-shell-linux-x64.tar.gz ai-shell-linux-x64.tar.gz.sha256; do
+    for f in "$UPD_TARBALL" "$UPD_TARBALL.sha256"; do
       cp "$UPDATE_DIR/aishell/$FEED_VERSION/$f" "$OLD_DIR/$f" 2>/dev/null \
         || cp "$UPDATE_DIR/aishell/latest/$f" "$OLD_DIR/$f"
     done
@@ -942,13 +953,13 @@ else:
     # one-line version file, re-tar, recompute the sidecar (the sha256 in
     # the feed still describes the NEW tarball — the fake-old one is only
     # fetched through its own sidecar, never through the feed's entry).
-    TARBALL="$OLD_DIR/ai-shell-linux-x64.tar.gz"
+    TARBALL="$OLD_DIR/$UPD_TARBALL"
     STAGE="$(mktemp -d /tmp/aishell-verify-restamp-XXXXXX)"
     tar -xzf "$TARBALL" -C "$STAGE"
     printf '%s\n' "$OLD_CHANNEL" > "$STAGE/linux-unpacked/resources/aishell-version"
     ( cd "$STAGE" && tar -czf "$TARBALL" linux-unpacked )
     NEW_SUM="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
-    printf '%s  ai-shell-linux-x64.tar.gz\n' "$NEW_SUM" > "$OLD_DIR/ai-shell-linux-x64.tar.gz.sha256"
+    printf '%s  %s\n' "$NEW_SUM" "$UPD_TARBALL" > "$OLD_DIR/$UPD_TARBALL.sha256"
     rm -rf "$STAGE"
   fi
   UPDATE_HOME="$(mktemp -d /tmp/aishell-verify-upd-XXXXXX)"
