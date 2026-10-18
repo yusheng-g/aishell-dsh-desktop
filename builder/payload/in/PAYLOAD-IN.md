@@ -30,6 +30,21 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
+Current pin — the merged 0.0.4 line (yusheng-g/aishell-dsh-plugins main
+@ 8ca2ce9, 2026-10-18, packed for the 0.0.1-alpha.28 arm64 release):
+one commit over the 1318430 line — PR #26, the credentials reconcile
+fix (stored flag and hint reconcile independently; src/reconcile.ts +
+258-line spec; the wzs branch's content landed on main via this PR,
+and the wzs test-cut pin below is thereby superseded). Owner decision
+2026-10-18: plugins main is the payload authority from here on. Version
+table unchanged (all 0.0.4, server 0.0.4); only
+huaweidevtools-aishell-dsh-client-credentials-0.0.4.tgz re-cut — same
+filename, different content (the §6 in/out cmp rule applies). Gates on
+8ca2ce9: typecheck pass, 295 tests pass (288 + 7 reconcile), lint 0
+errors. Note: x64's 0.0.1-alpha.27 shipped the 1318430 line (no
+reconcile) — alpha.28 is the first release carrying it; x64 follow-up
+expected.
+
 Current pin — the merged 0.0.4 line (Web-Ton/aishell-dsh-plugins @
 1318430, team/main state 2026-10-18, PR #25 merged, packed for the
 0.0.1-alpha.26 release): the chip-opened credential form. The Settings →
