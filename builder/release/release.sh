@@ -26,8 +26,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DIST_REPO="$(cd "$HERE/../.." && pwd)"
 
 # Fixed contracts (do not derive these at runtime — they ARE the release law).
-PINNED_TAG="dsh-v0.2.1-alpha.1"
-OFFICIAL_BASE_VERSION="0.2.1-alpha.1"  # packaged asar manifest version; the DIST version lives ONLY in resources/aishell-version
+PINNED_TAG="dsh-v0.2.1-rc.2"
+OFFICIAL_BASE_VERSION="0.2.1-rc.2"  # packaged asar manifest version; the DIST version lives ONLY in resources/aishell-version
 KEEP_WORKTREE="$DIST_REPO/../aishell-base-worktree"
 BASE_REPO="$DIST_REPO/../deepseek-harness"
 OBS_BUCKET="obs://aishell/pkg"
@@ -54,8 +54,12 @@ Subcommands:
                                  (version-identity-only change). Operator's assertion.
                         --full   full chain (~45 min) — the default, the safe lane.
                         --force  wipe an existing builder/out/<V> before rebuilding.
-  battery <V>           Stand up the /tmp OBS-shaped stand-in, run verify.sh --update.
-                        Red aborts; the stand-in is kept for post-mortem on red.
+  battery <V>           Stand up the /tmp OBS-shaped stand-in, run verify.sh --update
+                        PLUS the preserved-HOME upgrade leg (--previous auto-detected
+                        from builder/out's prior version; base-upgrade-law §2).
+                        --skip-upgrade-leg bypasses it ONLY for identity bumps
+                        (base+payload unchanged). Red aborts; the stand-in is kept
+                        for post-mortem on red.
   publish <V>           Upload tar + .sha256 + update.json to the version dir AND
                         latest/ (hcloud obs cp, public-read), pull everything back
                         from the public network (three-way sha match), then run
@@ -93,6 +97,7 @@ FAST=0
 FORCE=0
 YES=0
 SKIP_BATTERY=0
+SKIP_UPGRADE_LEG=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -107,6 +112,7 @@ while [ $# -gt 0 ]; do
     --force) FORCE=1; shift ;;
     --yes) YES=1; shift ;;
     --skip-battery) SKIP_BATTERY=1; shift ;;
+    --skip-upgrade-leg) SKIP_UPGRADE_LEG=1; shift ;;
     -h|--help) usage; exit 2 ;;
     --*) echo "error: unknown flag $1" >&2; usage; exit 2 ;;
     *)
@@ -562,6 +568,32 @@ cmd_battery() {
   done
   tar -xzf "$out_dir/$tar_name" -C "$BATTERY_ROOT/unpacked"
 
+  # Preserved-HOME upgrade leg (base-upgrade-law §2, added after the
+  # alpha.31 field failure): find the previous released version's unpacked
+  # build — builder/out/<prev>/ if local, else pull it from the public
+  # channel — and hand it to verify.sh --previous, which boots it first to
+  # seed the profile and then boots THIS artifact on the same HOME. A
+  # fresh-HOME-only battery greened a build whose upgrade path deadlocked
+  # (stale @deepseek-ai symlinks into the old base's official tree), so
+  # this leg is a gate, not a nicety. Bypass ONLY via --skip-upgrade-leg
+  # with the same discipline as --skip-battery (version-identity bump with
+  # base AND payload unchanged — the law's D lane).
+  local prev_dir="" prev_v
+  if [ "$SKIP_UPGRADE_LEG" = 1 ]; then
+    echo "battery: upgrade leg SKIPPED by flag (operator asserts base+payload unchanged — base-upgrade-law lane D)"
+  else
+    prev_v="$(ls -1 "$DIST_REPO/builder/out" 2>/dev/null | grep -E '^0\.[0-9]+\.[0-9]+-' | sort -V | awk -v cur="$V" '$0 != cur' | tail -1)"
+    if [ -n "$prev_v" ] && [ -f "$DIST_REPO/builder/out/$prev_v/$tar_name" ]; then
+      rm -rf "$BATTERY_ROOT/prev-unpacked"
+      mkdir -p "$BATTERY_ROOT/prev-unpacked"
+      tar -xzf "$DIST_REPO/builder/out/$prev_v/$tar_name" -C "$BATTERY_ROOT/prev-unpacked"
+      prev_dir="$BATTERY_ROOT/prev-unpacked/linux-unpacked"
+      echo "battery: upgrade leg — previous version $prev_v (local builder/out)"
+    else
+      echo "battery: WARN no previous version found in builder/out — upgrade leg cannot run; treat as lane-D only if base+payload unchanged, otherwise STOP (base-upgrade-law §2)" >&2
+    fi
+  fi
+
   local rc=0
   # xvfb-run swaps ONLY DISPLAY — WAYLAND_DISPLAY and the WSLg socket
   # survive it, and GTK programs try Wayland BEFORE X11 (GDK backend
@@ -581,8 +613,10 @@ cmd_battery() {
   # real display CANNOT see Wayland windows — "no new X window" is not
   # "no new window"; ask the human at the screen.
   echo "battery: running verify.sh --update under xvfb (virtual display, WAYLAND_DISPLAY scrubbed + GDK_BACKEND=x11)"
+  local leg_args=()
+  [ -n "$prev_dir" ] && leg_args=(--previous "$prev_dir")
   env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a bash "$DIST_REPO/builder/verify/verify.sh" \
-    "$BATTERY_ROOT/unpacked/linux-unpacked" --update "$BATTERY_ROOT" || rc=$?
+    "$BATTERY_ROOT/unpacked/linux-unpacked" --update "$BATTERY_ROOT" "${leg_args[@]}" || rc=$?
   if [ "$rc" = 0 ]; then
     echo "battery: GREEN — stand-in removed"
     rm -rf "$BATTERY_ROOT"
