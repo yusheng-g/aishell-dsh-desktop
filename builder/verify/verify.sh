@@ -124,6 +124,29 @@ trap stop EXIT
 
 note "== verify: app $APP home $HOME_DIR offline=$OFFLINE =="
 
+# ---- upgrade path, phase 1 (found broken in the wild: a scope change left
+# both plugin sets installed and the Host died with "AI Shell is unavailable";
+# and 2026-10-19: a base bump left stale @deepseek-ai symlinks — a fresh-HOME
+# battery greened a build whose upgrade deadlocked, so this leg is a gate):
+# SEED FIRST, on the pristine HOME, with the PREVIOUS build. The new-app run
+# then boots on the SAME home — the exact path a real upgrade takes (old
+# profile state preserved, new base re-links it). Seeding after the main flow
+# would instead test a DOWNGRADE (new HOME -> old app), which is not the
+# release-blocking path (2026-10-19 leg run: .31-home + .30-app deadlocked —
+# downgrade has its own law, out of scope here).
+if [ -n "$PREV_APP" ]; then
+  note "== upgrade path: seeding profile from the previous build =="
+  launch_app "$PREV_APP"
+  deadline=$((SECONDS + 180))
+  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+    if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "upgrade: OLD app exited before Host ready"; break; fi
+    [ $SECONDS -ge $deadline ] && { bad "upgrade: OLD app Host not ready"; break; }
+    sleep 3
+  done
+  stop_app; unset VERIFY_APP_PID
+  if grep -q 'dsh web: http' "$LOG"; then ok "upgrade: previous build seeded the profile"; fi
+fi
+
 # ---- 1 smoke + 2 preinstall: first launch ----
 launch
 deadline=$((SECONDS + 180))
@@ -787,25 +810,11 @@ else
 fi
 [ "$FAIL" = 0 ] || exit 1
 
-# ---- upgrade / downgrade path (found broken in the wild: a scope change left
-# both plugin sets installed and the Host died with "AI Shell is unavailable").
-# Runs when --previous <unpacked-old-app-dir> is given, after the normal suite:
-# launch the OLD app once against the SAME home (its preinstaller takes the
-# profile over — the manifest-replacement law is what the original breakage
-# exercised), and assert the profile carries no retired-scope leftovers.
+# ---- upgrade path, phase 2: leftover assertions after the new-app flow ----
+# The seeding itself ran BEFORE the main flow (the home is the upgrade path's
+# real state by the time the new app boots); what remains here are the
+# no-leftover assertions once that flow has completed.
 if [ -n "$PREV_APP" ]; then
-  note "== upgrade path: seeding profile from the previous build =="
-  launch_app "$PREV_APP"
-  deadline=$((SECONDS + 180))
-  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
-    if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "upgrade: OLD app exited before Host ready"; break; fi
-    [ $SECONDS -ge $deadline ] && { bad "upgrade: OLD app Host not ready"; break; }
-    sleep 3
-  done
-  stop_app; unset VERIFY_APP_PID
-  if grep -q 'dsh web: http' "$LOG"; then ok "upgrade: previous build seeded the profile"; fi
-  # The new-app run + assertions are the normal flow above; what the upgrade
-  # path adds is the no-leftovers assertion once that flow has completed.
   for scope in '@huaweicloud' ; do
     if [ -d "$PROFILE/node_modules/$scope" ]; then
       bad "upgrade: retired scope $scope still present in profile"
