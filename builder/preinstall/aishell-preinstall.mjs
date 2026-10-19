@@ -201,13 +201,21 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   writeCompliancePatch(profileDir)
 
   // Bundled pnpm + node from the packaged runtime (the same ones main.ts
-  // resolves for the Host); --offline because the payload is self-contained.
+  // resolves for the Host). The runtime layout follows the base: alpha.1-era
+  // bases shipped runtime/pnpm/bin/pnpm.mjs; the rc.2 base (prepare-dsh.ts)
+  // moved it under runtime/primary-runtime/dependencies/pnpm/bin/. Probe the
+  // new layout first and fall back to the old one, so one payload serves
+  // either base generation.
   // On Windows, runtime/bin/ contains node.cmd (a wrapper that execs the
   // Electron binary with ELECTRON_RUN_AS_NODE=1), not node.exe. execFile
   // cannot spawn .cmd files, so use process.execPath directly — the run()
   // helper sets ELECTRON_RUN_AS_NODE=1, which turns the Electron binary
   // into a plain Node process (no app window, no second instance).
-  const pnpm = options.pnpm ?? join(process.resourcesPath, 'runtime', 'pnpm', 'bin', 'pnpm.mjs')
+  const pnpmCandidates = [
+    join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'),
+    join(process.resourcesPath, 'runtime', 'pnpm', 'bin', 'pnpm.mjs'),
+  ]
+  const pnpm = options.pnpm ?? pnpmCandidates.find(candidate => existsSync(candidate)) ?? pnpmCandidates[0]
   const node = options.node ?? process.execPath
   log(`aishell preinstall: pnpm --offline into ${profileDir}`)
   await run(node, [pnpm, 'install', '--offline', '--ignore-scripts', '--dir', profileDir], log)
