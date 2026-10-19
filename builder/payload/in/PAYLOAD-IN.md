@@ -31,7 +31,19 @@ version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
 Current pin — the merged 0.0.4 line (yusheng-g/aishell-dsh-plugins main
-@ f955e63, 2026-10-19, packed for the 0.0.1-alpha.29 arm64 release):
+@ ff59dc0, 2026-10-19, packed for the 0.0.1-alpha.31 dual-arch re-cut):
+one merge over the f955e63 line — ff59dc0 (merge PR #27, the dsh peer
+enumeration: every @deepseek-ai/dsh-* declaration that carried
+'>=0.2.0-0 <0.3.0-0' becomes '0.2.0-rc.1 || 0.2.1-rc.1 || 0.2.1-rc.2 ||
+0.2.1'; 32 entries across the six packages plus README compatibility
+sections). Version table unchanged (all 0.0.4, server 0.0.4);
+same-version re-cut — all seven plugin tgzs changed content (manifest
+peer/dev declarations + lockfile), driven by the enumeration flip.
+Runtime behavior unchanged (preinstall resolves official-tree peers to
+'*' either way; the declarations now match what the artifact actually
+runs on). Gates on ff59dc0: typecheck pass, 313 tests pass, lint clean.
+Previous line for reference (f955e63, packed for the 0.0.1-alpha.29
+arm64 release):
 three commits over the 8ca2ce9 line — 09ca376 (require the Linux keyring
 store, harden the status mirror, and stop the brand DOM leak), 80120e1
 (own the chips' style sheet on the plugin fiber), f955e63 (reap a
