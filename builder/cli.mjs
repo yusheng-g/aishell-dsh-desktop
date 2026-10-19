@@ -61,7 +61,7 @@ function execSync(cmd, args, opts = {}) {
 
 // ---------- args ----------
 function parseArgs(argv) {
-  const out = { base: 'dsh-v0.2.1-alpha.1', dist: undefined, target: 'linux-x64', baseRepo: undefined, keep: DEFAULT_KEEP, skipPayload: false, resumePost: false }
+  const out = { base: 'dsh-v0.2.1-rc.2', dist: undefined, target: 'linux-x64', baseRepo: undefined, keep: DEFAULT_KEEP, skipPayload: false, resumePost: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--base') out.base = argv[++i]

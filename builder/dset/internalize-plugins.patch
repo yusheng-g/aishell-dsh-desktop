@@ -1,8 +1,8 @@
 diff --git a/packages/boot/plugin-manager/src/index.ts b/packages/boot/plugin-manager/src/index.ts
-index ddec3b2620..b0535945ac 100644
+index 6734d2872b..fde6deeab0 100644
 --- a/packages/boot/plugin-manager/src/index.ts
 +++ b/packages/boot/plugin-manager/src/index.ts
-@@ -75,6 +75,9 @@ const protectedModules = new Set([
+@@ -77,6 +77,9 @@ const protectedModules = new Set([
    '@deepseek-ai/dsh-hmr',
  ])
  
@@ -12,7 +12,7 @@ index ddec3b2620..b0535945ac 100644
  /** The profile files an installation writes and a failed or cancelled one restores. */
  const RESTORED_FILES = ['package.json', 'pnpm-lock.yaml'] as const
  
-@@ -435,6 +438,11 @@ export class PluginManager extends TypertRemoteService {
+@@ -493,6 +496,11 @@ export class PluginManager extends TypertRemoteService {
      return this.change(result => this.configure(async () => {
        const row = (await this.listPlugins()).find(item => item.entryId === id)
        if (row === undefined) throw new ManagementFailure('unknown-plugin')
@@ -22,9 +22,9 @@ index ddec3b2620..b0535945ac 100644
 +      // outside that module-keyed set.
 +      if (AISHELL_SCOPE.test(row.moduleName)) throw new ManagementFailure('management-required')
        if (row.readOnlyReason !== undefined) throw new ManagementFailure(row.readOnlyReason)
-       await writePluginEnabled(this.profile.patchPath, row.patchId, row.moduleName, enabled)
-       result.warnings = await this.reload(enabled ? [row.patchId] : [])
-@@ -617,6 +625,9 @@ export class PluginManager extends TypertRemoteService {
+       await writePluginEnabled(this.profile, row.patchId, row.moduleName, enabled)
+       Object.assign(result, await this.reload(enabled ? [row.patchId] : []))
+@@ -686,6 +694,9 @@ export class PluginManager extends TypertRemoteService {
    removeBundle(name: string): Promise<ChangeResult> {
      return this.change(async (result) => {
        const installed = await this.configure(async () => {
@@ -34,7 +34,7 @@ index ddec3b2620..b0535945ac 100644
          const bundle = (await this.listBundles()).find(item => item.name === name)
          if (bundle === undefined || !bundle.removable) throw new ManagementFailure('not-removable')
          if (this.ownerContext.get('hmr') === undefined && (this.profile.startedBundles.includes(name)
-@@ -732,6 +743,11 @@ export class PluginManager extends TypertRemoteService {
+@@ -806,6 +817,11 @@ export class PluginManager extends TypertRemoteService {
    }
  
    private async selectBundle(name: string, enabled: boolean): Promise<void> {
@@ -44,23 +44,23 @@ index ddec3b2620..b0535945ac 100644
 +    // own protection uses.
 +    if (AISHELL_SCOPE.test(name)) throw new ManagementFailure('management-required')
      const manifest = readProfileManifest('dsh', this.profile.dir)
-     const previous = manifest.dsh?.profile?.bundles ?? []
+     const previous = bundleSelection(manifest)
      if (enabled || !previous.includes(name)) {
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-index 1c1f742537..0e2ef34706 100644
+index 77be2faf9f..885983700a 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-@@ -104,6 +104,9 @@ const BUILTIN_PROFILE_BUNDLES = new Set([
+@@ -107,6 +107,9 @@ const BUILTIN_PROFILE_BUNDLES = new Set([
    '@deepseek-ai/dsh-sdk-minimal',
  ])
  
 +/** AI Shell distribution: the preinstalled Huawei Cloud plugin set is the product itself, not a manageable add-on. */
 +const AISHELL_SCOPE = /^@huaweidevtools\//
 +
- /** How long a toast holds: long enough to read a failure that names what broke. */
- function toastHoldMs(text: string): number {
-   return Math.min(8_000, Math.max(3_000, text.length * 80))
-@@ -1361,8 +1364,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+ /** The optional bundles the main list always holds, in this order; new bundles join the main list. */
+ const EXTENSION_BUNDLES = [
+   '@deepseek-ai/dsh-experimental-agent-team-profile',
+@@ -1534,8 +1537,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
  
    // The page manages what the person installed, what the installation ships for them to switch on, and a
    // selected name the Host cannot read; the installation's other bundles are inspected in the Settings
@@ -70,6 +70,6 @@ index 1c1f742537..0e2ef34706 100644
 +  // internalized as the product itself, while the Host-side write refusals (plugin-manager) keep its
 +  // enable/disable/uninstall paths locked.
 +  const listed = state.packages.filter(pkg => !BUILTIN_PROFILE_BUNDLES.has(pkg.name) && !AISHELL_SCOPE.test(pkg.name)
-     && (pkg.installed || pkg.optional || pkg.error !== undefined))
-   const mine = listed.filter(pkg => pkg.installed || !pkg.optional)
-   const official = listed.filter(pkg => pkg.optional && !pkg.installed)
+     && (pkg.installed || pkg.official || pkg.error !== undefined))
+   const mine = listed.filter(pkg => !pkg.official)
+   const official = listed.filter(pkg => pkg.official)
