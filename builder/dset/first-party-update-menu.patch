@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 24e82cdb..b261734c 100644
+index caeb344a78..815dcbb674 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -3,6 +3,7 @@ import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
@@ -10,7 +10,7 @@ index 24e82cdb..b261734c 100644
  import { join } from 'node:path'
  import { fileURLToPath } from 'node:url'
  import {
-@@ -382,6 +383,10 @@ async function main(): Promise<void> {
+@@ -385,6 +386,10 @@ async function main(): Promise<void> {
      ordinaryDialogs.add(controller)
      try {
        const parent = currentDialogWindow()
@@ -21,17 +21,16 @@ index 24e82cdb..b261734c 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -390,10 +395,129 @@ async function main(): Promise<void> {
+@@ -393,10 +398,128 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
 +    // AI Shell distribution (D14): the About box reports the DISTRIBUTION's
 +    // own identity, never the base version (app.getVersion() reports the
-+    // upstream base — 0.2.1-alpha.1 — which is not what a user comparing
-+    // releases needs). Two lines: the app (dist) version from the A3
-+    // version file, and the plugin-set version from the payload manifest
-+    // shipped beside it; either may be absent (dev runs) and degrades to
-+    // the official single-line form.
++    // upstream base — which is not what a user comparing releases needs).
++    // Two lines: the app (dist) version from the A3 version file, and the
++    // plugin-set version from the payload manifest shipped beside it; either
++    // may be absent (dev runs) and degrades to the official single-line form.
 +    let appVersion: string | undefined
 +    try {
 +      appVersion = (await readFile(join(process.resourcesPath, 'aishell-version'), 'utf8')).trim()
@@ -152,7 +151,7 @@ index 24e82cdb..b261734c 100644
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -797,6 +921,14 @@ async function main(): Promise<void> {
+@@ -802,6 +925,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -167,7 +166,7 @@ index 24e82cdb..b261734c 100644
      await openUpdatePrompt()
    })
  
-@@ -960,7 +1092,16 @@ async function main(): Promise<void> {
+@@ -967,7 +1098,16 @@ async function main(): Promise<void> {
          click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
        : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
      { type: 'separator' },
@@ -182,6 +181,6 @@ index 24e82cdb..b261734c 100644
 +    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))
 +      ? checkAishellUpdates()
 +      : openUpdatePrompt(true)) } },
-     ...process.platform === 'darwin' || SELF_DRAWN_CHROME
+     ...process.platform === 'darwin'
        ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
      ...development ? [
