@@ -56,25 +56,53 @@ for d in $(hcloud obs ls obs://aicore/aishell/ 2>/dev/null | grep -oE 'aishell/[
   echo "refreshed $d"
 done
 
-# Self-check: every dir + latest must now advertise V (uniform switch):
+# Self-check: every dir + latest must now advertise V (uniform switch).
+# Arch-agnostic (2026-10-19, arm64 field report): assert on EVERY target key
+# the feed actually carries — hardcoding linux-x64 made a single-arch feed
+# (arm64 published first, x64 not yet) KeyError into an all-✗ verdict and
+# "FEED SWEEP INCOMPLETE" exit 1 while the sweep itself was correct. The
+# sweep copies ONE feed to every dir, so all dirs show the same target set;
+# assert that set version-by-version, self-relative for latest/$V and
+# root-relative for historical dirs, per target.
 BASE="https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell"
 FAIL=0
-for d in $(hcloud obs ls obs://aicore/aishell/ 2>/dev/null | grep -oE 'aishell/[0-9][^/]+/' | sed 's|aishell/||;s|/||' | sort -u) latest; do
-  GOT=$(curl -s "$BASE/$d/update.json" | python3 -c "import json,sys; f=json.load(sys.stdin); print(f['version'], f['targets']['linux-x64']['url'])" 2>/dev/null || echo MISSING)
-  case "$d" in
-    latest|"$V")
-      # latest AND the release dir keep the SELF-relative url — their own dirs
-      # carry the current tarball, so self-relative lands on the right bytes.
-      case "$GOT" in
-        "$V ai-shell-linux-x64.tar.gz") echo "  $d → $V (self-relative) ✓" ;;
-        *) echo "  $d → $GOT ✗"; FAIL=1 ;;
-      esac ;;
-    *)
-      case "$GOT" in
-        "$V /aishell/$V/ai-shell-linux-x64.tar.gz") echo "  $d → $V (release-dir url) ✓" ;;
-        *) echo "  $d → $GOT ✗"; FAIL=1 ;;
-      esac ;;
+check_dir() {
+  local d="$1" got targets t u shape
+  got="$(curl -s --max-time 30 "$BASE/$d/update.json")" || got=""
+  targets="$(printf '%s' "$got" | python3 -c '
+import json, sys
+try:
+    f = json.load(sys.stdin)
+    print(f["version"], " ".join(sorted(f.get("targets", {}))))
+except Exception:
+    print("MISSING")' 2>/dev/null || echo MISSING)"
+  case "$targets" in
+    MISSING) echo "  $d → MISSING ✗"; FAIL=1; return ;;
+    "$V "*) ;;
+    *) echo "  $d → $targets ✗"; FAIL=1; return ;;
   esac
+  case "$d" in latest|"$V") shape=self-relative ;; *) shape=release-dir ;; esac
+  for t in ${targets#"$V "}; do
+    # url shape assert, arch-agnostic: self-relative = no leading slash
+    # (latest/$V — their own dirs carry the matching bytes); root-relative
+    # = /aishell/<V>/ prefix (historical dirs resolve to the release dir).
+    u="$(printf '%s' "$got" | python3 -c "import json,sys; print(json.load(sys.stdin)['targets']['$t']['url'])" 2>/dev/null || echo BAD)"
+    case "$u" in
+      BAD|'') echo "  $d/$t url unreadable ✗"; FAIL=1 ;;
+      /*) case "$shape" in
+             self-relative) echo "  $d/$t url '$u' not self-relative ✗"; FAIL=1 ;;
+             release-dir) case "$u" in "/aishell/$V/"*) ;; *) echo "  $d/$t url '$u' not release-dir ✗"; FAIL=1 ;; esac ;;
+           esac ;;
+      *) case "$shape" in
+           release-dir) echo "  $d/$t url '$u' not release-dir (expected /aishell/$V/ prefix) ✗"; FAIL=1 ;;
+           self-relative) ;; # no leading slash — the self-relative shape itself
+         esac ;;
+    esac
+  done
+  echo "  $d → $V ($targets, urls $shape) ✓"
+}
+for d in $(hcloud obs ls obs://aicore/aishell/ 2>/dev/null | grep -oE 'aishell/[0-9][^/]+/' | sed 's|aishell/||;s|/||' | sort -u) latest; do
+  check_dir "$d"
 done
 [ "$FAIL" = 0 ] || { echo "FEED SWEEP INCOMPLETE" >&2; exit 1; }
 echo "all feeds → $V"
