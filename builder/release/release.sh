@@ -335,6 +335,19 @@ cmd_check() {
     warn "8. disk space low: ${avail_kb}KB available on $DIST_REPO (need >= 10G for chain + artifacts + battery stand-in)"
   fi
 
+  # 9. Spec two-copy sync (the laws live in docs/spec/ — git copy of record —
+  #    and .trellis/spec/ — working mirror the trellis-update-spec skill
+  #    writes; AGENTS.md's sync law says both change in the same commit).
+  #    This gate turns that "should" into a stop-the-line: any drift means a
+  #    law was updated through one path only, and a fresh clone would carry a
+  #    different defense than the working tree. Standalone:
+  #    bash builder/release/spec-sync.sh
+  if bash "$HERE/spec-sync.sh"; then
+    pass "9. spec two-copy sync: docs/spec/ == .trellis/spec/ (laws, routing, AGENTS.md map)"
+  else
+    fail "9. spec two-copy sync DRIFTED — run builder/release/spec-sync.sh for the exact files; fix BOTH copies in one commit (AGENTS.md sync law)"
+  fi
+
   echo "== check summary: $CHECK_FAILS failed =="
   [ "$CHECK_FAILS" = 0 ] || return 1
   return 0
