@@ -126,12 +126,15 @@ Audit check (AC9): after `apply.sh`, `git -C <worktree> diff --stat` must equal 
 table's file set — nothing more, nothing less. The patch list is one list for both
 platforms (D7 is platform-independent product logic; the packaging patches
 linux-support and windows-brand both apply on either chain's worktree). Verified:
-With the full 17-patch chain on dsh-v0.2.1-rc.2 (fresh-tag apply, 2026-10-19):
-47 files changed, 756 insertions(+), 174 deletions(-), plus one new file's
-numstat: `apps/desktop/installer/aishell-path.nsh` (151 insertions, 0 deletions).
-(D13's startup.spec reader-fixture line for proxyAuth is the +1 over the first
-cut — the new cordis materializes listed fields, so the readerConfig assertions
-need the key present in the fixture table.)
+With the full 17-patch chain on dsh-v0.2.1-rc.2 (fresh-tag apply, 2026-10-19,
+rev with retain-desktop-ci narrowing): 48 files changed, 764 insertions(+),
+174 deletions(-), plus one new file's numstat: `apps/desktop/installer/
+aishell-path.nsh` (151 insertions, 0 deletions). (D13's startup.spec
+reader-fixture line for proxyAuth and D1's retain-desktop-ci narrowing are
+the +1-file/+8-lines over the first cut — the new cordis materializes listed
+fields, so the readerConfig assertions need the key present in the fixture
+table; and the widened resolver type needs an explicit narrow before the
+official retain store's three-target schema.)
 Idempotent rerun: 0 applied, 17 skipped. Delta vs the alpha.1 chain (50/712/197):
 D13's web-app LAN-trust hunks were absorbed by the official bind-address refactor
 (cb9a590c86) — web-app/src/index.ts and the deleted trusted-hosts.spec.ts left
