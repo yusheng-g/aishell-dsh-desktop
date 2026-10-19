@@ -110,6 +110,14 @@ function buildStoreIndex(repo) {
     }
     const packageDir = join(entryPath, 'node_modules', name)
     if (!existsSync(join(packageDir, 'package.json'))) continue
+    // pnpm names a peer-pinned instance with no inline version — the segment
+    // after '@' is a peer hash (`@modelcontextprotocol+node@_52297d4…`), so the
+    // slice above yields an empty string and packTgz would build a versionless
+    // filename. Fall back to the manifest's version field (the source of truth
+    // npm pack also uses for its archive name).
+    if (version === '') {
+      version = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).version
+    }
     const versions = index.get(name) ?? []
     versions.push({ version, dir: packageDir })
     index.set(name, versions)
