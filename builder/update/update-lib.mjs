@@ -12,7 +12,7 @@
  *   - downgrade protection: feed.version <= local → no-update
  *     (electron-updater's allowDowngrade=false semantics);
  *   - relative target URLs resolve against the feed's own directory URL,
- *     so the same file serves aishell/<ver>/, aishell/latest/, and a local
+ *     so the same file serves pkg/<ver>/, pkg/latest/, and a local
  *     verify stand-in unchanged;
  *   - every parse failure surfaces as { available: false, reason } — the
  *     launcher treats any failure as silence (no user-visible error).

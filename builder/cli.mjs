@@ -601,7 +601,7 @@ function renameArtifact(args, appDir) {
   const outRoot = join(DIST_REPO, 'builder', 'out')
   mkdirSync(outRoot, { recursive: true })
   // Artifact layout (user decision 2026-10-10): the directory IS the version and the
-  // filename is fixed per platform, mirroring the OBS shape (aishell/<version>/ai-shell-<platform>)
+  // filename is fixed per platform, mirroring the OBS shape (pkg/<version>/ai-shell-<platform>)
   // so publishing is a directory copy. The base tag stays traceable through the payload
   // manifest and the build log.
   const versionDir = join(outRoot, args.dist)
@@ -708,7 +708,7 @@ record(`done: ${artifact}`)
 /**
  * A3 feed generation (design §3): one update.json per channel directory in
  * builder/out/<dist>/ — version + per-target URL + sha256, RELATIVE URLs so
- * the same file serves aishell/<ver>/, aishell/latest/ (the copy step) and
+ * the same file serves pkg/<ver>/, pkg/latest/ (the copy step) and
  * a local verify stand-in unchanged. Multi-target runs merge: the version
  * dir is the accumulation point, a second target adds its entry beside the
  * first instead of dropping it (merge-with-disk semantics). The feed's
@@ -750,7 +750,7 @@ function writeFeed(args) {
     } catch { /* corrupt prior feed → overwrite whole (this run is the authority) */ }
   }
   writeFileSync(feedPath, `${JSON.stringify(feed, null, 2)}\n`)
-  record(`  feed: ${feedPath} (${Object.keys(feed.targets).join(', ')}, version ${args.dist}) — copy to aishell/latest/ at publish`)
+  record(`  feed: ${feedPath} (${Object.keys(feed.targets).join(', ')}, version ${args.dist}) — copy to pkg/latest/ at publish`)
 }
 
 function totalSize(dir) {

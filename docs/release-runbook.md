@@ -44,6 +44,7 @@ deliberately). Gated items, in order:
 | 2 | `ELECTRON_RUN_AS_NODE` unset (kills the packaged Electron) | FAIL |
 | 3 | electron mirror (`ELECTRON_MIRROR`, default npmmirror) + huaweicloud node mirror reachability | WARN (warm cache may carry the build) |
 | 4 | `hcloud obs ls obs://aishell/pkg/` works (publish path) | FAIL |
+| 4b | public channel live: `$OBS_PUBLIC/latest/update.json` answers HTTP 200 (stale-repo guard — unsynced machine fails before building) | FAIL |
 | 5 | base worktree at the keep path, HEAD == `dsh-v0.2.1-alpha.1`, D-set diff present; file-count vs MANIFEST.md audit line | FAIL on missing/tag mismatch; WARN on count mismatch |
 | 6 | payload pins (`builder/payload/in/*.tgz` + out manifest) | WARN (build regenerates) |
 | 7 | target specifics — arm64 remote via `AISHELL_ARM64_HOST` (WARN if unset), win-x64 evidence status | WARN |
@@ -80,7 +81,7 @@ binaries during packaging).
 ### `battery <V> [--target X]`
 
 Stands up the OBS-shaped stand-in at `/tmp/aishell-release-battery/`
-(`aishell/<V>/` + `aishell/latest/`, each with tar + sidecar + feed),
+(`pkg/<V>/` + `pkg/latest/`, each with tar + sidecar + feed),
 extracts the new tarball, and runs `bash builder/verify/verify.sh <unpacked>
 --update <root>` under `xvfb-run -a` (a virtual display — see the battery
 section below). Exit code is verify.sh's. On RED the stand-in stays in

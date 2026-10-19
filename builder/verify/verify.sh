@@ -826,7 +826,7 @@ fi
 # via a local stand-in "OBS" → one-line notice (no popup) → aishell
 # upgrade → assert version flip + user data intact → network-cut variant:
 # kill the server mid-download → old version intact, no staging leftovers.
-# The stand-in serves the OBS channel shape (aishell/<ver>/ + latest/), so
+# The stand-in serves the OBS channel shape (pkg/<ver>/ + latest/), so
 # the same code path a real OBS release exercises runs here with zero
 # installer changes (AISHELL_BUCKET_BASE + AISHELL_CHANNEL are install.sh's
 # own contract knobs).
@@ -941,7 +941,7 @@ else:
         || cp "$UPDATE_DIR/pkg/latest/$f" "$OLD_DIR/$f"
     done
     # A pinned-channel install still reads the feed from ITS OWN channel
-    # dir (aishell/<pinned>/update.json). Real-OBS semantics: when a NEW
+    # dir (pkg/<pinned>/update.json). Real-OBS semantics: when a NEW
     # release ships, EVERY channel dir's feed is refreshed to the latest —
     # a pinned user's dir also advertises the new version (found live in
     # v28: the staged old dir kept its own-version feed, the module
@@ -985,7 +985,7 @@ else:
   elif [ -x "$INSTALLED_APP/@deepseek-aidsh-desktop" ]; then
     bad "update: installed version is $(cat "$INSTALLED_APP/resources/aishell-version" 2>/dev/null), expected $OLD_CHANNEL"
   else
-    bad "update: install.sh against stand-in failed (is $UPDATE_DIR shaped aishell/<ver>/ai-shell-<target>.tar.gz?)"
+    bad "update: install.sh against stand-in failed (is $UPDATE_DIR shaped pkg/<ver>/ai-shell-<target>.tar.gz?)"
   fi
   # Data canary: must survive the upgrade untouched (~/.aishell is never
   # the update unit).

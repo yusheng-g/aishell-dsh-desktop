@@ -91,7 +91,7 @@ proved safe:
 
 Output: `builder/out/<dist>/ai-shell-<platform>.tar.gz` with a `.sha256`
 sidecar — the directory is the version and the filename is fixed, mirroring
-the OBS layout (`aishell/<version>/ai-shell-<platform>.tar.gz`) so publishing
+the OBS layout (pkg/<version>/ai-shell-<platform>.tar.gz) so publishing
 is a directory copy. The base tag travels in the payload manifest and the
 build log.
 
@@ -264,8 +264,8 @@ installer prints a note when it detects an official `dsh` on the machine.
 - Dist versions are independent semver (plan §8); 0.x marks the
   externally-unstable stage. First release: `0.0.1-alpha.1`.
 - OBS layout: version directories side by side with a `latest/` pointer —
-  `aishell/<version>/ai-shell-<platform>.tar.gz` (+ `.sha256`) and the same
-  file set under `aishell/latest/`; the installer defaults to `latest`
+  `pkg/<version>/ai-shell-<platform>.tar.gz` (+ `.sha256`) and the same
+  file set under `pkg/latest/`; the installer defaults to `latest`
   (`AISHELL_CHANNEL=<version>` pins a release) and verifies the checksum
   before unpacking.
 - Uploads happen only on explicit maintainer instruction.
