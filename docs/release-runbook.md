@@ -172,6 +172,19 @@ cp's exit code is checked individually — a half-uploaded release never
 passes silently (a real incident: a cp run under a relative path failed
 entirely with zero successes and zero loud errors).
 
+**Bucket policy guard (2026-10-19, after the 403-feed incident)**: the
+aishell bucket carries a Deny policy — any PutObject without
+`-acl=public-read` is rejected server-side with 403 AccessDenied. A
+publisher who forgets the flag now fails AT THE UPLOAD, loud, instead of
+shipping an unreadable feed that surfaces as "exit 1" in a user's update
+dialog three days later. The policy lives on the bucket (not in this
+repo); view it with `hcloud obs bucketpolicy obs://aishell -method=get`.
+If a legitimate workflow ever needs private objects in this bucket, the
+policy's Resource/Condition needs a scoped exception — do not delete the
+policy wholesale. An existing object with the wrong ACL is repaired in
+place with `hcloud obs chattri obs://aishell/<key> -acl=public-read`
+(no re-upload needed).
+
 Public pull-back (never trust the upload tool): fetch the feed, sidecar,
 and the FULL tarball back from
 `https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg` for both the
