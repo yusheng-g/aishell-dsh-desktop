@@ -126,13 +126,18 @@ Audit check (AC9): after `apply.sh`, `git -C <worktree> diff --stat` must equal 
 table's file set — nothing more, nothing less. The patch list is one list for both
 platforms (D7 is platform-independent product logic; the packaging patches
 linux-support and windows-brand both apply on either chain's worktree). Verified:
-With the full 16-patch chain (fresh-tag apply, 2026-10-16 evening, post-merge):
-50 files changed, 712 insertions(+), 197 deletions(-) — the workspace-proxy set
-(11 files, +46 files/+618 insertions over the D12 baseline) plus the A3 set
-(D14 mandatory-policy-off, D15 first-party-update-menu incl. the About fold-in,
-D16 dialog-lifecycle incl. the show law: +4 files/+89 insertions on top of
-workspace-proxy's baseline). Idempotent rerun: 0 applied, 16 skipped. Byte-compare
-against both authoring worktrees verified per side
+With the full 17-patch chain on dsh-v0.2.1-rc.2 (fresh-tag apply, 2026-10-19):
+47 files changed, 756 insertions(+), 174 deletions(-), plus one new file's
+numstat: `apps/desktop/installer/aishell-path.nsh` (151 insertions, 0 deletions).
+(D13's startup.spec reader-fixture line for proxyAuth is the +1 over the first
+cut — the new cordis materializes listed fields, so the readerConfig assertions
+need the key present in the fixture table.)
+Idempotent rerun: 0 applied, 17 skipped. Delta vs the alpha.1 chain (50/712/197):
+D13's web-app LAN-trust hunks were absorbed by the official bind-address refactor
+(cb9a590c86) — web-app/src/index.ts and the deleted trusted-hosts.spec.ts left
+the set; D14's policy-omit hunk was absorbed verbatim into the official
+electron-builder-config; D15's dialog-fresh count reflects the official
+main.ts churn. Byte-compare
 chain + platform types) + D2/D3/D4/D5's source files + D6's 6 + D7's two
 (`packages/boot/plugin-manager/src/index.ts` and
 `packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx`) + D8's
