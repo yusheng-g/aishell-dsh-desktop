@@ -209,7 +209,10 @@ Windows 写 `.env.windows`（上游 `loadDesktopPackageEnvironment('win32')` 只
 DSH_DESKTOP_APP_ID=com.huaweicloud.aishell
 DSH_DESKTOP_NPM_REGISTRY=https://registry.npmmirror.com
 DSH_DESKTOP_AUTO_UPDATE_ENV=production
-DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN=https://t-web.obs.cn-north-4.myhuaweicloud.com
+DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1
+# （同步实现现实，2026-10-19：cli.mjs 的 writeDotenv 自 D13/D14 起写 DISABLED=1
+#   且不写任何 origin——旧样例里的 t-web 死桶地址是 D13 之前的快照，照抄会把
+#   已注销、可被抢注的桶地址烙回每个 Windows manifest，正是 D13 要杀的事故类。）
 # W3 签名阶段追加（W1/W2 留空）：
 # DSH_DESKTOP_WINDOWS_CER_FILE=
 # DSH_DESKTOP_WINDOWS_SIGNTOOL=

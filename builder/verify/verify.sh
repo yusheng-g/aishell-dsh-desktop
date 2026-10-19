@@ -51,7 +51,7 @@ while [ $# -gt 0 ]; do
     --offline) OFFLINE=1; shift ;;
     --previous) PREV_APP="${2:?--previous needs a path}"; shift 2 ;;
     # A3 update scenario (design §10): a directory shaped like an OBS
-    # channel root (<dir>/aishell/<version>/… + update.json) served by a
+    # channel root (<dir>/pkg/<version>/… + update.json) served by a
     # local HTTP stand-in; the battery installs the OLD app (the <app-dir>
     # argument), then runs the notice → upgrade → assert cycle against the
     # NEWER feed. Distinct from --previous (which seeds profile state).
@@ -64,8 +64,8 @@ done
 if [ -n "$PREV_APP" ] && [ ! -x "$PREV_APP/@deepseek-aidsh-desktop" ]; then
   echo "--previous must be an unpacked app dir" >&2; exit 1
 fi
-if [ -n "$UPDATE_DIR" ] && [ ! -f "$UPDATE_DIR/aishell/latest/update.json" ]; then
-  echo "--update needs <dir>/aishell/latest/update.json (OBS channel shape)" >&2; exit 1
+if [ -n "$UPDATE_DIR" ] && [ ! -f "$UPDATE_DIR/pkg/latest/update.json" ]; then
+  echo "--update needs <dir>/pkg/latest/update.json (OBS channel shape)" >&2; exit 1
 fi
 
 if [ -z "$HOME_DIR" ]; then
@@ -884,7 +884,7 @@ if [ -n "$UPDATE_DIR" ]; then
   # the feed will drive once alpha.14 ships.
   FEED_VERSION="$(python3 -c "
 import json
-print(json.load(open('$UPDATE_DIR/aishell/latest/update.json'))['version'], end='')
+print(json.load(open('$UPDATE_DIR/pkg/latest/update.json'))['version'], end='')
 ")"
   OLD_CHANNEL="$(python3 -c "
 # derive a semver-LOWER sibling of the feed version. Semver prerelease
@@ -912,7 +912,7 @@ else:
     elif y > 0: print(f'{x}.{y-1}.999-0', end='')
     else: print(f'{x-1}.999.999-0', end='')
 ")"
-  OLD_DIR="$UPDATE_DIR/aishell/$OLD_CHANNEL"
+  OLD_DIR="$UPDATE_DIR/pkg/$OLD_CHANNEL"
   # Guard the derivation: a prerelease with NO numeric tail (e.g. "beta")
   # leaves the version unchanged, making OLD_DIR the REAL version dir —
   # the clone step below would rm -rf the scenario's own input. Fail loud
@@ -937,8 +937,8 @@ else:
     rm -rf "$OLD_DIR"
     mkdir -p "$OLD_DIR"
     for f in "$UPD_TARBALL" "$UPD_TARBALL.sha256"; do
-      cp "$UPDATE_DIR/aishell/$FEED_VERSION/$f" "$OLD_DIR/$f" 2>/dev/null \
-        || cp "$UPDATE_DIR/aishell/latest/$f" "$OLD_DIR/$f"
+      cp "$UPDATE_DIR/pkg/$FEED_VERSION/$f" "$OLD_DIR/$f" 2>/dev/null \
+        || cp "$UPDATE_DIR/pkg/latest/$f" "$OLD_DIR/$f"
     done
     # A pinned-channel install still reads the feed from ITS OWN channel
     # dir (aishell/<pinned>/update.json). Real-OBS semantics: when a NEW
@@ -947,8 +947,8 @@ else:
     # v28: the staged old dir kept its own-version feed, the module
     # correctly answered "no update", and every downstream leg failed
     # vacuously). Always refresh the old dir's feed to the latest feed.
-    cp "$UPDATE_DIR/aishell/$FEED_VERSION/update.json" "$OLD_DIR/update.json" 2>/dev/null \
-      || cp "$UPDATE_DIR/aishell/latest/update.json" "$OLD_DIR/update.json"
+    cp "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$OLD_DIR/update.json" 2>/dev/null \
+      || cp "$UPDATE_DIR/pkg/latest/update.json" "$OLD_DIR/update.json"
     # re-stamp the version inside the tarball: full extract, overwrite the
     # one-line version file, re-tar, recompute the sidecar (the sha256 in
     # the feed still describes the NEW tarball — the fake-old one is only
@@ -970,11 +970,11 @@ else:
   # 18765 past the run (silent-death law). The version assertion below
   # fails loud on a genuinely broken install either way.
   env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$(dirname "$APP")/../install/install.sh" >/dev/null 2>&1 \
     || env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
-        AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+        AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
         AISHELL_CHANNEL="$OLD_CHANNEL" \
         bash "$HERE/../install/install.sh" >/dev/null 2>&1 \
     || true
@@ -996,7 +996,7 @@ else:
   # grep -m1 (not tail -1): the notice line can land after the version
   # line — same race as the V-version leg; the first version-shaped line
   # is the answer.
-  upd_version() { env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" "$UPD_LAUNCHER" --version 2>/dev/null | grep -m1 -E '^[0-9]+\.[0-9]+' || true; }
+  upd_version() { env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" "$UPD_LAUNCHER" --version 2>/dev/null | grep -m1 -E '^[0-9]+\.[0-9]+' || true; }
   OLD_VERSION="$(upd_version)"
 
   # V-update-notice: the one-line notice appears when a newer feed exists.
@@ -1016,7 +1016,7 @@ else:
   UPD_BIN="$INSTALLED_APP/@deepseek-aidsh-desktop"
   UPD_MOD="$INSTALLED_APP/resources/aishell-update/aishell-update.mjs"
   env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 30 env ELECTRON_RUN_AS_NODE=1 "$UPD_BIN" --expose-internals \
     "$UPD_MOD" check >"$MODULE_LOG" 2>&1 || true
   if grep -q "可用 — 运行 aishell upgrade" "$MODULE_LOG"; then
@@ -1025,7 +1025,7 @@ else:
     bad "update: module check printed no notice (see $MODULE_LOG: $(tail -2 "$MODULE_LOG" | head -1))"
   fi
   env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 60 "$UPD_LAUNCHER" --version >"$NOTICE_LOG" 2>&1 || true
   UPDATE_CACHE="$UPDATE_HOME/.aishell-app/.aishell-update/cache.json"
   if grep -q "可用 — 运行 aishell upgrade" "$NOTICE_LOG" || { [ -f "$UPDATE_CACHE" ] && grep -q "\"version\": *\"$FEED_VERSION\"" "$UPDATE_CACHE"; }; then
@@ -1039,7 +1039,7 @@ else:
   # replace, launcher refresh; interactive ask is bypassed (no app running).
   UPG_LOG="$(mktemp /tmp/aishell-verify-upg-XXXXXX)"
   env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 300 "$UPD_LAUNCHER" upgrade >"$UPG_LOG" 2>&1
   UPG_RC=$?
   NEW_VERSION="$(upd_version)"
@@ -1066,7 +1066,7 @@ else:
   # Idempotence: second upgrade on the now-current version is a clean no-op.
   UPG2_LOG="$(mktemp /tmp/aishell-verify-upg2-XXXXXX)"
   env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 120 "$UPD_LAUNCHER" upgrade >"$UPG2_LOG" 2>&1 || true
   if grep -q "已是最新" "$UPG2_LOG"; then
     ok "update: second upgrade is a clean no-op (已是最新)"
@@ -1084,7 +1084,7 @@ else:
   # needs no asking surface at all.
   DECLINE_HOME="$(mktemp -d /tmp/aishell-verify-decline-XXXXXX)"
   env -u ELECTRON_RUN_AS_NODE HOME="$DECLINE_HOME" \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
   DECLINE_APP="$DECLINE_HOME/.aishell-app/linux-unpacked"
@@ -1109,7 +1109,7 @@ STUB
     mv "$DECLINE_APP/@deepseek-aidsh-desktop" "$DECLINE_APP/@deepseek-aidsh-desktop.real"
     cp "$DECLINE_HOME/stub-app" "$DECLINE_APP/@deepseek-aidsh-desktop"
     env -u ELECTRON_RUN_AS_NODE HOME="$DECLINE_HOME" \
-      AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+      AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
       timeout 60 "$DECLINE_APP/resources/aishell-launcher/aishell-desktop" >"$DECLINE_LOG" 2>&1 || true
     mv "$DECLINE_APP/@deepseek-aidsh-desktop.real" "$DECLINE_APP/@deepseek-aidsh-desktop"
     DECLINE_NO_STAGING=0
@@ -1138,7 +1138,7 @@ STUB
   # DURING the module's download, which is the thing it exists to sever.
   NETCUT_HOME="$(mktemp -d /tmp/aishell-verify-netcut-XXXXXX)"
   env -u ELECTRON_RUN_AS_NODE HOME="$NETCUT_HOME" \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
   NETCUT_APP="$NETCUT_HOME/.aishell-app/linux-unpacked"
@@ -1161,7 +1161,7 @@ STUB
   # real exit code for the assertion.
   NETCUT_RC=0
   env -u ELECTRON_RUN_AS_NODE HOME="$NETCUT_HOME" \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 120 env ELECTRON_RUN_AS_NODE=1 "$NETCUT_BIN" --expose-internals \
     "$NETCUT_MODULE" download >"$NETCUT_LOG" 2>&1 || NETCUT_RC=$?
   if [ "$(cat "$NETCUT_APP/resources/aishell-version" 2>/dev/null)" = "$NETCUT_OLD_VER" ]; then
@@ -1179,7 +1179,7 @@ STUB
   NETCUT_UPG_LOG="$(mktemp /tmp/aishell-verify-netcut-upg-XXXXXX)"
   NETCUT_UPG_RC=0
   env -u ELECTRON_RUN_AS_NODE HOME="$NETCUT_HOME" \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/aishell" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 120 "$NETCUT_HOME/.local/bin/aishell" upgrade >"$NETCUT_UPG_LOG" 2>&1 || NETCUT_UPG_RC=$?
   if [ "$(cat "$NETCUT_APP/resources/aishell-version" 2>/dev/null)" = "$NETCUT_OLD_VER" ] && [ "$NETCUT_UPG_RC" != 0 ]; then
     ok "update: netcut — launcher upgrade failed cleanly (old version intact, rc=$NETCUT_UPG_RC)"

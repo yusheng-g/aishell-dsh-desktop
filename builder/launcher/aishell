@@ -290,7 +290,7 @@ if [ "${1-}" = "upgrade" ]; then
   UPGRADE_RC=0
   if [ "$UPGRADE_UI" = 1 ]; then
     AISHELL_CHANNEL="$NEW_VERSION" bash -c '
-    BUCKET="${AISHELL_BUCKET_BASE:-https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell}"
+    BUCKET="${AISHELL_BUCKET_BASE:-https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg}"
     CHANNEL="$AISHELL_CHANNEL"
     TARGET=linux-x64
     case "$(uname -m)" in aarch64) TARGET=linux-arm64 ;; esac
@@ -411,7 +411,7 @@ DESKTOP_ENTRY
   ' >"$UPGRADE_LOG" 2>&1 || UPGRADE_RC=$?
   else
     AISHELL_CHANNEL="$NEW_VERSION" bash -c '
-    BUCKET="${AISHELL_BUCKET_BASE:-https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell}"
+    BUCKET="${AISHELL_BUCKET_BASE:-https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg}"
     CHANNEL="$AISHELL_CHANNEL"
     TARGET=linux-x64
     case "$(uname -m)" in aarch64) TARGET=linux-arm64 ;; esac

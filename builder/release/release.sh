@@ -30,8 +30,8 @@ PINNED_TAG="dsh-v0.2.1-alpha.1"
 OFFICIAL_BASE_VERSION="0.2.1-alpha.1"  # packaged asar manifest version; the DIST version lives ONLY in resources/aishell-version
 KEEP_WORKTREE="$DIST_REPO/../aishell-base-worktree"
 BASE_REPO="$DIST_REPO/../deepseek-harness"
-OBS_BUCKET="obs://aicore/aishell"
-OBS_PUBLIC="https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell"
+OBS_BUCKET="obs://aishell/pkg"
+OBS_PUBLIC="https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg"
 BATTERY_ROOT="/tmp/aishell-release-battery"
 
 CHECK_FAILS=0
@@ -192,12 +192,26 @@ cmd_check() {
     esac
   done
 
-  # 4. hcloud credentials (publish-critical for every target — the team
+  # 4. hcloud credentials (publish-critical for every target — the channel
   #    bucket is the only sanctioned upload path; obsutil and SDK are banned).
-  if hcloud obs ls obs://aicore/aishell/ >/dev/null 2>&1; then
-    pass "4. hcloud credentials work (obs://aicore/aishell/ listable)"
+  if hcloud obs ls obs://aishell/pkg/ >/dev/null 2>&1; then
+    pass "4. hcloud credentials work (obs://aishell/pkg/ listable)"
   else
-    fail "4. hcloud obs ls obs://aicore/aishell/ failed — no credentials/config; publish cannot run"
+    fail "4. hcloud obs ls obs://aishell/pkg/ failed — no credentials/config; publish cannot run"
+  fi
+  # 4b. New-channel live gate (stale-repo guard, 2026-10-19 channel migration):
+  #     a machine holding a STALE repo (constants still the old aicore channel)
+  #     passes step 4 — that bucket still exists — and would publish to the
+  #     dead channel silently. The public channel must answer 200 here, so an
+  #     unsynced machine fails BEFORE building, from repo constants alone; no
+  #     prompt-borne reminder is ever needed on any build host (arm64 included,
+  #     whose standing guide §6 sync brings this very check).
+  local ch_code
+  ch_code="$(curl -sSI -o /dev/null -w '%{http_code}' --max-time 30 "$OBS_PUBLIC/latest/update.json" 2>/dev/null)" || ch_code=000
+  if [ "$ch_code" = 200 ]; then
+    pass "4b. public channel live: $OBS_PUBLIC/latest/update.json (HTTP 200)"
+  else
+    fail "4b. public channel UNREACHABLE: $OBS_PUBLIC/latest/update.json (HTTP $ch_code) — stale repo? sync (guide §6); or the channel is down"
   fi
 
   # 5. Base worktree state. Uncommitted changes are EXPECTED (the D-set is
@@ -537,14 +551,14 @@ cmd_battery() {
   done
   [ "$missing" = 0 ] || return 1
 
-  # OBS-shaped stand-in at a FIXED path: <root>/aishell/<V>/ + aishell/latest/,
+  # OBS-shaped stand-in at a FIXED path: <root>/pkg/<V>/ + pkg/latest/,
   # each carrying tar + sidecar + update.json — exactly the shape verify.sh's
-  # --update expects (it checks <root>/aishell/latest/update.json).
+  # --update expects (it checks <root>/pkg/latest/update.json).
   rm -rf "$BATTERY_ROOT"
-  mkdir -p "$BATTERY_ROOT/aishell/$V" "$BATTERY_ROOT/aishell/latest" "$BATTERY_ROOT/unpacked"
+  mkdir -p "$BATTERY_ROOT/pkg/$V" "$BATTERY_ROOT/pkg/latest" "$BATTERY_ROOT/unpacked"
   for f in "$tar_name" "$tar_name.sha256" update.json; do
-    cp "$out_dir/$f" "$BATTERY_ROOT/aishell/$V/$f"
-    cp "$out_dir/$f" "$BATTERY_ROOT/aishell/latest/$f"
+    cp "$out_dir/$f" "$BATTERY_ROOT/pkg/$V/$f"
+    cp "$out_dir/$f" "$BATTERY_ROOT/pkg/latest/$f"
   done
   tar -xzf "$out_dir/$tar_name" -C "$BATTERY_ROOT/unpacked"
 

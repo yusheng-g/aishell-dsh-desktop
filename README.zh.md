@@ -154,12 +154,12 @@ docs/                 # 设计文档
 # 一键安装(从 OBS latest 通道下载,解包前校验 sha256,配置 aishell 命令与
 # 应用菜单项;装完不自动启动——打印用法即还终端;升级时检测到正在运行的
 # 实例会先询问):
-curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/install.sh | bash
+curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/install.sh | bash
 
 # 一键卸载(移除应用、启动器、菜单项与 PATH 配置;删除 ~/.aishell 用户数据需
 # 两步确认——同意后第二问列出将失去的内容并要求输入 yes;拒绝或未应答
 # 则保留;--purge-data 跳过两问直接删):
-curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/uninstall.sh | bash
+curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/uninstall.sh | bash
 ```
 
 ## `aishell` 命令(CLI 形态)

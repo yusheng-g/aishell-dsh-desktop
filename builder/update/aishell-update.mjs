@@ -26,7 +26,7 @@ import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseFeed, isUpdateNewer, resolveTargetUrl, isCacheFresh } from './update-lib.mjs'
 
-const DEFAULT_BUCKET_BASE = 'https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell'
+const DEFAULT_BUCKET_BASE = 'https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg'
 const CHECK_TIMEOUT_MS = 5000
 
 /** @returns {string} this module's resources/ directory (self-locating like the launcher). */

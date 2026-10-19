@@ -9,7 +9,8 @@
 # must flip LAST and uniformly.
 #
 # Usage: bash builder/release/refresh-feeds.sh <version>   (e.g. 0.0.1-alpha.19)
-# Requires: hcloud obs configured (team bucket aicore).
+# Requires: hcloud obs configured (channel bucket aishell, pkg/ layout —
+# moved off the old team bucket aicore 2026-10-19).
 set -euo pipefail
 
 # Anchor at THIS script's location, never the caller's CWD: the feed input
@@ -33,7 +34,7 @@ FEED="$DIST_REPO/builder/out/$V/update.json"
 # The launcher path never trips this (it pins AISHELL_CHANNEL to the feed
 # version and downloads from that dir), but the module's download subcommand
 # and any feed-direct consumer would fail or be misled. Root-relative
-# "/aishell/<V>/<file>" resolves correctly from every channel dir AND from
+# "/pkg/<V>/<file>" resolves correctly from every channel dir AND from
 # the local verify stand-in (same root shape).
 REWRITTEN=$(mktemp /tmp/aishell-feed-rewrite-XXXXXX.json)
 python3 - "$FEED" "$REWRITTEN" "$V" <<'PYEOF'
@@ -43,16 +44,16 @@ feed = json.load(open(src))
 for target in feed.get('targets', {}).values():
     if isinstance(target, dict) and isinstance(target.get('url'), str):
         name = target['url'].rsplit('/', 1)[-1]
-        target['url'] = f"/aishell/{version}/{name}"
+        target['url'] = f"/pkg/{version}/{name}"
 json.dump(feed, open(dst, 'w'), indent=2)
 PYEOF
 FEED="$REWRITTEN"
 trap 'rm -f "$REWRITTEN"' EXIT
 
 # Sweep every version dir currently on the bucket:
-for d in $(hcloud obs ls obs://aicore/aishell/ 2>/dev/null | grep -oE 'aishell/[0-9][^/]+/' | sed 's|aishell/||;s|/||' | sort -u); do
+for d in $(hcloud obs ls obs://aishell/pkg/ 2>/dev/null | grep -oE 'pkg/[0-9][^/]+/' | sed 's|pkg/||;s|/||' | sort -u); do
   [ "$d" = "$V" ] && continue   # the release dir itself already carries the feed
-  hcloud obs cp "$FEED" "obs://aicore/aishell/$d/update.json" -f -acl=public-read >/dev/null
+  hcloud obs cp "$FEED" "obs://aishell/pkg/$d/update.json" -f -acl=public-read >/dev/null
   echo "refreshed $d"
 done
 
@@ -64,7 +65,7 @@ done
 # sweep copies ONE feed to every dir, so all dirs show the same target set;
 # assert that set version-by-version, self-relative for latest/$V and
 # root-relative for historical dirs, per target.
-BASE="https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell"
+BASE="https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg"
 FAIL=0
 check_dir() {
   local d="$1" got targets t u shape
@@ -85,23 +86,23 @@ except Exception:
   for t in ${targets#"$V "}; do
     # url shape assert, arch-agnostic: self-relative = no leading slash
     # (latest/$V — their own dirs carry the matching bytes); root-relative
-    # = /aishell/<V>/ prefix (historical dirs resolve to the release dir).
+    # = /pkg/<V>/ prefix (historical dirs resolve to the release dir).
     u="$(printf '%s' "$got" | python3 -c "import json,sys; print(json.load(sys.stdin)['targets']['$t']['url'])" 2>/dev/null || echo BAD)"
     case "$u" in
       BAD|'') echo "  $d/$t url unreadable ✗"; FAIL=1 ;;
       /*) case "$shape" in
              self-relative) echo "  $d/$t url '$u' not self-relative ✗"; FAIL=1 ;;
-             release-dir) case "$u" in "/aishell/$V/"*) ;; *) echo "  $d/$t url '$u' not release-dir ✗"; FAIL=1 ;; esac ;;
+             release-dir) case "$u" in "/pkg/$V/"*) ;; *) echo "  $d/$t url '$u' not release-dir ✗"; FAIL=1 ;; esac ;;
            esac ;;
       *) case "$shape" in
-           release-dir) echo "  $d/$t url '$u' not release-dir (expected /aishell/$V/ prefix) ✗"; FAIL=1 ;;
+           release-dir) echo "  $d/$t url '$u' not release-dir (expected /pkg/$V/ prefix) ✗"; FAIL=1 ;;
            self-relative) ;; # no leading slash — the self-relative shape itself
          esac ;;
     esac
   done
   echo "  $d → $V ($targets, urls $shape) ✓"
 }
-for d in $(hcloud obs ls obs://aicore/aishell/ 2>/dev/null | grep -oE 'aishell/[0-9][^/]+/' | sed 's|aishell/||;s|/||' | sort -u) latest; do
+for d in $(hcloud obs ls obs://aishell/pkg/ 2>/dev/null | grep -oE 'pkg/[0-9][^/]+/' | sed 's|pkg/||;s|/||' | sort -u) latest; do
   check_dir "$d"
 done
 [ "$FAIL" = 0 ] || { echo "FEED SWEEP INCOMPLETE" >&2; exit 1; }

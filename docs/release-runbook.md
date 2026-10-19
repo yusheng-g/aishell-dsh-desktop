@@ -43,7 +43,7 @@ deliberately). Gated items, in order:
 | 1 | proxy six-variable sweep — FAIL only on upper/lower case disagreement or a dead `all_proxy` endpoint; consistently-set proxies are noted, not failed | FAIL on disagreement / dead endpoint |
 | 2 | `ELECTRON_RUN_AS_NODE` unset (kills the packaged Electron) | FAIL |
 | 3 | electron mirror (`ELECTRON_MIRROR`, default npmmirror) + huaweicloud node mirror reachability | WARN (warm cache may carry the build) |
-| 4 | `hcloud obs ls obs://aicore/aishell/` works (publish path) | FAIL |
+| 4 | `hcloud obs ls obs://aishell/pkg/` works (publish path) | FAIL |
 | 5 | base worktree at the keep path, HEAD == `dsh-v0.2.1-alpha.1`, D-set diff present; file-count vs MANIFEST.md audit line | FAIL on missing/tag mismatch; WARN on count mismatch |
 | 6 | payload pins (`builder/payload/in/*.tgz` + out manifest) | WARN (build regenerates) |
 | 7 | target specifics — arm64 remote via `AISHELL_ARM64_HOST` (WARN if unset), win-x64 evidence status | WARN |
@@ -173,7 +173,7 @@ entirely with zero successes and zero loud errors).
 
 Public pull-back (never trust the upload tool): fetch the feed, sidecar,
 and the FULL tarball back from
-`https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell` for both the
+`https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg` for both the
 version dir and latest — HTTP 200, downloaded size == local size, gzip
 magic, and a three-way sha MATCH (local sidecar == feed sha == remote
 sidecar == remote bytes).

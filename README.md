@@ -172,13 +172,13 @@ rebuild. Each patch dies independently when upstream absorbs its capability.
 # applications-menu entry; nothing is auto-launched — the install prints
 # the usage entries and returns your prompt; asks before closing an
 # already-running instance when UPGRADING):
-curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/install.sh | bash
+curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/install.sh | bash
 
 # One-line uninstall (removes the app, launcher, menu entry, and PATH lines;
 # asks whether to also delete user data in ~/.aishell — consent then requires
 # typing "yes" on a second confirmation naming what is lost; declining,
 # or no answer, keeps it; --purge-data skips both questions):
-curl -fsSL https://aicore.obs.cn-north-4.myhuaweicloud.com/aishell/uninstall.sh | bash
+curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/uninstall.sh | bash
 ```
 
 ## The `aishell` command (CLI form)
