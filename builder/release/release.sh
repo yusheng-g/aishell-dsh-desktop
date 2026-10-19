@@ -596,29 +596,56 @@ cmd_publish() {
   [ -f "$tar" ] || { echo "error: $tar missing — build first" >&2; return 1; }
   [ -f "$sidecar" ] || { echo "error: $sidecar missing — build first" >&2; return 1; }
   [ -f "$feed" ] || { echo "error: $feed missing — build first (the feed is generated with the artifact)" >&2; return 1; }
-  # Dual-arch guard: latest/ is a SHARED channel — publishing a second arch
-  # of the same version from a machine holding only that arch's artifact
-  # would overwrite the merged feed with a single-target feed, stranding
-  # the first arch's users (arm64 guide §9: pull the remote feed, absorb its
-  # targets, upload the MERGED feed — cli.mjs merges from local disk only).
-  # Guard instead: if the OBS version dir already carries a parseable feed
-  # with targets the local feed lacks, refuse and name them.
-  local remote_feed orphans
+  # Dual-arch merge (owner decision 2026-10-19, replaces the refuse-only
+  # guard): latest/ is a SHARED channel — publishing a second arch of the
+  # same version from a machine holding only that arch's artifact would
+  # overwrite the merged feed and strand the first arch's users (arm64
+  # guide §9). Neither machine knows or needs to know publish ORDER: if the
+  # OBS version dir already carries a feed, ABSORB its targets into the
+  # local one (first publisher's releasedAt is kept — the guide's §9 rule),
+  # then upload the MERGED feed. Whichever side runs second merges
+  # automatically; running first is a no-op merge. Idempotent re-publish
+  # converges to the same merged feed from either side.
+  # One hard refusal remains: the SAME target present on both sides with
+  # DIFFERENT bytes is not ours to auto-arbitrate (two machines built the
+  # same arch of the same version and disagree) — that is an operator
+  # decision, so the publish fails loud naming both shas.
+  local remote_feed
   remote_feed="$(curl -sS --max-time 30 "$OBS_PUBLIC/$V/update.json" 2>/dev/null)" || remote_feed=""
-  if [ -n "$remote_feed" ]; then
-    orphans="$(printf '%s' "$remote_feed" | python3 -c '
+  if [ -n "$remote_feed" ] && printf '%s' "$remote_feed" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null; then
+    # `|| rc=$?` INSIDE the assignment: under set -e a bare `merged="$(...)"` whose
+    # substitution exits non-zero kills the function before the rc branches below
+    # run — the refusal paths would be unreachable dead code (found while unit-
+    # driving the merge; the test wrapper's own masking hid it at first).
+    local merged rc=0
+    merged="$(printf '%s' "$remote_feed" | FEED="$feed" python3 -c '
 import json, sys
-try:
-    remote = json.load(sys.stdin).get("targets", {})
-except Exception:
-    sys.exit(0)  # unparseable remote feed: proceed; this upload replaces it
-try:
-    local_targets = json.load(open(sys.argv[1])).get("targets", {})
-except Exception:
-    sys.exit(0)  # local parseability is checked below
-print(",".join(sorted(set(remote) - set(local_targets))))' "$feed" 2>/dev/null || true)"
-    if [ -n "$orphans" ]; then
-      echo "error: OBS $OBS_BUCKET/$V/ already carries a feed with target(s) '$orphans' absent from the local feed — a single-target upload would strand them (dual-arch merge law, docs/arm64-build-guide.md §9: pull the remote feed, absorb its targets, upload the merged feed)" >&2
+remote = json.load(sys.stdin)
+local = json.load(open(__import__("os").environ["FEED"]))
+if remote.get("version") != local["version"]:
+    sys.exit(3)  # remote feed is a DIFFERENT version — refuse, never absorb
+conflicts = sorted(
+    t for t in set(remote.get("targets", {})) & set(local["targets"])
+    if remote["targets"][t] != local["targets"][t]
+)
+if conflicts:
+    print(",".join(conflicts), file=sys.stderr)
+    sys.exit(4)  # same arch, different bytes — operator decision
+merged = dict(local)
+merged["releasedAt"] = remote.get("releasedAt", local.get("releasedAt"))
+merged["targets"] = {**remote.get("targets", {}), **local["targets"]}
+print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
+    if [ "$rc" = 0 ] && [ -n "$merged" ]; then
+      printf '%s\n' "$merged" > "$feed"
+      echo "publish: merged remote feed (kept first publisher's releasedAt, local targets win per-arch): $(python3 -c 'import json,sys; print(", ".join(sorted(json.load(open(sys.argv[1]))["targets"])))' "$feed")"
+    elif [ "$rc" = 4 ]; then
+      echo "error: OBS $OBS_BUCKET/$V/ already carries target(s) with DIFFERENT bytes than the local build ($(printf '%s' "$remote_feed" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(", ".join(f"{t}: remote {d[\"targets\"][t][\"sha256\"][:12]}…" for t in sorted(d.get(\"targets\", {}))))' 2>/dev/null)) — same-arch same-version disagreement is an operator decision (inspect both, pick one, re-run)" >&2
+      return 1
+    elif [ "$rc" = 3 ]; then
+      echo "error: OBS $OBS_BUCKET/$V/ carries a feed for a different version — refusing to absorb across versions" >&2
+      return 1
+    else
+      echo "error: dual-arch merge failed unexpectedly (rc=$rc) — refusing to publish rather than risk stranding a target" >&2
       return 1
     fi
   fi
