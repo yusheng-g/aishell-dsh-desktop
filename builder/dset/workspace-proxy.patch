@@ -1,139 +1,67 @@
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index a452579e9d..65c9ce964a 100644
+index a56cda5e3a..9b2c19aa5f 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
-@@ -205,6 +205,7 @@
-         publicUrl: !!js ctx.webStartup.publicUrl
-         surfaceContext: true
+@@ -239,6 +239,9 @@
+         # deployment values, for example: ['app.internal', ...ctx.webStartup.trustedHosts].
+         # The listener's bind IP is accepted separately from this list.
          trustedHosts: !!js ctx.webStartup.trustedHosts
-+        proxyAuth: !!js ctx.webStartup.proxyAuth
- 
-     # The client-plugin reload chain, always mounted: it is idle until a
-     # rebuild watcher (pnpm run dev:web) actually rewrites client bundles. It
-@@ -234,6 +235,9 @@
-         # A deployment adding authorities keeps this expression and concatenates
-         # its literals, for example: ['app.internal', ...ctx.webRuntime.trustedHosts].
-         trustedHosts: !!js ctx.webRuntime.trustedHosts
 +        # AI Shell distribution: --proxy-auth short-circuits cookie auth and the
 +        # /api browser fence for a Set-Cookie-stripping reverse proxy.
-+        proxyAuth: !!js ctx.webRuntime.proxyAuth
++        proxyAuth: !!js ctx.webStartup.proxyAuth
  
      # Raw Blob and ReadableStream uploads run independently of Connection's
      # RPC and generation service.
-diff --git a/packages/bundle/web-app/src/index.ts b/packages/bundle/web-app/src/index.ts
-index bf1aec78c1..0d11930db6 100644
---- a/packages/bundle/web-app/src/index.ts
-+++ b/packages/bundle/web-app/src/index.ts
-@@ -65,6 +65,8 @@ export interface Config {
-   publicUrl?: string
-   /** Explicit `--trusted-host` authorities from this invocation. */
-   trustedHosts: string[]
-+  /** AI Shell distribution: `--proxy-auth` short-circuits cookie auth and the /api browser fence. */
-+  proxyAuth: boolean
- }
- 
- export const Config: z<Config> = z.object({
-@@ -73,6 +75,7 @@ export const Config: z<Config> = z.object({
-   surfaceContext: z.boolean().default(true),
-   publicUrl: z.transform(z.string(), value => parsePublicUrl(value).href),
-   trustedHosts: z.array(String).default([]),
-+  proxyAuth: z.boolean().default(false),
- })
- 
- /** Bind-dependent Web values shared by the trust fence and URL display. */
-@@ -81,6 +84,8 @@ export interface WebRuntimeValues {
-   lanAddresses: string[]
-   /** LAN literals followed by explicit invocation authorities. */
-   trustedHosts: string[]
-+  /** AI Shell distribution: forwarded to the connection trust fence. */
-+  proxyAuth: boolean
- }
- 
- /** Environment variable naming the advertised URL of this Web GUI. */
-@@ -133,13 +138,13 @@ try {
-  * @param extra - explicit `--trusted-host` values, in argument order.
-  * @returns the LAN display addresses and invocation-derived fence authorities.
-  */
--export function resolveLanTrust(bindHost: string, extra: readonly string[]): WebRuntimeValues {
-+export function resolveLanTrust(bindHost: string, extra: readonly string[], proxyAuth: boolean): WebRuntimeValues {
-   const lanAddresses = bindHost === ALL_INTERFACES_HOST
-     ? Object.values(networkInterfaces()).flat()
-       .filter((iface): iface is NonNullable<typeof iface> => iface !== undefined && iface.family === 'IPv4' && !iface.internal)
-       .map(iface => iface.address)
-     : []
--  return { lanAddresses, trustedHosts: [...lanAddresses, ...extra] }
-+  return { lanAddresses, trustedHosts: [...lanAddresses, ...extra], proxyAuth }
- }
- 
- /** Model-visible orientation and acceptance boundary for sessions created through `dsh web`. */
-@@ -239,7 +244,7 @@ export const internals: {
-  * @param config - validated {@link Config}.
-  */
- export function apply(ctx: Context, config: Config): void {
--  const runtime = resolveLanTrust(ctx.webServer.host, config.trustedHosts)
-+  const runtime = resolveLanTrust(ctx.webServer.host, config.trustedHosts, config.proxyAuth)
-   // The schema validates a present string; an explicit YAML `null` bypasses
-   // the string transform and reaches here, meaning unset.
-   const publicUrl = config.publicUrl ?? undefined
 diff --git a/packages/bundle/web-app/src/startup.ts b/packages/bundle/web-app/src/startup.ts
-index 749dd8ea5d..16942918b4 100644
+index 3152e085fb..2633e331c8 100644
 --- a/packages/bundle/web-app/src/startup.ts
 +++ b/packages/bundle/web-app/src/startup.ts
-@@ -36,6 +36,8 @@ export interface WebStartupValues {
+@@ -37,6 +37,8 @@ export interface WebStartupValues {
    publicUrl?: string
    /** Explicit `--trusted-host` authorities, in argument order. */
    trustedHosts: string[]
 +  /** AI Shell distribution: `--proxy-auth` short-circuits cookie auth and the /api browser fence for a Set-Cookie-stripping reverse proxy. */
 +  proxyAuth: boolean
+   /** Server certificate chain and unencrypted private key supplied together. */
+   tls?: TlsConfig
  }
- 
- /** The web flag family, as commander parsed it. */
-@@ -45,6 +47,7 @@ interface WebOptions {
-   port?: string
-   publicUrl?: string
+@@ -50,6 +52,7 @@ interface WebOptions {
    trustedHost?: string[]
+   tlsCert?: string
+   tlsKey?: string
 +  proxyAuth?: boolean
  }
  
  /**
-@@ -61,6 +64,7 @@ function webCommand(): Command {
+@@ -66,6 +69,7 @@ function webCommand(): Command {
      .option('--port <port>', 'listen port; pass 0 to let the OS pick a free one')
-     .option('--public-url <url>', 'advertise this HTTP(S) root in the printed, opened, web-surface, and DSH_WEB_URL forms; grants no trust')
+     .option('--public-url <url>', 'advertise this HTTP(S) root in the printed, opened, runtime-context, and DSH_WEB_URL forms; grants no trust')
      .option('--trusted-host <authority...>', 'extra authority the /api browser-trust fence accepts (host or host:port; repeatable)')
 +    .option('--proxy-auth', 'AI Shell distribution: skip cookie auth and the /api browser fence for a Set-Cookie-stripping reverse proxy (e.g. a workspace port forwarder); --trusted-host still required')
+     .option('--tls-cert <file>', 'PEM server certificate chain; requires --tls-key')
+     .option('--tls-key <file>', 'unencrypted PEM private key; requires --tls-cert')
      .addHelpText('after', `
- Examples:
-   dsh --profile web                          serve on the composed host and port
-@@ -68,6 +72,8 @@ Examples:
-   dsh --profile web --port 8080              serve on another port
-   dsh --profile web --public-url https://app.example/ui/ --trusted-host app.example
-                                              advertise a prefix-stripping HTTPS proxy entry and admit its authority
-+  dsh --profile web --no-open --public-url https://fwd.example/ --trusted-host fwd.example --proxy-auth
-+                                             serve behind a Set-Cookie-stripping proxy (workspace port forwarder)
- `)
- }
- 
-@@ -101,6 +107,7 @@ export function apply(ctx: Context): void {
-       ...options.port !== undefined && { port: Number(options.port) },
+@@ -118,6 +122,7 @@ export function apply(ctx: Context): void {
        ...options.publicUrl !== undefined && { publicUrl: options.publicUrl },
+       ...tls !== undefined && { tls },
        trustedHosts: options.trustedHost ?? [],
 +      proxyAuth: options.proxyAuth === true,
      } satisfies WebStartupValues)
    })
    parseCmdline(ctx, program)
 diff --git a/packages/bundle/web-app/tests/startup.spec.ts b/packages/bundle/web-app/tests/startup.spec.ts
-index 322e98a818..66e2868da3 100644
+index 9a7a01a5cb..7e78a02bf3 100644
 --- a/packages/bundle/web-app/tests/startup.spec.ts
 +++ b/packages/bundle/web-app/tests/startup.spec.ts
-@@ -106,6 +106,7 @@ describe('web command-line provider', () => {
-       openBrowser: false,
+@@ -110,6 +110,7 @@ describe('web command-line provider', () => {
        port: 8080,
        trustedHosts: ['lab.internal', 'lab-2.internal', '10.0.0.9'],
+       tls: { certFile: 'fullchain.pem', keyFile: 'private-key.pem' },
 +      proxyAuth: false,
      })
      expect(observed.readerConfig).toEqual(values)
      expect(observed.exits).toEqual([])
-@@ -113,7 +114,7 @@ describe('web command-line provider', () => {
+@@ -127,12 +128,13 @@ describe('web command-line provider', () => {
  
    it('leaves deployment values to each consumer when flags omit them', async () => {
      const { values, observed } = await bootProvider([])
@@ -142,7 +70,13 @@ index 322e98a818..66e2868da3 100644
      expect(observed.readerConfig).toEqual({
        host: '127.0.0.1',
        openBrowser: true,
-@@ -158,6 +159,7 @@ describe('web command-line provider', () => {
+       port: 3080,
+       trustedHosts: [],
++      proxyAuth: false,
+     })
+   })
+ 
+@@ -164,6 +166,7 @@ describe('web command-line provider', () => {
        openBrowser: true,
        publicUrl: 'https://web.example/ui',
        trustedHosts: ['lab.internal'],
@@ -150,196 +84,50 @@ index 322e98a818..66e2868da3 100644
      })
      expect(observed.readerConfig).toEqual({
        host: '127.0.0.1',
-diff --git a/packages/bundle/web-app/tests/trusted-hosts.spec.ts b/packages/bundle/web-app/tests/trusted-hosts.spec.ts
-index 5972569b0d..2075db3471 100644
---- a/packages/bundle/web-app/tests/trusted-hosts.spec.ts
-+++ b/packages/bundle/web-app/tests/trusted-hosts.spec.ts
-@@ -21,14 +21,15 @@ vi.mock('node:os', () => ({
- 
- describe('resolveLanTrust', () => {
-   it('samples non-internal IPv4 addresses once for an all-interfaces bind: trust and display share them', () => {
--    const { lanAddresses, trustedHosts } = resolveLanTrust('0.0.0.0', ['harness.internal:3080'])
-+    const { lanAddresses, trustedHosts, proxyAuth } = resolveLanTrust('0.0.0.0', ['harness.internal:3080'], true)
-     expect(lanAddresses).toEqual(['192.168.1.5', '10.0.0.7'])
-     expect(trustedHosts).toEqual(['192.168.1.5', '10.0.0.7', 'harness.internal:3080'])
-+    expect(proxyAuth).toBe(true)
-   })
- 
-   it('derives nothing for a loopback bind — extras alone stand, no LAN URL to print', () => {
--    expect(resolveLanTrust('127.0.0.1', [])).toEqual({ lanAddresses: [], trustedHosts: [] })
--    expect(resolveLanTrust('127.0.0.1', ['lab.internal']))
--      .toEqual({ lanAddresses: [], trustedHosts: ['lab.internal'] })
-+    expect(resolveLanTrust('127.0.0.1', [], false)).toEqual({ lanAddresses: [], trustedHosts: [], proxyAuth: false })
-+    expect(resolveLanTrust('127.0.0.1', ['lab.internal'], false))
-+      .toEqual({ lanAddresses: [], trustedHosts: ['lab.internal'], proxyAuth: false })
-   })
- })
-diff --git a/packages/bundle/web-app/tests/web-app.spec.ts b/packages/bundle/web-app/tests/web-app.spec.ts
-index 6d2b4be201..97a7791a55 100644
---- a/packages/bundle/web-app/tests/web-app.spec.ts
-+++ b/packages/bundle/web-app/tests/web-app.spec.ts
-@@ -138,7 +138,7 @@ describe('web-app runtime glue', () => {
-     const log = vi.spyOn(console, 'log').mockImplementation((message) => { lifecycle.push(String(message)) })
-     const openBrowser = vi.fn(async (url: string) => { lifecycle.push(`open:${url}`) })
-     internals.openBrowser = openBrowser
--    apply(ctx, new Config({ openBrowser: true, printUrl: true, surfaceContext: true, trustedHosts: ['lab.internal'] }))
-+    apply(ctx, new Config({ openBrowser: true, printUrl: true, surfaceContext: true, trustedHosts: ['lab.internal'], proxyAuth: false }))
-     await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-     // Settle the injected registrations.
-     await new Promise(resolve => setTimeout(resolve, 0))
-@@ -147,6 +147,7 @@ describe('web-app runtime glue', () => {
-     expect(ctx.get('webRuntime')).toEqual({
-       lanAddresses: ['192.168.1.5'],
-       trustedHosts: ['192.168.1.5', 'lab.internal'],
+@@ -171,6 +174,7 @@ describe('web command-line provider', () => {
+       port: 3080,
+       publicUrl: 'https://web.example/ui',
+       trustedHosts: ['lab.internal'],
 +      proxyAuth: false,
      })
-     expect(log).toHaveBeenCalledWith('dsh web: http://127.0.0.1:4567/?token=test-token (LAN: http://192.168.1.5:4567/?token=test-token)')
-     expect(log).toHaveBeenCalledWith('dsh web: opening the default browser; pass --no-open to disable')
-@@ -193,6 +194,7 @@ describe('web-app runtime glue', () => {
-       surfaceContext: true,
-       publicUrl: 'https://proxy.example:8443/web',
-       trustedHosts: ['proxy.example:8443'],
-+      proxyAuth: false,
-     }))
-     await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-     await vi.waitFor(() => { expect(openBrowser).toHaveBeenCalled() })
-@@ -218,7 +220,7 @@ describe('web-app runtime glue', () => {
-     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-     const openBrowser = vi.fn(async () => {})
-     internals.openBrowser = openBrowser
--    apply(ctx, new Config({ openBrowser: false, printUrl: false, surfaceContext: true, trustedHosts: [] }))
-+    apply(ctx, new Config({ openBrowser: false, printUrl: false, surfaceContext: true, trustedHosts: [], proxyAuth: false }))
-     await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-     await new Promise(resolve => setTimeout(resolve, 0))
-     expect(log).not.toHaveBeenCalled()
-@@ -241,7 +243,7 @@ describe('web-app runtime glue', () => {
-         return () => {}
-       },
-     } as never)
--    apply(ctx, new Config({ openBrowser: false, printUrl: false, surfaceContext: false, trustedHosts: [] }))
-+    apply(ctx, new Config({ openBrowser: false, printUrl: false, surfaceContext: false, trustedHosts: [], proxyAuth: false }))
-     await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-     await new Promise(resolve => setTimeout(resolve, 0))
-     const assembly = await ctx.systemPrompt.assemble()
-@@ -257,7 +259,7 @@ describe('web-app runtime glue', () => {
-     ctx.provide('webServer', fakeHttpServer().server)
-     provideConnection(ctx)
-     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
--    apply(ctx, new Config({ openBrowser: false, printUrl: true, surfaceContext: true, trustedHosts: [] }))
-+    apply(ctx, new Config({ openBrowser: false, printUrl: true, surfaceContext: true, trustedHosts: [], proxyAuth: false }))
-     await new Promise(resolve => setTimeout(resolve, 0))
-     expect(log).toHaveBeenCalledWith('dsh web: http://127.0.0.1:4567/?token=test-token')
-     await ctx.fiber.dispose()
-@@ -270,7 +272,7 @@ describe('web-app runtime glue', () => {
-     const first = ctx.plugin((connectionCtx: Context) => { provideConnection(connectionCtx) })
-     await first
-     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
--    apply(ctx, new Config({ openBrowser: false, printUrl: true, surfaceContext: true, trustedHosts: [] }))
-+    apply(ctx, new Config({ openBrowser: false, printUrl: true, surfaceContext: true, trustedHosts: [], proxyAuth: false }))
-     await new Promise(resolve => setTimeout(resolve, 0))
-     expect(log).toHaveBeenCalledTimes(1)
- 
-@@ -288,7 +290,7 @@ describe('web-app runtime glue', () => {
-     ctx.provide('webServer', fakeHttpServer().server)
-     provideConnection(ctx)
-     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
--    apply(ctx, new Config({ openBrowser: false, printUrl: true, surfaceContext: false, publicUrl: null as never, trustedHosts: [] }))
-+    apply(ctx, new Config({ openBrowser: false, printUrl: true, surfaceContext: false, publicUrl: null as never, trustedHosts: [], proxyAuth: false }))
-     await vi.waitFor(() => { expect(log).toHaveBeenCalledWith('dsh web: http://127.0.0.1:4567/?token=test-token') })
+     expect(observed.exits).toEqual([])
    })
- 
-@@ -304,7 +306,7 @@ describe('web-app runtime glue', () => {
-     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-     const openBrowser = vi.fn(async () => {})
-     internals.openBrowser = openBrowser
--    apply(ctx, new Config({ openBrowser: true, printUrl: true, surfaceContext: false, trustedHosts: [] }))
-+    apply(ctx, new Config({ openBrowser: true, printUrl: true, surfaceContext: false, trustedHosts: [], proxyAuth: false }))
-     await new Promise(resolve => setTimeout(resolve, 0))
-     expect(log).toHaveBeenCalledWith('dsh web: http://127.0.0.1:4567/?token=test-token')
-     expect(openBrowser).not.toHaveBeenCalled()
-@@ -324,7 +326,7 @@ describe('web-app runtime glue', () => {
-     const settlement = new Promise<void>((resolve) => { release = resolve })
-     provideLoader(settled, () => settlement)
-     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
--    apply(settled, new Config({ openBrowser: true, printUrl: true, surfaceContext: true, trustedHosts: [] }))
-+    apply(settled, new Config({ openBrowser: true, printUrl: true, surfaceContext: true, trustedHosts: [], proxyAuth: false }))
-     await new Promise(resolve => setTimeout(resolve, 0))
-     expect(log).not.toHaveBeenCalled()
-     expect(openBrowser).not.toHaveBeenCalled()
-@@ -342,7 +344,7 @@ describe('web-app runtime glue', () => {
-     failed.provide('webServer', fakeHttpServer().server)
-     provideConnection(failed)
-     provideLoader(failed, async () => { throw new Error('boot failed') })
--    apply(failed, new Config({ openBrowser: true, printUrl: true, surfaceContext: true, trustedHosts: [] }))
-+    apply(failed, new Config({ openBrowser: true, printUrl: true, surfaceContext: true, trustedHosts: [], proxyAuth: false }))
-     await new Promise(resolve => setTimeout(resolve, 0))
-     expect(log).not.toHaveBeenCalled()
-     expect(openBrowser).not.toHaveBeenCalled()
-@@ -361,7 +363,7 @@ describe('web-app runtime glue', () => {
-     let releaseTorn: () => void
-     const tornSettlement = new Promise<void>((resolve) => { releaseTorn = resolve })
-     provideLoader(torn, () => tornSettlement)
--    apply(torn, new Config({ openBrowser: true, printUrl: true, surfaceContext: true, trustedHosts: [] }))
-+    apply(torn, new Config({ openBrowser: true, printUrl: true, surfaceContext: true, trustedHosts: [], proxyAuth: false }))
-     await new Promise(resolve => setTimeout(resolve, 0))
-     await child.dispose() // the webServer service goes away
-     releaseTorn!()
-@@ -392,7 +394,7 @@ describe('web-app runtime glue', () => {
-     const openBrowser = vi.fn(async () => {})
-     internals.openBrowser = openBrowser
-     const audit = vi.spyOn(AppBoot, 'auditStartupEntries')
--    apply(ctx, new Config({ openBrowser: true, printUrl: true, surfaceContext: false, trustedHosts: [] }))
-+    apply(ctx, new Config({ openBrowser: true, printUrl: true, surfaceContext: false, trustedHosts: [], proxyAuth: false }))
-     await vi.waitFor(() => { expect(audit).toHaveBeenCalledOnce() })
-     await Promise.allSettled(audit.mock.results.map(result => result.value as Promise<void>))
-     if (announces) {
-@@ -413,7 +415,7 @@ describe('web-app runtime glue', () => {
-     Object.defineProperty(server, 'port', { get: () => undefined })
-     ctx.provide('webServer', server)
-     provideConnection(ctx)
--    apply(ctx, new Config({ openBrowser: false, printUrl: false, surfaceContext: true, trustedHosts: [] }))
-+    apply(ctx, new Config({ openBrowser: false, printUrl: false, surfaceContext: true, trustedHosts: [], proxyAuth: false }))
-     await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-     await new Promise(resolve => setTimeout(resolve, 0))
-     await expect(ctx.systemPrompt.assemble()).rejects.toThrow('webServer service missing')
-@@ -439,7 +441,7 @@ describe('web-app runtime glue', () => {
-     internals.openBrowser = vi.fn(async () => { throw failure })
-     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-     const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {})
--    apply(ctx, new Config({ openBrowser: true, printUrl: false, surfaceContext: false, trustedHosts: [] }))
-+    apply(ctx, new Config({ openBrowser: true, printUrl: false, surfaceContext: false, trustedHosts: [], proxyAuth: false }))
-     await new Promise(resolve => setTimeout(resolve, 0))
-     expect(log).toHaveBeenCalledWith('dsh web: opening the default browser; pass --no-open to disable')
-     expect(diagnostic).toHaveBeenCalledWith(
 diff --git a/packages/client/connection/src/api-request-trust.ts b/packages/client/connection/src/api-request-trust.ts
-index 1065dfe876..701aabfaef 100644
+index a2fb78ec6c..9970baae88 100644
 --- a/packages/client/connection/src/api-request-trust.ts
 +++ b/packages/client/connection/src/api-request-trust.ts
-@@ -86,9 +86,10 @@ function isTrustedAuthority(hostUrl: URL, trustedHosts: readonly string[]): bool
-  * Decide whether one /api request may reach the RPC bridge.
-  * @param request - Node HTTP or Fetch request facts (headers).
+@@ -116,6 +116,7 @@ function isBindAddressAuthority(hostUrl: URL, bindHost: string | undefined): boo
   * @param trustedHosts - non-loopback authorities this deployment serves: exact `host:port`, or port-less `host` matching any port.
+  * @param bindHost - the listener's own bind IP literal, accepted on any port independently of `trustedHosts`.
+  * @param protocol - listener protocol for default Host ports; HTTP when no Web carrier is mounted.
 + * @param proxyAuth - AI Shell distribution: when true, skip the Sec-Fetch-Site/Origin browser fence for a Set-Cookie-stripping proxy (the Host fence still binds the request).
-  * @returns true when the Host is ours (loopback or trusted) and any attached browser markers are same-origin.
+  * @returns true when the Host is ours (loopback, the bind address, or trusted) and any attached browser markers are same-origin.
   */
--export function isTrustedApiRequest(request: ConnectionTrustRequest, trustedHosts: readonly string[]): boolean {
-+export function isTrustedApiRequest(request: ConnectionTrustRequest, trustedHosts: readonly string[], proxyAuth = false): boolean {
+ export function isTrustedApiRequest(
+@@ -123,6 +124,7 @@ export function isTrustedApiRequest(
+   trustedHosts: readonly string[],
+   bindHost?: string,
+   protocol: 'http:' | 'https:' = 'http:',
++  proxyAuth = false,
+ ): boolean {
    // Host fence (DNS-rebinding defense), applied to every request: the browser
    // fills Host from the URL it believes it is talking to, so a rebound page
-   // carries the attacker's domain here even though the socket lands on this
-@@ -101,6 +102,7 @@ export function isTrustedApiRequest(request: ConnectionTrustRequest, trustedHost
-   const hostUrl = parseAuthority(host)
-   if (hostUrl === undefined) return false
-   if (!isLoopbackHostname(hostUrl.hostname) && !isTrustedAuthority(hostUrl, trustedHosts)) return false
+@@ -138,6 +140,10 @@ export function isTrustedApiRequest(
+   if (!isLoopbackHostname(hostUrl.hostname)
+     && !isTrustedAuthority(hostUrl, trustedHosts, protocol)
+     && !isBindAddressAuthority(hostUrl, bindHost)) return false
++  // AI Shell distribution (proxyAuth): a Set-Cookie-stripping reverse proxy also
++  // strips or rewrites Fetch-Metadata markers; the Host fence above already
++  // bound the request, so skip the browser-marker fences.
 +  if (proxyAuth) return true
    // Cross-site fence: modern browsers label the initiator relationship on
    // every fetch; an explicit cross-site marker is refused regardless of Origin.
    if (header(request.headers, 'sec-fetch-site') === 'cross-site') return false
 diff --git a/packages/client/connection/src/browser-auth.ts b/packages/client/connection/src/browser-auth.ts
-index 5691180d96..db00898852 100644
+index 5c8594df6f..342c607b45 100644
 --- a/packages/client/connection/src/browser-auth.ts
 +++ b/packages/client/connection/src/browser-auth.ts
-@@ -185,14 +185,18 @@ async function initializeSecret(credentials: CredentialProvider): Promise<Buffer
+@@ -206,14 +206,18 @@ async function initializeSecret(credentials: CredentialProvider): Promise<Buffer
  export class BrowserAuth {
    private readonly launchToken: string
    private readonly maxAgeMilliseconds: number
@@ -358,14 +146,7 @@ index 5691180d96..db00898852 100644
      if (!Number.isSafeInteger(this.maxAgeMilliseconds)
        || !Number.isSafeInteger(Date.now() + this.maxAgeMilliseconds)) {
        throw new Error('client-connection: cookieMaxAgeDays exceeds the safe timestamp range')
-@@ -205,14 +209,16 @@ export class BrowserAuth {
-    * @param processOwner - root application context retaining one token across Connection reloads.
-    * @param credentials - persistent credential provider for the Web profile.
-    * @param maxAgeDays - positive absolute browser-cookie lifetime in days.
-+   * @param proxyAuth - AI Shell distribution: when true, cookie auth is short-circuited for a Set-Cookie-stripping proxy (workspace WAF is the security boundary).
-    * @returns initialized authentication owner with the process owner's launch token.
-    */
-   static async create(
+@@ -232,8 +236,9 @@ export class BrowserAuth {
      processOwner: object,
      credentials: CredentialProvider,
      maxAgeDays: number,
@@ -376,27 +157,27 @@ index 5691180d96..db00898852 100644
    }
  
    /**
-@@ -236,6 +242,7 @@ export class BrowserAuth {
+@@ -261,6 +266,7 @@ export class BrowserAuth {
     * @returns true only when the caller may serve index.html.
     */
-   authorizeIndex(req: ConnectionIndexRequest, res: ConnectionIndexResponse): boolean {
+   authorizeIndex(req: ConnectionIndexRequest, res: ConnectionIndexResponse, secure = false): boolean {
 +    if (this.proxyAuth) return true
      /* v8 ignore next -- node:http always supplies url on server requests. */
      const url = new URL(req.url ?? '/', 'http://dsh.invalid')
      const tokens = url.searchParams.getAll(TOKEN_QUERY)
-@@ -285,6 +292,7 @@ export class BrowserAuth {
+@@ -354,6 +360,7 @@ export class BrowserAuth {
     * @returns true only for an unexpired cookie signed by this activation's loaded secret.
     */
-   isAuthenticated(request: ConnectionTrustRequest): boolean {
+   isAuthenticated(request: ConnectionTrustRequest, secure = false): boolean {
 +    if (this.proxyAuth) return true
-     const authority = requestAuthority(request.headers)
-     const rawCookie = header(request.headers, 'cookie')
-     if (authority === undefined || rawCookie === undefined) return false
+     return this.authenticate(request, secure)?.version === COOKIE_PAYLOAD_VERSION
+   }
+ 
 diff --git a/packages/client/connection/src/client/index.ts b/packages/client/connection/src/client/index.ts
-index e9d80a64f4..844398c8bf 100644
+index 95d83f59fe..14b58217c3 100644
 --- a/packages/client/connection/src/client/index.ts
 +++ b/packages/client/connection/src/client/index.ts
-@@ -110,6 +110,8 @@ export interface ClientTransportHooks {
+@@ -117,6 +117,8 @@ export interface ClientTransportHooks {
  interface ClientTransportGlobal {
    __DSH_TRANSPORT__?: ClientTransportHooks
    __DSH_CONNECTION_RECOVERY__?: unknown
@@ -405,20 +186,20 @@ index e9d80a64f4..844398c8bf 100644
  }
  
  /** Browser location fields used to classify loopback authority. */
-@@ -245,7 +247,7 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
-     publishState(undefined)
-   }
+@@ -265,7 +267,7 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
    const handle: ConnectionHandle = {
+     interactions,
+     openWebSocket: path => openConnectionWebSocket(path, transport?.createWebSocket, transport?.streamBaseUrl),
 -    isLoopback: transport?.ownsHost === true || pageLocation === undefined || isLoopbackHostname(pageLocation.hostname),
 +    isLoopback: transport?.ownsHost === true || pageLocation === undefined || isLoopbackHostname(pageLocation.hostname) || (globalThis as ClientTransportGlobal).__DSH_PROXY_AUTH__ === true,
      generation: {
        getSnapshot: () => generation,
        subscribe: (listener) => {
 diff --git a/packages/client/connection/src/index.ts b/packages/client/connection/src/index.ts
-index 647174f743..1e0ead584b 100644
+index d563cd40e8..9081842bed 100644
 --- a/packages/client/connection/src/index.ts
 +++ b/packages/client/connection/src/index.ts
-@@ -105,6 +105,15 @@ export interface ConnectionConfig {
+@@ -107,6 +107,15 @@ export interface ConnectionConfig {
    cookieMaxAgeDays?: number
    /** Maximum buffered JSON body for every `/api` request. Default: 300 MiB. */
    maxRequestBodyBytes?: number
@@ -434,7 +215,7 @@ index 647174f743..1e0ead584b 100644
  }
  
  export const Config: z<ConnectionConfig> = z.object({
-@@ -112,6 +121,7 @@ export const Config: z<ConnectionConfig> = z.object({
+@@ -114,6 +123,7 @@ export const Config: z<ConnectionConfig> = z.object({
    trustedHosts: z.array(String).default([]),
    cookieMaxAgeDays: z.natural().min(1).default(30),
    maxRequestBodyBytes: z.natural().min(1).default(DEFAULT_MAX_REQUEST_BODY_BYTES),
@@ -442,7 +223,7 @@ index 647174f743..1e0ead584b 100644
  })
  
  /**
-@@ -127,6 +137,7 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
+@@ -129,6 +139,7 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
    const trustedHosts = config?.trustedHosts ?? []
    const cookieMaxAgeDays = config?.cookieMaxAgeDays ?? 30
    const maxRequestBodyBytes = config?.maxRequestBodyBytes ?? DEFAULT_MAX_REQUEST_BODY_BYTES
@@ -450,7 +231,7 @@ index 647174f743..1e0ead584b 100644
    // Config boundary: a malformed entry fails the load loudly here rather than
    // silently authorizing its hostname prefix at request time.
    for (const entry of trustedHosts) assertTrustedAuthority(entry)
-@@ -134,12 +145,14 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
+@@ -136,12 +147,14 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
    const connection = new HostConnectionService(
      ctx,
      trustedHosts,
@@ -467,10 +248,10 @@ index 647174f743..1e0ead584b 100644
      const fetchHandler = connection.createSharedFetchHandler(API_PATH)
      const route: WebRoute = {
 diff --git a/packages/client/connection/src/rpc-host.ts b/packages/client/connection/src/rpc-host.ts
-index 0f98bc1f19..53699d0909 100644
+index 88e7b48baa..65a7add9f2 100644
 --- a/packages/client/connection/src/rpc-host.ts
 +++ b/packages/client/connection/src/rpc-host.ts
-@@ -71,11 +71,13 @@ export class HostConnectionService extends Service implements HostConnectionHand
+@@ -83,11 +83,13 @@ export class HostConnectionService extends Service implements HostConnectionHand
     * @param ctx - owning Connection plugin context.
     * @param trustedHosts - deployment authorities accepted by the Host/Origin fence.
     * @param browserAuth - process token and persistent browser-session owner.
@@ -483,13 +264,13 @@ index 0f98bc1f19..53699d0909 100644
 +    private readonly proxyAuth: boolean = false,
    ) {
      super(ctx, 'connection')
-     this.operator = new OperatorPeer(ctx)
-@@ -102,7 +104,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
+     this.owner = ctx
+@@ -163,7 +165,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
  
-   /** Apply the configured Host/Origin fence, then browser authentication. */
-   requestRejection(request: ConnectionTrustRequest): ConnectionRequestRejection {
--    if (!isTrustedApiRequest(request, this.trustedHosts)) return 403
-+    if (!isTrustedApiRequest(request, this.trustedHosts, this.proxyAuth)) return 403
-     return this.browserAuth.isAuthenticated(request) ? undefined : 401
+   private isTrusted(request: ConnectionTrustRequest): boolean {
+     const carrier = this.owner.get('webServer')
+-    return isTrustedApiRequest(request, this.trustedHosts, carrier?.host, carrier?.protocol ?? 'http:')
++    return isTrustedApiRequest(request, this.trustedHosts, carrier?.host, carrier?.protocol ?? 'http:', this.proxyAuth)
    }
  
+   private publishPeer(interactions: ConnectionInteractions): PeerId {
