@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index cd0def7947..03d30667d6 100644
+index 1d44f92b93..a99db6b606 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
-@@ -36,6 +36,9 @@
+@@ -38,6 +38,9 @@
      "upload:mac:arm64": "tsx scripts/upload-target.ts mac-arm64",
      "upload:mac:x64": "tsx scripts/upload-target.ts mac-x64",
      "upload:win:x64": "tsx scripts/upload-target.ts win-x64",
@@ -13,7 +13,7 @@ index cd0def7947..03d30667d6 100644
      "upload:latest:mac:x64": "tsx scripts/upload-target.ts mac-x64 --latest",
      "upload:latest:win:x64": "tsx scripts/upload-target.ts win-x64 --latest"
 diff --git a/apps/desktop/scripts/desktop-auto-update-environment.d.mts b/apps/desktop/scripts/desktop-auto-update-environment.d.mts
-index 00ebf8c5c0..f428a2e022 100644
+index f656f9baaf..aa07f1b1a2 100644
 --- a/apps/desktop/scripts/desktop-auto-update-environment.d.mts
 +++ b/apps/desktop/scripts/desktop-auto-update-environment.d.mts
 @@ -5,7 +5,7 @@ export const DESKTOP_AUTO_UPDATE_ENV: 'DSH_DESKTOP_AUTO_UPDATE_ENV'
@@ -26,10 +26,10 @@ index 00ebf8c5c0..f428a2e022 100644
  /** Public updater URL and object prefixes for one release target. */
  export interface DesktopAutoUpdateConfig {
 diff --git a/apps/desktop/scripts/desktop-auto-update-environment.mjs b/apps/desktop/scripts/desktop-auto-update-environment.mjs
-index 464d079b4d..ca73168389 100644
+index a1973a9c64..9a4e5ad6f1 100644
 --- a/apps/desktop/scripts/desktop-auto-update-environment.mjs
 +++ b/apps/desktop/scripts/desktop-auto-update-environment.mjs
-@@ -22,7 +22,7 @@ const UPDATE_ENVIRONMENTS = {
+@@ -33,7 +33,7 @@ const UPDATE_ENVIRONMENTS = {
    },
  }
  
@@ -38,7 +38,7 @@ index 464d079b4d..ca73168389 100644
  
  /**
   * Resolve the update deployment, defaulting local release work to test.
-@@ -41,7 +41,7 @@ export function resolveDesktopAutoUpdateEnvironment(env) {
+@@ -52,7 +52,7 @@ export function resolveDesktopAutoUpdateEnvironment(env) {
   * Resolve one supported platform and architecture to its update directory.
   * @param {NodeJS.Platform} platform - Target Node.js platform.
   * @param {string} arch - Target Node.js architecture.
@@ -47,7 +47,7 @@ index 464d079b4d..ca73168389 100644
   */
  export function resolveDesktopAutoUpdateTarget(platform, arch) {
    const os = platform === 'darwin' ? 'mac' : platform === 'win32' ? 'win' : platform
-@@ -54,7 +54,7 @@ export function resolveDesktopAutoUpdateTarget(platform, arch) {
+@@ -65,7 +65,7 @@ export function resolveDesktopAutoUpdateTarget(platform, arch) {
  
  /**
   * Return the local completion record filename for one packaged target.
@@ -56,29 +56,29 @@ index 464d079b4d..ca73168389 100644
   * @returns {string} Filename stored beside electron-builder artifacts.
   */
  export function desktopBuildRecordFilename(target) {
-@@ -124,7 +124,7 @@ function httpsOrigin(value, name) {
+@@ -137,7 +137,7 @@ function httpsOrigin(value, name) {
   * @param {NodeJS.ProcessEnv} env - Packaging or upload environment.
   * @param {NodeJS.Platform} platform - Target Node.js platform.
   * @param {string} arch - Target Node.js architecture.
-- * @returns {{ environment: 'test' | 'production', target: 'mac-arm64' | 'mac-x64' | 'win-x64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string }} Resolved updater configuration.
-+ * @returns {{ environment: 'test' | 'production', target: 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string }} Resolved updater configuration.
+- * @returns {{ environment: 'test' | 'production', channel: 'nightly' | 'latest', target: 'mac-arm64' | 'mac-x64' | 'win-x64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string }} Resolved updater configuration.
++ * @returns {{ environment: 'test' | 'production', channel: 'nightly' | 'latest', target: 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string }} Resolved updater configuration.
   * @throws {Error} When the test deployment lacks a valid HTTPS origin or a 32-character lowercase hexadecimal release ID.
   */
  export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
-@@ -161,7 +161,7 @@ export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
+@@ -176,7 +176,7 @@ export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
   * @param {NodeJS.ProcessEnv} env - Upload environment.
   * @param {NodeJS.Platform} platform - Target Node.js platform.
   * @param {string} arch - Target Node.js architecture.
-- * @returns {{ environment: 'test' | 'production', target: 'mac-arm64' | 'mac-x64' | 'win-x64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string, bucket: string, secretIdEnvName: string, secretKeyEnvName: string }} Resolved upload configuration.
-+ * @returns {{ environment: 'test' | 'production', target: 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string, bucket: string, secretIdEnvName: string, secretKeyEnvName: string }} Resolved upload configuration.
+- * @returns {{ environment: 'test' | 'production', channel: 'nightly' | 'latest', target: 'mac-arm64' | 'mac-x64' | 'win-x64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string, bucket: string, secretIdEnvName: string, secretKeyEnvName: string }} Resolved upload configuration.
++ * @returns {{ environment: 'test' | 'production', channel: 'nightly' | 'latest', target: 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string, bucket: string, secretIdEnvName: string, secretKeyEnvName: string }} Resolved upload configuration.
   * @throws {Error} When the selected deployment lacks a bucket or valid updater configuration.
   */
  export function resolveDesktopUploadConfig(env, platform, arch) {
 diff --git a/apps/desktop/scripts/desktop-build-paths.d.mts b/apps/desktop/scripts/desktop-build-paths.d.mts
-index 9a8e408ed1..d366e9edb5 100644
+index c7b8173ca1..f65f7ae7b1 100644
 --- a/apps/desktop/scripts/desktop-build-paths.d.mts
 +++ b/apps/desktop/scripts/desktop-build-paths.d.mts
-@@ -43,7 +43,7 @@ export function desktopTargetBuildPaths(target: DesktopAutoUpdateTarget): Deskto
+@@ -44,7 +44,7 @@ export function desktopTargetBuildPaths(target: DesktopAutoUpdateTarget): Deskto
   * @returns Platform and architecture of the prepared payload.
   */
  export function desktopTargetPlatform(target: DesktopAutoUpdateTarget): {
@@ -88,7 +88,7 @@ index 9a8e408ed1..d366e9edb5 100644
  }
  
 diff --git a/apps/desktop/scripts/desktop-build-paths.mjs b/apps/desktop/scripts/desktop-build-paths.mjs
-index 4f33e804c3..0fa96678c5 100644
+index e577b1d3fe..fcef0bbe52 100644
 --- a/apps/desktop/scripts/desktop-build-paths.mjs
 +++ b/apps/desktop/scripts/desktop-build-paths.mjs
 @@ -4,14 +4,14 @@ import { join, resolve } from 'node:path'
@@ -117,21 +117,22 @@ index 4f33e804c3..0fa96678c5 100644
  }
  
  function assertSupportedTarget(target) {
-@@ -69,7 +69,7 @@ export function desktopTargetBuildPaths(target) {
+@@ -70,8 +70,8 @@ export function desktopTargetBuildPaths(target) {
  export function desktopTargetPlatform(target) {
    assertSupportedTarget(target)
    return {
 -    platform: /** @type {'darwin' | 'win32'} */ (target === 'win-x64' ? 'win32' : 'darwin'),
-+    platform: /** @type {'darwin' | 'win32' | 'linux'} */ (target === 'win-x64' ? 'win32' : target.startsWith('linux-') ? 'linux' : 'darwin'),
 -    arch: /** @type {'arm64' | 'x64'} */ (target === 'mac-arm64' ? 'arm64' : 'x64'),
++    platform: /** @type {'darwin' | 'win32' | 'linux'} */ (target === 'win-x64' ? 'win32' : target.startsWith('linux-') ? 'linux' : 'darwin'),
 +    arch: /** @type {'arm64' | 'x64'} */ (target === 'mac-arm64' || target === 'linux-arm64' ? 'arm64' : 'x64'),
    }
  }
+ 
 diff --git a/apps/desktop/scripts/desktop-package-environment.d.mts b/apps/desktop/scripts/desktop-package-environment.d.mts
-index b0d7bc2dbe..c158004373 100644
+index 995c117d07..48364bdfec 100644
 --- a/apps/desktop/scripts/desktop-package-environment.d.mts
 +++ b/apps/desktop/scripts/desktop-package-environment.d.mts
-@@ -8,7 +8,7 @@
+@@ -17,7 +17,7 @@ export function localMacOSPackageEnvironment(environment?: NodeJS.ProcessEnv): N
   * @returns Isolated environment with file-owned release settings.
   */
  export function loadDesktopPackageEnvironment(
@@ -139,28 +140,28 @@ index b0d7bc2dbe..c158004373 100644
 +  platform: 'win32' | 'darwin' | 'linux',
    environment?: NodeJS.ProcessEnv,
    appRoot?: string,
- ): NodeJS.ProcessEnv
-@@ -22,6 +22,6 @@ export function loadDesktopPackageEnvironment(
+   options?: { unsigned?: boolean, prepareOnly?: boolean },
+@@ -32,6 +32,6 @@ export function loadDesktopPackageEnvironment(
   */
  export function validateDesktopPackageEnvironment(
    environment: NodeJS.ProcessEnv,
 -  target: { platform: 'win32' | 'darwin', arch: string },
 +  target: { platform: 'win32' | 'darwin' | 'linux', arch: string },
-   options?: { unsigned?: boolean, prepareOnly?: boolean },
+   options?: { unsigned?: boolean, prepareOnly?: boolean, skipNotarization?: boolean },
  ): void
 diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
-index 3addf3ff65..d9d47bb331 100644
+index 8116dea245..02f8ffb0ab 100644
 --- a/apps/desktop/scripts/desktop-package-environment.mjs
 +++ b/apps/desktop/scripts/desktop-package-environment.mjs
-@@ -27,7 +27,7 @@ const FILE_SETTINGS = ['DSH_DESKTOP_WINDOWS_CER_FILE', 'DSH_DESKTOP_WINDOWS_SIGN
-  * @returns {NodeJS.ProcessEnv} Isolated environment with file-owned release settings.
+@@ -44,7 +44,7 @@ export function localMacOSPackageEnvironment(environment = process.env) {
   */
- export function loadDesktopPackageEnvironment(platform, environment = process.env, appRoot = APP_ROOT) {
--  const path = join(appRoot, platform === 'win32' ? '.env.windows' : '.env.macos')
-+  const path = join(appRoot, platform === 'win32' ? '.env.windows' : platform === 'linux' ? '.env.linux' : '.env.macos')
-   let contents
-   try {
-     contents = readFileSync(path, 'utf8')
+ export function loadDesktopPackageEnvironment(platform, environment = process.env, appRoot = APP_ROOT, options = {}) {
+   const preset = environment.DSH_PACKAGING_PRESET
+-  let path = join(appRoot, platform === 'win32' ? '.env.windows' : '.env.macos')
++  let path = join(appRoot, platform === 'win32' ? '.env.windows' : platform === 'linux' ? '.env.linux' : '.env.macos')
+   if (preset !== undefined) {
+     if (preset !== 'test' && preset !== 'production') throw new Error('desktop package: preset must be test or production')
+     const root = environment.DSH_PACKAGING_CONFIG_DIR
 diff --git a/apps/desktop/scripts/desktop-toolchain-preflight.ts b/apps/desktop/scripts/desktop-toolchain-preflight.ts
 index ff855cfd09..08c8dc1fca 100644
 --- a/apps/desktop/scripts/desktop-toolchain-preflight.ts
@@ -184,10 +185,10 @@ index ff855cfd09..08c8dc1fca 100644
  ): Promise<void> {
    const failures = await probeDesktopToolchain(platform, environment)
 diff --git a/apps/desktop/scripts/desktop-upload-plan.ts b/apps/desktop/scripts/desktop-upload-plan.ts
-index 439a4fa6e1..54ad6aa5fd 100644
+index aa05966c4a..1685acc980 100644
 --- a/apps/desktop/scripts/desktop-upload-plan.ts
 +++ b/apps/desktop/scripts/desktop-upload-plan.ts
-@@ -21,6 +21,8 @@ const TARGETS = {
+@@ -20,6 +20,8 @@ const TARGETS = {
    'mac-arm64': { platform: 'darwin', arch: 'arm64', os: 'mac' },
    'mac-x64': { platform: 'darwin', arch: 'x64', os: 'mac' },
    'win-x64': { platform: 'win32', arch: 'x64', os: 'win' },
@@ -197,19 +198,18 @@ index 439a4fa6e1..54ad6aa5fd 100644
    readonly platform: NodeJS.Platform
    readonly arch: string
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 1fb787803c..17caff4ca0 100644
+index 4b9cd27a8d..e4db852695 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -59,7 +59,7 @@ export function createElectronBuilderConfig(
-     throw new Error('desktop package: DSH_DESKTOP_UNSIGNED must be 0 or 1')
+@@ -63,6 +63,7 @@ export function createElectronBuilderConfig(
+     throw new Error('desktop package: DSH_DESKTOP_MACOS_SKIP_NOTARIZATION must be 0 or 1')
    }
-   const unsigned = env.DSH_DESKTOP_UNSIGNED === '1'
--  if (unsigned && resolvedPlatform !== 'win32') throw new Error('desktop package: unsigned builds require Windows')
+   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
 +  if (unsigned && resolvedPlatform !== 'win32' && resolvedPlatform !== 'linux') throw new Error('desktop package: unsigned builds require Windows or Linux')
    const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
    const packagesWindows = resolvedPlatform === 'win32'
-   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
-@@ -99,14 +99,14 @@ export function createElectronBuilderConfig(
+   const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
+@@ -105,7 +106,7 @@ export function createElectronBuilderConfig(
    const packaged = resolveDesktopBuildCommit(env)
    return {
      appId,
@@ -217,26 +217,27 @@ index 1fb787803c..17caff4ca0 100644
 +    protocols: [{ name: 'AI Shell', schemes: ['dsh'] }],
      extraMetadata: {
        dshDesktopAppId: appId,
-       dshMandatoryUpdatePolicy: policy,
+       dshDesktopUpdateChannel: update?.channel ?? 'nightly',
+@@ -113,7 +114,7 @@ export function createElectronBuilderConfig(
        ...buildVersion === productVersion ? {} : { version: buildVersion },
        ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
      },
 -    productName: 'DeepSeek Harness',
 +    productName: 'AI Shell',
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
-     artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${unsigned ? '-unsigned' : ''}.\${ext}`,
-     directories: { output: unsigned ? buildPaths.unsignedArtifacts : buildPaths.artifacts },
-@@ -155,7 +155,7 @@ export function createElectronBuilderConfig(
-       identity: macOSSigning?.signingIdentity,
-       forceCodeSigning: true,
+     artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
+     directories: { output: output.directory },
+@@ -165,7 +166,7 @@ export function createElectronBuilderConfig(
+       identity: unsigned ? '-' : macOSSigning?.signingIdentity,
+       forceCodeSigning: !unsigned,
        hardenedRuntime: true,
 -      extendInfo: { NSMicrophoneUsageDescription: 'DeepSeek Harness uses your microphone to transcribe speech into message drafts.' },
 +      extendInfo: { NSMicrophoneUsageDescription: 'AI Shell uses your microphone to transcribe speech into message drafts.' },
        entitlements: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
        entitlementsInherit: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
-       // ASAR-unpacked native runtime files are pre-signed; PAK resources are sealed by their enclosing bundle.
+       // Prepared runtime files retain their signatures; PAK resources are sealed by their enclosing bundle.
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index 62f4fcbbb2..1a40cd2856 100644
+index be2f577e1b..c6e84fd366 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -47,14 +47,14 @@ const DESKTOP_UPLOAD_CREDENTIAL_ENV_NAMES = new Set([
@@ -278,28 +279,29 @@ index 62f4fcbbb2..1a40cd2856 100644
  }
  
  /**
-@@ -234,7 +248,7 @@ export function parseDesktopPackageInvocation(
+@@ -237,6 +251,7 @@ export function parseDesktopPackageInvocation(
    })
    if (positionals.length > 1) throw new Error('desktop package: expected at most one target')
    const name = positionals[0] ?? hostTargetName(hostPlatform, hostArch)
--  if (values.unsigned && name !== 'win-x64') throw new Error('desktop package: --unsigned requires win-x64')
 +  if (values.unsigned && name !== 'win-x64' && name !== 'linux-x64' && name !== 'linux-arm64') throw new Error('desktop package: --unsigned requires win-x64 or a linux target')
    if (values.unsigned && values['prepare-only']) throw new Error('desktop package: --unsigned cannot use --prepare-only')
-   const requestedBuildVersion = values['build-version']?.trim()
-   if (values['build-version'] !== undefined && (requestedBuildVersion === undefined || requestedBuildVersion === '')) {
-@@ -494,7 +508,11 @@ export async function packageTarget(
+   if (values['skip-notarization'] && (name === 'win-x64' || values.unsigned || values['prepare-only'])) {
+     throw new Error('desktop package: --skip-notarization requires a signed macOS build, without --prepare-only')
+@@ -520,8 +535,12 @@ export async function packageTarget(
        () => notarizeMacOS({ appPath, ...resolveMacOSNotarizationEnvironment(environment) }), undefined, undefined, proxyEvent)
    } else {
      await signedStage('artifacts', () => execute(desktopElectronBuilderArguments(target, invocation.directory), electronBuilderEnv))
--    await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts', ...(invocation.unsigned ? ['--unsigned'] : [])], targetEnv)
+-    await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts',
+-      ...(invocation.unsigned ? ['--unsigned'] : []), ...(invocation.skipNotarization ? ['--skip-notarization'] : [])], targetEnv)
 +    // Linux unsigned directory builds skip the packaged smoke: the wasm Office
 +    // engine resolution needs separate work and the artifact is usable without it.
 +    if (!(target.platform === 'linux' && invocation.unsigned && invocation.directory)) {
-+      await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts', ...(invocation.unsigned ? ['--unsigned'] : [])], targetEnv)
++      await execute(['exec', 'tsx', 'scripts/smoke-packaged-runtime.ts',
++        ...(invocation.unsigned ? ['--unsigned'] : []), ...(invocation.skipNotarization ? ['--skip-notarization'] : [])], targetEnv)
 +    }
    }
-   if (!invocation.directory && !invocation.unsigned) writeReleaseRecord(target, electronBuilderEnv, buildPaths.artifacts)
-   if (journal) recordPackagingEvent(journal, { type: 'artifacts', directory: buildPaths.artifacts })
+   if (!invocation.directory && !invocation.unsigned && !invocation.skipNotarization) {
+     writeReleaseRecord(target, electronBuilderEnv, buildPaths.artifacts)
 diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
 index d2b9e14200..ad60996b4a 100644
 --- a/apps/desktop/scripts/prepare-cli.ts
@@ -318,52 +320,42 @@ index d2b9e14200..ad60996b4a 100644
 +  if (platform !== 'win32') chmodSync(command, 0o755)
  }
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index 442e01757e..7d2d601a17 100644
+index 9de39d3ff2..e6b87ccea6 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -41,7 +41,7 @@ const STORE_ROOT = join(BUILD_ROOT, 'store')
+@@ -43,7 +43,7 @@ const STORE_ROOT = join(BUILD_ROOT, 'store')
  const RUNTIME_ROOT = BUILD_PATHS.runtime
  const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
  const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
 -const NODE = join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : 'Electron.app/Contents/MacOS/Electron')
 +const NODE = join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
- const PNPM = join(RUNTIME_ROOT, 'pnpm', 'bin', 'pnpm.mjs')
+ const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
  
  function manifestVersion(path: string, subject: string): string {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 1b88f091bc..a92135f35e 100644
+index ba92fef0e6..99cca49faf 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -31,7 +31,7 @@ function preparePnpm(): string {
- async function main(): Promise<void> {
-   const { values } = parseArgs({ options: { 'defer-primary-runtime-smoke': { type: 'boolean', default: false } } })
-   const target = resolveDesktopBuildTarget()
--  const platform = target.startsWith('mac-') ? 'darwin' : 'win32'
-+  const platform = target.startsWith('mac-') ? 'darwin' : target.startsWith('linux-') ? 'linux' : 'win32'
-   const arch = target.endsWith('arm64') ? 'arm64' : 'x64'
-   const require = createRequire(import.meta.url)
-   const { version } = require('electron/package.json') as { version: string }
-@@ -39,7 +39,7 @@ async function main(): Promise<void> {
+@@ -27,7 +27,7 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
      () => downloadArtifact({ version, platform, arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads }))
    rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
 -  const executable = join(BUILD_PATHS.electron, platform === 'win32' ? 'electron.exe' : 'Electron.app/Contents/MacOS/Electron')
 +  const executable = join(BUILD_PATHS.electron, platform === 'win32' ? 'electron.exe' : platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
-   const nodeVersion = execFileSync(executable, ['-p', 'process.versions.node'], {
+   return execFileSync(executable, ['-p', 'process.versions.node'], {
      encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
    }).trim()
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 106830b5ad..2d37b6d1df 100644
+index 6c3c12c857..82b55cb035 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
-@@ -11,12 +11,16 @@ const paths = resolveDesktopTargetBuildPaths()
- const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default: false } }, allowPositionals: false })
+@@ -11,11 +11,16 @@ const paths = resolveDesktopTargetBuildPaths()
+ const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default: false }, 'skip-notarization': { type: 'boolean', default: false } }, allowPositionals: false })
  const target = resolveDesktopBuildTarget()
  const windows = target === 'win-x64'
--if (values.unsigned && !windows) throw new Error('desktop smoke: unsigned artifacts require Windows')
 +const linux = target === 'linux-x64' || target === 'linux-arm64'
 +if (values.unsigned && !windows && !linux) throw new Error('desktop smoke: unsigned artifacts require Windows or Linux')
- const artifacts = values.unsigned ? paths.unsignedArtifacts : paths.artifacts
+ const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skipNotarization: values['skip-notarization'] }).directory
  const application = windows ? join(artifacts, 'win-unpacked')
 -  : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
 -const resources = join(application, windows ? 'resources' : 'Resources')
@@ -377,8 +369,43 @@ index 106830b5ad..2d37b6d1df 100644
  const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
    resolveDesktopPackageTarget(target))
  if (windows && !values.unsigned) await verifyWindowsCode(application)
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 2afdfd7194..ad5f2e3969 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -441,7 +441,7 @@ async function main(): Promise<void> {
+     return next.promise
+   }
+   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
+-    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin')
++    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin')
+   const backend = new DesktopBackendController((onFailure) => {
+     const hostInspectPort = developmentHostInspectPort(development)
+     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
+@@ -932,7 +932,7 @@ async function main(): Promise<void> {
+   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
+     : join(process.resourcesPath, 'icon.png')
+   app.setAboutPanelOptions({
+-    applicationName: 'DeepSeek Harness',
++    applicationName: 'AI Shell',
+     applicationVersion: app.getVersion(),
+     // The release has no separate build number; omit Electron's bundle version.
+     version: '',
+@@ -1300,10 +1300,10 @@ async function main(): Promise<void> {
+         () => mandatoryUI?.confirmationWindow ?? currentDialogWindow(),
+         (event) => { console.info(`desktop policy authentication: ${event}`); updateJournal?.action(`policy-login-${event}`) })
+     }
+-    if (!['win32', 'darwin'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch)) throw new Error('desktop policy: unsupported platform')
++    if (!['win32', 'darwin', 'linux'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch)) throw new Error('desktop policy: unsupported platform')
+     let wasBlocking = false
+     mandatoryPolicy = new DesktopMandatoryUpdatePolicy(policyConfig, {
+-      platform: process.platform as 'win32' | 'darwin', arch: process.arch as 'x64' | 'arm64',
++      platform: process.platform as 'win32' | 'darwin' | 'linux', arch: process.arch as 'x64' | 'arm64',
+       channel: updateChannel,
+       bundledDshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion(),
+     }, (state) => {
 diff --git a/apps/desktop/src/mandatory-update-policy.ts b/apps/desktop/src/mandatory-update-policy.ts
-index 27fd51bd44..55cefa154f 100644
+index 92168a7ea3..3826d3b872 100644
 --- a/apps/desktop/src/mandatory-update-policy.ts
 +++ b/apps/desktop/src/mandatory-update-policy.ts
 @@ -5,7 +5,7 @@ import { platformClientHeaders, type AccountClientMetadata } from '@deepseek-ai/
@@ -389,7 +416,7 @@ index 27fd51bd44..55cefa154f 100644
 +  readonly platform: 'win32' | 'darwin' | 'linux'
    readonly bundledDshVersion: string
    readonly arch: 'x64' | 'arm64'
- }
+   readonly channel: 'nightly' | 'latest'
 diff --git a/apps/desktop/src/platform-view.ts b/apps/desktop/src/platform-view.ts
 index ce759c61b1..018a3440c4 100644
 --- a/apps/desktop/src/platform-view.ts
@@ -404,7 +431,7 @@ index ce759c61b1..018a3440c4 100644
    /** @param next - private Host credentials; identity enrichment preserves an already open temporary document. */
    setSession(next: PlatformSession | null): void {
 diff --git a/packages/credentials/deepseek-account-platform/src/index.ts b/packages/credentials/deepseek-account-platform/src/index.ts
-index 382cd41dcf..690c84f442 100644
+index 0319a553c3..8a63be5131 100644
 --- a/packages/credentials/deepseek-account-platform/src/index.ts
 +++ b/packages/credentials/deepseek-account-platform/src/index.ts
 @@ -24,7 +24,7 @@ export interface Config {
@@ -435,10 +462,10 @@ index 382cd41dcf..690c84f442 100644
    private readonly accountRequestHeaders: Record<string, string>
    private readonly requestTimeout: number
 diff --git a/packages/credentials/deepseek-account-platform/tests/account.spec.ts b/packages/credentials/deepseek-account-platform/tests/account.spec.ts
-index 938a6f30c0..0e21a09233 100644
+index 359126b30d..2f0aab25b5 100644
 --- a/packages/credentials/deepseek-account-platform/tests/account.spec.ts
 +++ b/packages/credentials/deepseek-account-platform/tests/account.spec.ts
-@@ -956,7 +956,7 @@ it('derives the client headers independently for profile, balance, and logout ca
+@@ -958,7 +958,7 @@ it('derives the client headers independently for profile, balance, and logout ca
  
  it('rejects unsupported native desktop platforms in configuration', () => {
    // @ts-expect-error Configuration files can name unsupported operating systems.
@@ -448,10 +475,10 @@ index 938a6f30c0..0e21a09233 100644
  
  it('retains successful profile data on current failure only for the same credential', async () => {
 diff --git a/packages/credentials/deepseek-account/src/index.ts b/packages/credentials/deepseek-account/src/index.ts
-index 8fd19ecc33..f867b21b39 100644
+index 20b0a8b81d..99bd9ea6d6 100644
 --- a/packages/credentials/deepseek-account/src/index.ts
 +++ b/packages/credentials/deepseek-account/src/index.ts
-@@ -140,7 +140,7 @@ export function mergePlatformCookies(base: string, override: string): string {
+@@ -141,7 +141,7 @@ export function mergePlatformCookies(base: string, override: string): string {
   * @param platform - Operating system supplied by the desktop composition.
   * @returns Platform request headers shared by account and update-policy clients.
   */
@@ -460,7 +487,7 @@ index 8fd19ecc33..f867b21b39 100644
    if (platform === null) return {}
    return { 'x-client-platform': platform === 'win32' ? 'desktop-win' : 'desktop-mac' }
  }
-@@ -151,7 +151,7 @@ export function desktopClientHeaders(platform: 'darwin' | 'win32' | null): Recor
+@@ -152,7 +152,7 @@ export function desktopClientHeaders(platform: 'darwin' | 'win32' | null): Recor
   * @param client - identity of the requesting UI for this call.
   * @returns the five client headers; the bundle ID is intentionally empty.
   */
@@ -469,38 +496,3 @@ index 8fd19ecc33..f867b21b39 100644
    return {
      'x-client-bundle-id': '',
      'x-client-platform': 'web',
-diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index b4b8153b7f..46d9bc8332 100644
---- a/apps/desktop/src/main.ts
-+++ b/apps/desktop/src/main.ts
-@@ -438,7 +444,7 @@ async function main(): Promise<void> {
-     return next.promise
-   }
-   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
--    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin')
-+    () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin')
-   const backend = new DesktopBackendController((onFailure) => {
-     const hostInspectPort = developmentHostInspectPort(development)
-     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
-@@ -925,7 +931,7 @@ async function main(): Promise<void> {
-   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
-     : join(process.resourcesPath, 'icon.png')
-   app.setAboutPanelOptions({
--    applicationName: 'DeepSeek Harness',
-+    applicationName: 'AI Shell',
-     applicationVersion: app.getVersion(),
-     // The release has no separate build number; omit Electron's bundle version.
-     version: '',
-@@ -1294,10 +1306,10 @@ async function main(): Promise<void> {
-         () => mandatoryUI?.confirmationWindow ?? currentDialogWindow(),
-         (event) => { console.info(`desktop policy authentication: ${event}`); updateJournal?.action(`policy-login-${event}`) })
-     }
--    if (!['win32', 'darwin'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch)) throw new Error('desktop policy: unsupported platform')
-+    if (!['win32', 'darwin', 'linux'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch)) throw new Error('desktop policy: unsupported platform')
-     let wasBlocking = false
-     mandatoryPolicy = new DesktopMandatoryUpdatePolicy(policyConfig, {
--      platform: process.platform as 'win32' | 'darwin', arch: process.arch as 'x64' | 'arm64',
-+      platform: process.platform as 'win32' | 'darwin' | 'linux', arch: process.arch as 'x64' | 'arm64',
-       bundledDshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion(),
-     }, (state) => {
-       if (state.error !== 'authentication-required') policyAuthenticationQueued = false

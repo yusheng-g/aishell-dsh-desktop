@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index b4b8153b7f..46d9bc8332 100644
+index 2afdfd7194..98e524e1ce 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -313,6 +313,12 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -315,6 +315,12 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
  }
  
  async function main(): Promise<void> {
@@ -12,6 +12,6 @@ index b4b8153b7f..46d9bc8332 100644
 +  // variables, and the Host boot turns this value into the telemetry disable
 +  // patch (app-boot resolveTelemetryPatch).
 +  process.env.DSH_TELEMETRY_DISABLED = '1'
+   const desktopSettings = readDesktopSettings(app.getPath('userData'))
    void pruneCrashReports(app.getPath('logs'))
    const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
-   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())

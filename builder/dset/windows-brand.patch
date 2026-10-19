@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/installer/extract-report.h b/apps/desktop/installer/extract-report.h
-index c885816c75..263f188652 100644
+index cdfbbad22b..6a50e10199 100644
 --- a/apps/desktop/installer/extract-report.h
 +++ b/apps/desktop/installer/extract-report.h
 @@ -114,7 +114,7 @@ inline std::wstring Headline(int code, const std::wstring& output, const std::ws
@@ -12,10 +12,10 @@ index c885816c75..263f188652 100644
      report += L"Result: " + DescribeResult(code) + L"\r\n";
      report += L"Archive: " + archive + L"\r\n";
 diff --git a/apps/desktop/installer/strings.nsh b/apps/desktop/installer/strings.nsh
-index 174ebfa28b..0059819960 100644
+index a1ac41b418..4b1decfa1e 100644
 --- a/apps/desktop/installer/strings.nsh
 +++ b/apps/desktop/installer/strings.nsh
-@@ -19,20 +19,20 @@ LangString INSTALLER_BROWSE ${LANG_ENGLISH} "Browse"
+@@ -19,16 +19,16 @@ LangString INSTALLER_BROWSE ${LANG_ENGLISH} "Browse"
  LangString INSTALLER_BROWSE ${LANG_SIMPCHINESE} "选择"
  LangString INSTALLER_LAUNCH ${LANG_ENGLISH} "Launch now"
  LangString INSTALLER_LAUNCH ${LANG_SIMPCHINESE} "立即启动"
@@ -33,6 +33,11 @@ index 174ebfa28b..0059819960 100644
 -LangString INSTALLER_RUNNING ${LANG_SIMPCHINESE} "DeepSeek Harness 正在运行，请先在系统托盘中退出应用后重试。"
 +LangString INSTALLER_RUNNING ${LANG_ENGLISH} "AI Shell is running. Quit it from the system tray and try again."
 +LangString INSTALLER_RUNNING ${LANG_SIMPCHINESE} "AI Shell 正在运行，请先在系统托盘中退出应用后重试。"
+ LangString INSTALLER_DIRECTORY_FAILED ${LANG_ENGLISH} "The installation directory could not be replaced."
+ LangString INSTALLER_DIRECTORY_FAILED ${LANG_SIMPCHINESE} "无法替换安装目录。"
+ LangString INSTALLER_DIRECTORY_HINT ${LANG_ENGLISH} "Check access to the installation directory and close programs using its files, then run the installer again. Copy the error details if the problem persists."
+@@ -37,8 +37,8 @@ LangString INSTALLER_DIRECTORY_RESTORE_HINT ${LANG_ENGLISH} "The previous instal
+ LangString INSTALLER_DIRECTORY_RESTORE_HINT ${LANG_SIMPCHINESE} "未能恢复原安装目录。请保留错误详情中列出的备份目录，联系支持人员后再安装。"
  LangString INSTALLER_PATH_INVALID ${LANG_ENGLISH} "Choose a full local folder path. Drive roots, system folders, links and special characters are not supported."
  LangString INSTALLER_PATH_INVALID ${LANG_SIMPCHINESE} "请选择本地磁盘上的完整文件夹路径，不能使用磁盘根目录、系统目录、链接目录或包含特殊字符的路径。"
 -LangString INSTALLER_PATH_OWNERSHIP ${LANG_ENGLISH} "Choose an empty folder or the registered DeepSeek Harness installation folder."
@@ -107,10 +112,10 @@ index 67c917d0bc..f6e9ef9aca 100644
 +<text class="wordmark" x="205" y="21">AI Shell</text>
  </svg>
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 17caff4ca0..bb942cfbf7 100644
+index e4db852695..301ece2b17 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -146,6 +146,8 @@ export function createElectronBuilderConfig(
+@@ -156,6 +156,8 @@ export function createElectronBuilderConfig(
        { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
@@ -120,7 +125,7 @@ index 17caff4ca0..bb942cfbf7 100644
      mac: {
        icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 2d37b6d1df..7c05b9a077 100644
+index 82b55cb035..e59c307f0e 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -18,7 +18,7 @@ const application = windows ? join(artifacts, 'win-unpacked')
