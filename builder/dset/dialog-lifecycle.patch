@@ -1,3 +1,49 @@
+diff --git a/apps/desktop/src/update-dialog.ts b/apps/desktop/src/update-dialog.ts
+index 8f263ca38e..ef7cd0fd3a 100644
+--- a/apps/desktop/src/update-dialog.ts
++++ b/apps/desktop/src/update-dialog.ts
+@@ -113,7 +113,19 @@ export class DesktopUpdateDialog {
+       window.once('closed', failed)
+       window.webContents.on('will-navigate', (event, url) => { if (url !== page) event.preventDefault() })
+       window.webContents.once('render-process-gone', failed)
+-      void window.loadURL(page).catch(failed)
++      // AI Shell distribution (D16 dialog-visibility guard, 2026-10-16): a
++      // dialog whose page never reaches ready-to-show stays an INVISIBLE
++      // frameless modal — it swallows the parent's input (menu, shortcuts,
++      // the close button) with nothing on screen to dismiss (field-
++      // diagnosed via CDP: the update-dialog.html target lingered as a
++      // live hidden page after "nothing appeared"; about and check both
++      // dead until restart). Load failure now has a hard deadline: when
++      // neither loaded nor failed within 10s, treat as failed — cancel the
++      // prompt, close the window, unblock the parent.
++      const visibilityDeadline = setTimeout(failed, 10_000)
++      window.once('ready-to-show', () => { clearTimeout(visibilityDeadline) })
++      window.once('show', () => { clearTimeout(visibilityDeadline) })
++      void window.loadURL(page).catch(() => { clearTimeout(visibilityDeadline); failed() })
+     })
+   }
+ 
+@@ -136,10 +148,18 @@ export class DesktopUpdateDialog {
+     const window = this.window
+     this.window = undefined
+     this.parent = undefined
++    // AI Shell distribution (D15, 2026-10-16): try a graceful close() first —
++    // it runs the real close lifecycle (emits closed, so the overlay's input
++    // blocker releases) — and destroy() only as the fallback for a window
++    // that never became visible. A bare destroy() bypassed closed on the
++    // OK-dismissal path and left the parent's input blocked (field-diagnosed:
++    // menu/shortcuts/close-button dead until restart).
++    // (Windows modality release preserved from the official form: hiding a
++    // visible window first also releases Windows modality.)
+     if (window !== undefined && !window.isDestroyed()) {
+-      // Release Windows modality before destruction so another application cannot become active.
+       if (process.platform === 'win32' && window.isVisible()) window.hide()
+-      window.destroy()
++      if (window.isVisible()) window.close()
++      else window.destroy()
+     }
+   }
+ 
 diff --git a/apps/desktop/src/update-overlay.ts b/apps/desktop/src/update-overlay.ts
 index 7706982641..9b72367f63 100644
 --- a/apps/desktop/src/update-overlay.ts
@@ -49,46 +95,3 @@ index 7706982641..9b72367f63 100644
      window.setMenu(null)
      window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
      return window
-diff --git a/apps/desktop/src/update-dialog.ts b/apps/desktop/src/update-dialog.ts
-index 249294f8ae..50cb1f3ef7 100644
---- a/apps/desktop/src/update-dialog.ts
-+++ b/apps/desktop/src/update-dialog.ts
-@@ -113,7 +113,19 @@ export class DesktopUpdateDialog {
-       window.once('closed', failed)
-       window.webContents.on('will-navigate', (event, url) => { if (url !== page) event.preventDefault() })
-       window.webContents.once('render-process-gone', failed)
--      void window.loadURL(page).catch(failed)
-+      // AI Shell distribution (D16 dialog-visibility guard, 2026-10-16): a
-+      // dialog whose page never reaches ready-to-show stays an INVISIBLE
-+      // frameless modal — it swallows the parent's input (menu, shortcuts,
-+      // the close button) with nothing on screen to dismiss (field-
-+      // diagnosed via CDP: the update-dialog.html target lingered as a
-+      // live hidden page after "nothing appeared"; about and check both
-+      // dead until restart). Load failure now has a hard deadline: when
-+      // neither loaded nor failed within 10s, treat as failed — cancel the
-+      // prompt, close the window, unblock the parent.
-+      const visibilityDeadline = setTimeout(failed, 10_000)
-+      window.once('ready-to-show', () => { clearTimeout(visibilityDeadline) })
-+      window.once('show', () => { clearTimeout(visibilityDeadline) })
-+      void window.loadURL(page).catch(() => { clearTimeout(visibilityDeadline); failed() })
-     })
-   }
- 
-@@ -136,7 +148,16 @@ export class DesktopUpdateDialog {
-     const window = this.window
-     this.window = undefined
-     this.parent = undefined
--    if (window !== undefined && !window.isDestroyed()) window.destroy()
-+    // AI Shell distribution (D15, 2026-10-16): try a graceful close() first —
-+    // it runs the real close lifecycle (emits closed, so the overlay's input
-+    // blocker releases) — and destroy() only as the fallback for a window
-+    // that never became visible. A bare destroy() bypassed closed on the
-+    // OK-dismissal path and left the parent's input blocked (field-diagnosed:
-+    // menu/shortcuts/close-button dead until restart).
-+    if (window !== undefined && !window.isDestroyed()) {
-+      if (window.isVisible()) window.close()
-+      else window.destroy()
-+    }
-   }
- 
-   private owned(event: IpcMainInvokeEvent): void {
