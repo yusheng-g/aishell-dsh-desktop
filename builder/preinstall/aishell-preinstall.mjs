@@ -163,7 +163,17 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   // only inside this profile): the official web bundles' rows and the shared
   // pnpm store stay untouched, so a repin never re-downloads or re-links
   // anything official.
-  for (const scope of AISHELL_SCOPES) {
+  // Base-upgrade widening (alpha.30→.31, found live on a VMware host): the
+  // @deepseek-ai/* rows are profile symlinks into .aishell/.official-tree/
+  // <base-version>/, and a base bump materializes a NEW version directory —
+  // pnpm's offline install sees the existing links "satisfy" the same '*'
+  // specs and skips re-linking them, leaving the profile half-old
+  // (dsh-system-prompt -> old tree) and half-new (dsh-fs -> new tree). The
+  // stale dsh-system-prompt then fails to provide systemPrompt and the whole
+  // Host boot deadlocks on 18 waiting plugins. Removing the @deepseek-ai
+  // scope's rows too forces the re-link against the freshly materialized
+  // tree; the copy cost is trivial (symlinks) and the pnpm store is untouched.
+  for (const scope of [...AISHELL_SCOPES, '@deepseek-ai/']) {
     rmSync(join(profileDir, 'node_modules', scope), { recursive: true, force: true })
   }
   // The profile lockfile: delete it so the offline install re-resolves the
