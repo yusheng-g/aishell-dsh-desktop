@@ -1,0 +1,92 @@
+# Base-Upgrade Law — 底座升级的法定流程(任何会话/任何人)
+
+Scope: 任何把 `builder/dset/apply.sh` 的 TAG / `builder/cli.mjs` 的默认
+base / `builder/dset/MANIFEST.md` 头部换到新官方 tag 的任务(即"底座
+升级")。本文是施工合同——**底座升级未走完本流程的产物禁止上 OBS**。
+
+## 0. 为什么有这部法
+
+2026-10-19 的 alpha.30 → alpha.31(rc.2 底座)现场事故:电池全绿
+的产物,真人 VMware 升级后 Host 启动死锁(18 插件等 systemPrompt)。
+根因:profile 的 `@deepseek-ai/*` 符号链接指向
+`.aishell/.official-tree/<旧底座版本>/`,pnpm 离线安装看到旧链接满足
+同 `'*'` 规格就跳过重链,profile 半新半旧。**电池盲区:全链验证永远
+全新 HOME,"升级保留 HOME"路径自动化从未走过。**修复(8f09bd03)
+只堵了已发现的一个口子;本法定义的是**结构性防线**,防的是下一类
+"底座变了而某处还指着旧底座"的坑。
+
+## 1. 升级面清单(底座升级的改动面 = D-set 补丁 + 这些)
+
+底座升级不只是 rebase 补丁。**自有代码面**必须逐项过:
+
+| 面 | 位置 | 检查什么 |
+|---|---|---|
+| D-set 补丁 | `builder/dset/*.patch` | 按 dset-patch-law rebase |
+| preinstall | `builder/preinstall/aishell-preinstall.mjs` | **一切 runtime 路径拼接**(pnpm/node 入口、primary-runtime 布局、asar 内树)——官方挪目录不会通知你 |
+| launcher/wrapper | `builder/launcher/*` | 二进制名、runtime 布局引用 |
+| update 链 | `builder/update/*.mjs` | asar 路径、版本比较语义 |
+| install 链 | `builder/install/*` | unpacked 布局假设 |
+| verify 电池 | `builder/verify/verify.sh` | 官方 stdout 格式变化("dsh web: http" 等 grep 锚点)、asar 树布局假设 |
+
+**施工动作:底座 tag 切换后,`grep -rn "runtime\|asar\|primary-runtime" builder/{preinstall,launcher,update,install,verify}/` 逐条人审**——rc.2 那轮 preinstall 的 pnpm 路径就是这么漏的(电池才抓到,代价一轮)。
+
+## 2. 升级路径必须进电池(结构性防线,缺一不可)
+
+发布前必须有一条**真实 HOME 保留**的升级腿,四选一(推荐 A):
+
+- **A. verify.sh --previous <旧版 unpacked>**:旧版应用先启动 seed
+  profile → 新应用在同一 HOME 启动 → Host ready 即绿。release.sh
+  的 `battery` 子命令应把它接进默认流程(现状:--update 有、
+  --previous 无人调用,盲区即在此)。
+- B. 手工等价序列(见 §3 的复现脚本)。
+- C. 真机升级测试(用户/同事机器)——最终裁决,但不能替代 A/B。
+- D. 电池新 HOME 全绿 + 明示记录"升级腿本轮未跑"——**仅在旧
+  HOME 形态与本版完全同代时可用**(payload digest 未变且底座未变,
+  即纯版本戳 bump;与 runbook 的 --skip-battery 同一裁量级别)。
+
+**判定标准:升级腿的产物必须用与本轮发布同一 sha 的包跑出 Host
+ready。**
+
+## 3. 手工升级腿(五分钟,任何机器)
+
+```bash
+# 旧版 seed(上一版的 unpacked,或公网拉回解包)
+HOME=/tmp/upg-test <旧版>/linux-unpacked/@deepseek-aidsh-desktop \
+  --no-sandbox --disable-gpu &   # 等它打出 dsh web: http 后关掉
+# 新版同 HOME 启动 —— 唯一判定
+HOME=/tmp/upg-test <新版>/linux-unpacked/@deepseek-aidsh-desktop \
+  --no-sandbox --disable-gpu 2>&1 | grep -m1 "dsh web: http" \
+  && echo UPGRADE-LEG-GREEN || echo UPGRADE-LEG-RED
+```
+
+RED 时第一证物:`~/.config/@deepseek-ai/dsh-desktop/logs/crash-*-host.log`
++ profile 链接审计
+`ls -la ~/.aishell/profiles/*/node_modules/@deepseek-ai/ | grep -c <新底座版本>`
+(应为全部;混指旧版本 = 本法 §0 同族缺陷)。
+
+## 4. 同事在自己电脑上升级的 SOP(终端用户视角)
+
+底座升级版发布后,普通升级用户**什么都不用做**——修复后的
+preinstall 在启动时自动清旧链重装。**但发布方**(你/任何会话)必须:
+
+1. §2 的升级腿绿了才允许 `release.sh publish` 动 latest;
+2. 版本目录预传(测试)时,在发布说明里写明"升级腿已跑/未跑";
+3. 升级腿 RED 的包**必须从版本目录撤下**(hcloud obs rm),防
+   pinned-channel 用户撞上。
+
+## 5. 错误矩阵
+
+| 条件 | 预期 |
+|---|---|
+| 底座升级未跑升级腿就 publish | 流程违规(§2),回滚发布 |
+| 升级腿日志混指旧树(`grep -c <新版本>` ≠ 链接总数) | 本法 §0 同族缺陷,preinstall 清理范围再扩 |
+| verify.sh update 场景(feed 流)绿但 --previous 腿 RED | 以 --previous 为准——feed 流不覆盖 HOME 保留 |
+| 官方 tag 大版本(0.3) | 本法全流程 + payload peers 重切 + 插件仓 PR 先行 |
+
+## 6. 与既有规范的关系
+
+- dset-patch-law:补丁怎么 rebase——本法的 §1 第一步。
+- release-pipeline(battery/publish 闸):本法的 §2 是它电池腿的
+  **新增必选项**(底座升级类发布)。
+- runbook 的 --skip-battery 裁量:不适用底座升级,§2 的 D 档是
+  更窄的例外(payload 与底座均未变的纯戳 bump)。

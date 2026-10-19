@@ -1,0 +1,137 @@
+# Release Pipeline (release.sh) — Code-Spec
+
+> The unified release entry point: `builder/release/release.sh`, five
+> subcommands wrapping the existing chain (cli.mjs / verify.sh /
+> refresh-feeds.sh / hcloud obs / curl). Wrap-only law: the script CALLS
+> those tools, never modifies them. Operations walkthrough for humans:
+> [docs/release-runbook.md](../../../docs/release-runbook.md) — this spec
+> is the executable contract for anyone extending or auditing the script.
+
+---
+
+## 1. Scope / Trigger
+
+- Task 10-18-unified-release-script (born from the A3 marathon: 23 alphas
+  in three days, every new session paid an exploration tax; upload /
+  self-check / release-record steps had no script at all).
+- This spec applies whenever someone edits `builder/release/release.sh`
+  or scripts that wrap the release chain. The script encodes field-trap
+  knowledge as hard gates; changing a gate changes release safety.
+
+## 2. Signatures
+
+```
+bash builder/release/release.sh <subcommand> [flags]
+
+check              no version argument
+build <V>          [--target X] [--fast|--full] [--force]
+battery <V>        [--target X]
+publish <V>        [--target X] [--yes]
+all <V>            [--target X] [--skip-battery] [--yes] [--fast] [--force]
+
+--target <linux-x64|linux-arm64|win-x64>   default linux-x64
+-h | --help                                usage, exit 2
+```
+
+Exit codes: `0` green / manual-mode print; `1` guarded failure (red gate,
+bad precondition); `2` usage error (unknown flag, unknown subcommand,
+missing/misplaced version argument).
+
+## 3. Contracts
+
+Fixed constants (deliberately NOT derived at runtime — they ARE the
+release law; changing one is a release decision, not a refactor):
+
+| Constant | Value | Reality anchor |
+|---|---|---|
+| `PINNED_TAG` | `dsh-v0.2.1-alpha.1` | builder/dset/apply.sh TAG |
+| `OFFICIAL_BASE_VERSION` | `0.2.1-alpha.1` | packaged asar manifest `version` — the DIST version lives ONLY in `resources/aishell-version` |
+| `KEEP_WORKTREE` | `<dist-repo>/../aishell-base-worktree` | cli.mjs DEFAULT_KEEP |
+| `BASE_REPO` | `<dist-repo>/../deepseek-harness` | cli.mjs default baseRepo |
+| `OBS_BUCKET` / `OBS_PUBLIC` | `obs://aishell/pkg` / `https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg` | refresh-feeds.sh, install.sh |
+| `BATTERY_ROOT` | `/tmp/aishell-release-battery` | fixed path; RED runs leave it for post-mortem, GREEN removes it |
+
+- Artifact names: `ai-shell-{linux-x64,linux-arm64}.tar.gz`,
+  `ai-shell-win-x64-setup.exe`; sidecar format `<sha256>  <name>`.
+- Stand-in shape (battery): `<root>/pkg/<V>/` + `<root>/pkg/latest/`
+  each carrying tar + sidecar + update.json — exactly what verify.sh's
+  `--update` validates (`<root>/pkg/latest/update.json`).
+- tarball inner dir is ALWAYS `linux-unpacked/` (cli.mjs renameArtifact
+  normalizes arm64's `linux-arm64-unpacked` — install.sh contract).
+- `--yes` (non-interactive) or typing the exact version on a TTY are the
+  only two legitimate publish approvals; non-TTY without `--yes` refuses.
+- `--fast` = `--resume-post` = operator's ASSERTION that asar-compiled
+  content is unchanged (the script cannot detect this; full chain is the
+  default). `--force` wipes an existing `builder/out/<V>/` for rebuilds.
+
+## 4. Validation & Error Matrix
+
+| Condition | Behavior |
+|---|---|
+| proxy var lower/upper case disagree, or `all_proxy` endpoint dead | check FAIL naming the exact variable/endpoint |
+| `ELECTRON_RUN_AS_NODE` set | check FAIL (kills packaged Electron) |
+| mirror unreachable | WARN (warm cache may carry the build) |
+| `hcloud obs ls obs://aishell/pkg/` fails | check FAIL (publish-critical) |
+| public channel `$OBS_PUBLIC/latest/update.json` not HTTP 200 (check 4b) | check FAIL — stale-repo guard: unsynced machine fails BEFORE building (channel migration 2026-10-19) |
+| worktree HEAD ≠ pinned tag / no D-set diff | check FAIL; file-count vs MANIFEST mismatch → WARN |
+| version not semver-shaped | build/publish/battery exit 1 |
+| `builder/out/<V>/` already carries the artifact | build refuses without `--force` |
+| spot a/b/c/d any red (version stamp, asar base version, `dshMandatoryUpdatePolicy` present, update module missing, sidecar mismatch) | build aborts after a "successful" cli.mjs run — log success ≠ artifact correct |
+| OBS version dir carries a feed with targets absent locally | publish refuses (dual-arch stranding guard, arm64 guide §9) |
+| local sidecar ≠ feed sha ≠ recomputed bytes | publish refuses BEFORE any upload |
+| any single `hcloud obs cp` fails | publish aborts, counts failures loudly (no silent half-upload) |
+| pull-back HTTP ≠ 200 / size mismatch / gzip magic wrong / three-way sha mismatch | publish FAIL for that dir |
+| `refresh-feeds.sh` non-zero | publish FAIL (feed sweep incomplete) |
+| battery/publish for win-x64 | exit 1 (M1.5 pending, Windows release unscheduled) |
+| arm64 build/battery on x64 host | manual-mode print (build) / exit 1 (battery) — no cross-compilation, verify.sh's update scenario is x64-only today |
+| `xvfb-run` missing on a linux target | check item 7 FAIL — the battery must never draw real windows on the host GPU (WSLg black-screen class); battery is wrapped `xvfb-run -a` for BOTH linux targets since 2026-10-18 |
+| `python3 -c 'import Xlib'` fails on a linux target | check item 7 FAIL — V-close leg's hard dependency; missing surfaces only mid-battery with the update scenario skipped entirely (verify.sh exits at its close section), so it is gated in check instead (2026-10-18 cold-session drill finding) |
+| battery red | stand-in left at `BATTERY_ROOT` for post-mortem; green removes it |
+
+## 5. Good/Base/Bad Cases
+
+- **Good**: `all 0.0.1-alpha.28` on a clean x64 shell → check green →
+  full build → spot checks green → battery 45/45 → interactive
+  version-typing → six uploads with per-cp exit checks → two-dir
+  pull-back three-way MATCH → feed sweep all-green.
+- **Base**: `check --target linux-arm64` on x64 without
+  `AISHELL_ARM64_HOST` → runs everything else, WARN on the remote probe.
+- **Bad**: `publish <V>` from `/tmp` with relative-path assumptions →
+  the script anchors everything at `$DIST_REPO` (absolute paths; the
+  refresh-feeds call is `(cd "$DIST_REPO" && …)` because that script
+  resolves its feed input CWD-relative — live-proven 2026-10-18).
+
+## 6. Tests Required
+
+Manual gate matrix (no CI in this task's scope — non-goal C1):
+- `bash -n` after every edit.
+- Dirty-env traps: mixed-case proxies, dead `all_proxy`,
+  `ELECTRON_RUN_AS_NODE=1` → FAIL naming the item, exit 1.
+- Guards: same-version rebuild refusal, non-TTY publish refusal (zero
+  uploads), missing-version battery refusal, win-x64 battery/publish exit 1.
+- Spot checks against a REAL artifact (a/b/c/d) — never a fixture.
+- Battery: verify.sh 45/45 incl. the update scenario (x64 only), under
+  `xvfb-run -a` (virtual display — the V-close WM_DELETE_WINDOW delivery
+  rides python-xlib, window-manager-free, and works on xvfb).
+
+## 7. Wrong vs Correct
+
+### Wrong — trust the builder's own log; skip artifact inspection
+```bash
+node builder/cli.mjs --dist "$V" && echo "release built"   # log success ≠ artifact correct
+```
+
+### Correct — independent byte-level spot checks after every build
+```bash
+tar -xzOf "$tar" linux-unpacked/resources/aishell-version | grep -qx "$V"
+asar package.json version == OFFICIAL_BASE_VERSION && no dshMandatoryUpdatePolicy
+grep -aqF aishell-update "$spot/main.js" && tar member check
+sha256sum "$tar" == sidecar first field
+```
+
+### Wrong — publish then discover the feed is inconsistent
+```bash
+hcloud obs cp ... # upload first, check local coherence later
+```
+
+### Correct — local three-way sha (sidecar == feed == recomputed bytes) BEFORE any byte leaves the machine; after upload, pull back from the public network and verify again; feed sweep LAST (the feed is the uniform switch).
