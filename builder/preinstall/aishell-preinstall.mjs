@@ -16,8 +16,10 @@
  * Offline law (plan §2.2): the payload is fully self-contained. Every registry
  * range is pinned to a payload tgz by workspace overrides, and the
  * @deepseek-ai/* domain links into the packaged official tree so plugins and
- * the Host share one version (verified: fresh HOME + bundled pnpm 11.7 +
- * --offline installs 22 packages, dsh-mcp-client resolves to the tree version).
+ * the Host share one version. The bundled pnpm is 11.28.5 from base rc.2
+ * (the "11.7" the original offline-law note cited was the alpha.1-era base;
+ * 11.28.5's supply-chain policy check widened the resolution surface — see
+ * the supportedArchitectures note in writeProfileWorkspace).
  */
 
 import { execFile } from 'node:child_process'
@@ -602,11 +604,54 @@ function linkManifestPeers(profileDir, manifest, officialTreeDir) {
   }
 }
 
+/**
+ * Build-target → pnpm supportedArchitectures mapping.
+ *
+ * Mirrors builder/payload/closure.mjs PLATFORM_FOR_TARGET (the trim list),
+ * but expressed in the os/cpu pairs pnpm's `supportedArchitectures` reads —
+ * the closure uses napi triplets (win32-x64-msvc) to match @napi-rs package
+ * suffixes; pnpm narrows on the bare os/cpu a package's own `os`/`cpu` fields
+ * declare (the shipped win32-x64-msvc subpackage carries os:["win32"],
+ * cpu:["x64"]). The two views must agree on which platform survives or the
+ * offline install resolves a subpackage the payload did not ship.
+ */
+const SUPPORTED_ARCHITECTURES = {
+  'win-x64': { os: ['win32'], cpu: ['x64'] },
+  'mac-x64': { os: ['darwin'], cpu: ['x64'] },
+  'mac-arm64': { os: ['darwin'], cpu: ['x64', 'arm64'] },
+  'linux-x64': { os: ['linux'], cpu: ['x64'] },
+  'linux-arm64': { os: ['linux'], cpu: ['arm64'] },
+}
+
 /** pnpm settings in the official profile shape, plus offline pinning overrides. */
 function writeProfileWorkspace(profileDir, manifest, officialTreeDir) {
   const workspacePath = join(profileDir, 'pnpm-workspace.yaml')
   const existing = existsSync(workspacePath) ? readFileSync(workspacePath, 'utf8') : ''
-  const lines = ['packages:', '  - .', '', 'nodeLinker: hoisted', 'autoInstallPeers: false', '', 'overrides:']
+  const lines = ['packages:', '  - .', '', 'nodeLinker: hoisted', 'autoInstallPeers: false']
+  // supportedArchitectures: narrow pnpm's resolution of platform-specific
+  // optionalDependencies to the build target. The closure generator trims the
+  // non-target platform subpackages of @napi-rs/keyring (and any future napi
+  // binary) out of the payload — they carry no file: override — so pnpm must
+  // be told NOT to resolve them at all. On the bundled pnpm 11.28.5 (base
+  // rc.2 bumped it from 11.7, the version the offline-law comments cite), the
+  // supply-chain policy check resolves EVERY optionalDependencies entry's
+  // registry metadata regardless of the host os/cpu (verified live on an
+  // alpha.9 install: a --dry-run fetched all 12 @napi-rs/keyring-* subpackages
+  // from registry.npmjs.org, and --offline died ERR_PNPM_NO_OFFLINE_META on
+  // the first non-shipped one — keyring-freebsd-x64 — with no stderr, so the
+  // error surfaced only as the empty 'Command failed:' the user saw).
+  // supportedArchitectures is pnpm's own switch for exactly this: with it set
+  // to the target's os/cpu, pnpm skips the non-matching subpackages entirely
+  // — no registry fetch, no metadata mirror needed, the offline install
+  // resolves the same 43 packages a fresh HOME would (dry-run verified: 43
+  // resolved, 0 downloaded, exit 0, supply-chain check PASS in 46ms).
+  // macOS keeps both arches so a universal .app resolves on either host the
+  // dmg is run on; Linux x64/arm64 and Windows x64 pin their single arch.
+  const arch = SUPPORTED_ARCHITECTURES[manifest.target]
+  if (arch !== undefined) {
+    lines.push('', `supportedArchitectures:`, `  os:`, ...arch.os.map(o => `    - ${o}`), `  cpu:`, ...arch.cpu.map(c => `    - ${c}`))
+  }
+  lines.push('', 'overrides:')
   for (const [name, spec] of Object.entries(manifest.overrides ?? {})) {
     lines.push(`  ${JSON.stringify(name)}: ${JSON.stringify(spec)}`)
   }
@@ -773,7 +818,17 @@ function run(node, args, log) {
     }, (error, _stdout, stderr) => {
       if (error !== null) {
         log(String(stderr))
-        reject(new Error(`aishell preinstall: pnpm failed (${error.message})`))
+        // Surface pnpm's own text (the ERR_PNPM_* line, the supply-chain
+        // verdict, the unresolvable package) in the thrown message — not just
+        // execFile's generic 'Command failed: <cmd>'. The stderr is logged
+        // above for the main-process console, but the thrown Error is what the
+        // D5 seam surfaces to the renderer error layer; without the real pnpm
+        // text there, a failure like ERR_PNPM_NO_OFFLINE_META reads as an
+        // empty 'Command failed:' and the cause is invisible without a manual
+        // re-run (found live on the alpha.9 Windows install: the freebsd-x64
+        // resolution failure had zero renderer-visible evidence).
+        const detail = String(stderr).trim()
+        reject(new Error(`aishell preinstall: pnpm failed (${error.message})${detail !== '' ? `\n${detail}` : ''}`))
         return
       }
       resolvePromise()
