@@ -776,6 +776,24 @@ function swapAsarBrand(args, appDir) {
     entry.integrity.hash = blocks.length === 1 && content.length <= BLOCK ? blocks[0] : createHash('sha256').update(content).digest('hex')
     entry.integrity.blocks = blocks
   }
+  // Snapshot every entry's ORIGINAL offset BEFORE the first patch is applied.
+  // The shift loop must compare the snapshotted original — not the entry's
+  // live offset, which earlier iterations of this very loop have already
+  // moved (0.0.1-alpha.34 full build: patches at mixed +/- deltas left
+  // lib/main.js recorded 40 bytes early — its live offset had drifted past a
+  // later patch's origOffset and got shifted twice; the main process died
+  // with a SyntaxError mid-regex at a truncated file head. Proven by
+  // /tmp/asar-splice-repro.mjs: live-offset comparison corrupts a synthetic
+  // 5-file archive, snapshotted comparison reads back clean).
+  const origOffsetOf = new Map()
+  const snapshotOffsets = n => {
+    if (!n.files) return
+    for (const child of Object.values(n.files)) {
+      if (child.offset !== undefined) origOffsetOf.set(child, parseInt(child.offset, 10))
+      snapshotOffsets(child)
+    }
+  }
+  snapshotOffsets(headerObj)
   for (const p of patches) {
     const delta = p.content.length - p.origSize
     setEntrySize(p.path, p.content.length)
@@ -783,7 +801,7 @@ function swapAsarBrand(args, appDir) {
     const walk = n => {
       if (!n.files) return
       for (const child of Object.values(n.files)) {
-        if (child.offset !== undefined && parseInt(child.offset, 10) > p.origOffset) {
+        if (child.offset !== undefined && origOffsetOf.get(child) > p.origOffset) {
           child.offset = String(parseInt(child.offset, 10) + delta)
         }
         walk(child)
@@ -811,7 +829,56 @@ function swapAsarBrand(args, appDir) {
   chunks.push(buf.subarray(lastEnd))
   writeFileSync(asarPath, Buffer.concat(chunks))
   const afterSize = statSync(asarPath).size
+
+  // Post-splice read-back gate (the alpha.34 lesson): counting replacement
+  // hits can NEVER catch an offset bookkeeping error — the brand rule counts
+  // matched, the file sizes matched, yet the directory pointed 40 bytes into
+  // the wrong file. Re-read the patched archive with @electron/asar's own
+  // reader and verify EVERY integrity-carrying entry's bytes at its RECORDED
+  // offset. Files the surgery intentionally rewrote (desktop-runtime.json
+  // keeps a stale integrity by design — its content is refreshed but the
+  // entry's integrity record dates from electron-builder's original stamp)
+  // are exempted; their content correctness is covered by the JSON parse +
+  // hash refresh above.
+  {
+    const reread = readFilesystemSync(asarPath)
+    const rereadBase = 8 + reread.headerSize
+    const rereadBuf = readFileSync(asarPath)
+    const exempt = new Set([runtimeDescPath])
+    const mismatches = []
+    const verifyWalk = (n, prefix) => {
+      if (!n.files) return
+      for (const [name, child] of Object.entries(n.files)) {
+        const path = prefix === '' ? name : `${prefix}/${name}`
+        if (child.offset !== undefined && !child.unpacked && child.integrity !== undefined && !exempt.has(path)) {
+          const off = parseInt(child.offset, 10) + rereadBase
+          const got = createHash('sha256').update(rereadBuf.subarray(off, off + child.size)).digest('hex')
+          if (got !== child.integrity.hash) mismatches.push(path)
+        }
+        verifyWalk(child, path)
+      }
+    }
+    verifyWalk(reread.header, '')
+    if (mismatches.length > 0) {
+      throw new Error(`brand swap: asar read-back gate FAILED — ${mismatches.length} entry(ies) fail their integrity hash at the RECORDED offset (${mismatches.slice(0, 5).join(', ')}${mismatches.length > 5 ? ', …' : ''}); the archive on disk is corrupt, do NOT ship — this is a splice bookkeeping defect, not a packaging flake`)
+    }
+    record(`  brand: asar read-back gate — every integrity-carrying entry verified at its recorded offset (${filesWithIntegrity(reread.header)} entries)`)
+  }
   record(`  brand: asar patched in place (${(beforeSize / 1048576).toFixed(1)} → ${(afterSize / 1048576).toFixed(1)} MB, ${[...appliedCounts.values()].reduce((a, b) => a + b, 0) + countOccurrences(after, 'AI Shell')} AI Shell strings)`)
+}
+
+/** Count integrity-carrying, non-unpacked entries (read-back gate log line). */
+function filesWithIntegrity(headerNode) {
+  let count = 0
+  const walk = n => {
+    if (!n.files) return
+    for (const child of Object.values(n.files)) {
+      if (child.offset !== undefined && !child.unpacked && child.integrity !== undefined) count++
+      walk(child)
+    }
+  }
+  walk(headerNode)
+  return count
 }
 
 function countOccurrences(haystack, needle) {
