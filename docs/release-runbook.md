@@ -172,6 +172,20 @@ cp's exit code is checked individually — a half-uploaded release never
 passes silently (a real incident: a cp run under a relative path failed
 entirely with zero successes and zero loud errors).
 
+**Own-arch responsibility (owner model, 2026-10-20)**: each build machine
+publishes ONLY its own arch's three files (tar/sidecar/feed-merge) to the
+version dir and latest — never the counterpart's files, and never on its
+behalf. The dual-arch merge already makes this safe from either side:
+whichever publish runs second absorbs the remote feed's targets and
+uploads the MERGED feed (first publisher's releasedAt kept), so each side
+writes its own bytes and the feed converges. If your counterpart arch has
+not published yet, latest simply carries a single-arch feed until they do
+(pinned-channel users of that arch are unaffected; they read their own
+version dirs). Do NOT "help" by uploading the counterpart's tarball from
+another machine — the coordination cost exceeds the problem (design tried
+and reverted 2026-10-20: backfill + flags + feed variants, three layers
+to answer one edge case).
+
 **Bucket policy guard (2026-10-19, after the 403-feed incident)**: the
 aishell bucket carries a Deny policy — any PutObject without
 `-acl=public-read` is rejected server-side with 403 AccessDenied. A
