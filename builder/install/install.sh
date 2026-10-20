@@ -214,7 +214,7 @@ Exec=$DESKTOP_EXEC --no-sandbox
 Icon=$INSTALL_DIR/linux-unpacked/resources/icon.png
 Terminal=false
 Categories=Development;
-StartupWMClass=@deepseek-aidsh-desktop
+StartupWMClass=deepseek-ai-dsh-desktop
 DESKTOP_ENTRY
 # Refresh the menu cache where the tool exists (absent on minimal WSL).
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true

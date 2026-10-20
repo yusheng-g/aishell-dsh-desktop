@@ -404,7 +404,7 @@ Exec=$DESKTOP_EXEC --no-sandbox
 Icon=$DIR/linux-unpacked/resources/icon.png
 Terminal=false
 Categories=Development;
-StartupWMClass=@deepseek-aidsh-desktop
+StartupWMClass=deepseek-ai-dsh-desktop
 DESKTOP_ENTRY
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
     echo "installed: $CHANNEL"
@@ -505,7 +505,7 @@ Exec=$DESKTOP_EXEC --no-sandbox
 Icon=$DIR/linux-unpacked/resources/icon.png
 Terminal=false
 Categories=Development;
-StartupWMClass=@deepseek-aidsh-desktop
+StartupWMClass=deepseek-ai-dsh-desktop
 DESKTOP_ENTRY
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
     echo "installed: $CHANNEL"
