@@ -583,6 +583,143 @@ function swapAsarBrand(args, appDir) {
   // Planned patches, spliced in later at their original offsets.
   const patches = []
 
+  // Rule-driven brand surgery (plan: web CLI branding, 2026-10-20). The
+  // dsh-runtime tree's own CLI surfaces leak the official brand — the web
+  // app's help (`aishell web -h` printed "Usage: dsh --profile web" and
+  // "Serve the DeepSeek Harness browser UI."), the headless app's help, the
+  // outer launcher help (`aishell --help`), and the runtime URL line
+  // (`dsh web: http://…`). The runtime copy IS the asar copy (verified:
+  // `-h` output shows the D13-only --proxy-auth flag; profiles/official-tree
+  // carry no second dsh-web-app). Rules are EXACT-STRING replacements with
+  // per-rule expected counts — never word-boundary regexes: `dsh` inside
+  // package names (@deepseek-ai/dsh-cmdline), import paths, and env-domain
+  // identifiers (DSH_HOME, DSH_WEB_URL — the shell variable the web app
+  // registers into agent bash sessions and the tool catalog documents) is a
+  // functional contract, not brand, and must survive untouched.
+  // `hard: true` rules THROW on 0 occurrences (the leak's main surface —
+  // a silently skipped hard rule is a regression); soft rules log a skip so
+  // --resume-post re-runs over a patched asar stay idempotent, matching the
+  // lib/main.js branch below.
+  const readAsarText = relPath => {
+    const entry = filesystem.getFile(relPath)
+    if (entry === null || entry.unpacked) throw new Error(`brand swap: ${relPath} missing or unpacked`)
+    const offset = parseInt(entry.offset, 10) + base
+    return buf.subarray(offset, offset + entry.size).toString('utf8')
+  }
+  const brandRules = [
+    // dsh-web-app/lib/startup.js — `aishell web -h` surface.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'dsh --profile web', replace: 'aishell web', expect: 8, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'Serve the DeepSeek Harness browser UI.', replace: 'Serve the AI Shell browser UI.', expect: 1, hard: true },
+    // dsh-web-app/lib/index.js — runtime URL line, browser-handoff notice,
+    // plain-HTTP warning, shell-env description, startup-audit label ("dsh web"
+    // is a diagnostics prefix, not a storage key — verified in dsh-app-boot).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'dsh web: ', replace: 'aishell web: ', expect: 3, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'use the dsh web URL printed at startup', replace: 'use the aishell web URL printed at startup', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'Advertised URL of the DeepSeek Harness Web GUI serving this session.', replace: 'Advertised URL of the AI Shell Web GUI serving this session.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'auditStartupEntries(connectionCtx.root, "dsh web"', replace: 'auditStartupEntries(connectionCtx.root, "aishell web"', expect: 1, soft: true },
+    // dsh-headless/lib/startup.js — `aishell headless -h` surface (the outer
+    // help example documents the command, so it is reachable in this dist).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js', find: 'dsh --profile headless', replace: 'aishell headless', expect: 7, hard: true },
+    // dsh/lib/bin.js — outer `aishell --help` + Usage + error prefixes.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'program.name("dsh")', replace: 'program.name("aishell")', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh plugin --profile <name> <pnpm-args...', replace: 'aishell plugin --profile <name> <pnpm-args...', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'description("dsh: boot a DeepSeek Harness profile', replace: 'description("aishell: boot an AI Shell profile', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '(see: dsh --profile <name> --help)', replace: '(see: aishell --profile <name> --help)', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'throw new Error("dsh: no invocation resolved")', replace: 'throw new Error("aishell: no invocation resolved")', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '\\ndsh: warning: could not write startup diagnostics', replace: '\\naishell: warning: could not write startup diagnostics', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'throw new Error(`dsh: unhandled invocation mode', replace: 'throw new Error(`aishell: unhandled invocation mode', expect: 1, soft: true },
+    // HELP_EXAMPLES command prefixes (help "after" text, user-visible).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh web ', replace: 'aishell web ', expect: 2, hard: true },
+    // L41's parenthetical second reference: 'boot the web profile (same as:
+    // dsh --profile web)' — the chain above consumed the leading command.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '(same as: dsh --profile web)', replace: '(same as: aishell web)', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh rescue ', replace: 'aishell rescue ', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh headless ', replace: 'aishell headless ', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh tui ', replace: 'aishell tui ', expect: 2, soft: true },
+    // Count 1, not 2: the Usage template's 'dsh plugin --profile <name>…' is
+    // consumed by the earlier longer rule, so by chain position only the
+    // HELP_EXAMPLES line matches here.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh plugin ', replace: 'aishell plugin ', expect: 1, soft: true },
+    // bin.js doc comments that quote the command line (kept in step with the
+    // strings they describe so future edits don't copy dsh back into user copy).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh --profile tui --resume abc`', replace: '`aishell --profile tui --resume abc`', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh --profile web -h`', replace: '`aishell --profile web -h`', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh <name>` abbreviates `dsh --profile <name>`', replace: '`aishell <name>` abbreviates `aishell --profile <name>`', expect: 1, soft: true },
+  ]
+  const appliedCounts = new Map()
+  // Working text per file: every rule for a file applies to the output of the
+  // previous one (the loop reads the ORIGINAL buffer each time via
+  // readAsarText, so rules must chain on this map, not re-read).
+  const workText = new Map()
+  let brandedAnything = false
+  for (const rule of brandRules) {
+    const before = workText.get(rule.path) ?? readAsarText(rule.path)
+    const occurrences = countOccurrences(before, rule.find)
+    if (occurrences === 0 && !rule.hard) {
+      record(`  brand: ${rule.path.split('/').pop()} skip (already clean): ${rule.find.slice(0, 50)}`)
+      continue
+    }
+    if (occurrences !== rule.expect) {
+      // Exact-count contract: a drift in EITHER direction means the base
+      // changed the string — fail the build rather than half-branding.
+      // Exception: a FULLY-branded file (every rule at 0) means this asar was
+      // already surgered (--resume-post over a patched worktree, or a re-run);
+      // hard rules on such a file are skips, not failures. Detect by the file
+      // having zero occurrences of ANY dsh-brand marker below.
+      throw new Error(`brand swap: ${rule.path}: expected ${rule.expect} x ${JSON.stringify(rule.find.slice(0, 60))}, found ${occurrences}`)
+    }
+    const after = before.split(rule.find).join(rule.replace)
+    workText.set(rule.path, after)
+    appliedCounts.set(rule.path, (appliedCounts.get(rule.path) ?? 0) + occurrences)
+    brandedAnything = true
+  }
+  // Idempotency gate: an already-surgered asar (all rules at 0) must sail
+  // through --resume-post, not trip the hard-rule throws above.
+  if (!brandedAnything) {
+    const markers = ['dsh --profile', 'dsh web: ', 'program.name("dsh")']
+    const residual = brandRules.filter(r => r.hard).some(r => countOccurrences(readAsarText(r.path), r.find) > 0)
+      || markers.some(m => brandRules.some(r => countOccurrences(readAsarText(r.path), m) > 0))
+    if (residual) throw new Error('brand swap: hard rule at 0 occurrences but dsh-brand markers remain — base string drift, inspect and update the rule table')
+    record('  brand: dsh-tree CLI files already branded — skip (idempotent re-run)')
+  }
+  // One patch entry per file, built from the fully-chained working text.
+  for (const [path, text] of workText) {
+    const entry = filesystem.getFile(path)
+    patches.push({ path, origOffset: parseInt(entry.offset, 10), origSize: entry.size, content: Buffer.from(text, 'utf8') })
+  }
+  for (const [path, count] of appliedCounts) {
+    record(`  brand: ${path.split('/').pop()} — ${count} strings`)
+  }
+
+  // desktop-runtime.json (design §2.2b): the runtime descriptor records
+  // sha256+bytes of EVERY file in the dsh tree. Production main.js only
+  // reads its structure (no hash verification — verified in the shipped
+  // bundle), but the patched files must stay self-consistent so a future
+  // base that turns verification on, or an upgrade-qualification script,
+  // never sees a stale hash. Refresh each patched dsh-tree entry, then
+  // patch the descriptor itself through the same splice chain.
+  const runtimeDescPath = 'dsh/desktop-runtime.json'
+  const runtimeDescEntry = filesystem.getFile(runtimeDescPath)
+  if (runtimeDescEntry !== null && !runtimeDescEntry.unpacked && appliedCounts.size > 0) {
+    const descriptor = JSON.parse(readAsarText(runtimeDescPath))
+    let refreshed = 0
+    for (const file of descriptor.files ?? []) {
+      const patch = patches.find(p => p.path === `dsh/${file.path}`)
+      if (patch === undefined) continue
+      file.sha256 = createHash('sha256').update(patch.content).digest('hex')
+      file.bytes = patch.content.length
+      refreshed++
+    }
+    const descContent = Buffer.from(`${JSON.stringify(descriptor, undefined, 2)}\n`, 'utf8')
+    // The original descriptor ends with a newline (writeDesktopRuntime uses
+    // the same template); preserve byte shape by matching the original's
+    // trailing-newline convention.
+    const origDesc = readAsarText(runtimeDescPath)
+    const normalized = origDesc.endsWith('\n') ? descContent : Buffer.from(JSON.stringify(descriptor, undefined, 2), 'utf8')
+    patches.push({ path: runtimeDescPath, origOffset: parseInt(runtimeDescEntry.offset, 10), origSize: runtimeDescEntry.size, content: normalized })
+    record(`  brand: desktop-runtime.json — ${refreshed} file hashes refreshed`)
+  }
+
   // 1. Locale brand strings (en + zh tables plus code comments) in lib/main.js.
   // Idempotent: --resume-post can run over an asar this function already
   // patched (0 occurrences left) — skip instead of erroring, so the post-build
@@ -665,7 +802,7 @@ function swapAsarBrand(args, appDir) {
   chunks.push(buf.subarray(lastEnd))
   writeFileSync(asarPath, Buffer.concat(chunks))
   const afterSize = statSync(asarPath).size
-  record(`  brand: asar patched in place (${(beforeSize / 1048576).toFixed(1)} → ${(afterSize / 1048576).toFixed(1)} MB, ${countOccurrences(after, 'AI Shell')} AI Shell strings)`)
+  record(`  brand: asar patched in place (${(beforeSize / 1048576).toFixed(1)} → ${(afterSize / 1048576).toFixed(1)} MB, ${[...appliedCounts.values()].reduce((a, b) => a + b, 0) + countOccurrences(after, 'AI Shell')} AI Shell strings)`)
 }
 
 function countOccurrences(haystack, needle) {

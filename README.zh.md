@@ -182,6 +182,52 @@ aishell plugin --profile web add <包名>   # 官方 plugin 子命令(转发给 
 与桌面形态同款机制——因此不会与同机的 dsh 沙箱或官方默认 3080 端口上的
 任何服务相撞;实际地址在启动时打印)。用户显式传 `--port N` 时始终尊重。
 
+### 无桌面与远程使用(服务器、ECS、SSH)
+
+`aishell web` 不需要桌面环境——它就是个普通 HTTP 服务。下面这些是官方
+web profile 自己的启动参数,启动器原样透传(完整列表看 `aishell web -h`):
+
+- `--no-open` —— 不尝试打开浏览器(无桌面机器上的合理默认;SSH 下
+  web 应用本来也会自动跳过浏览器)
+- `--host <ip>` —— 绑定本机某块网卡的地址,而不是默认的 127.0.0.1。
+  `0.0.0.0` 会被**上游故意拒绝**(等于把远程代码执行暴露给整个网络)——
+  永远写具体地址
+- `--port <n>` —— 固定端口,不用系统随机分配的
+- `--trusted-host <权威>` —— 在 /api 浏览器信任围栏里放行一个非回环
+  authority(写 host 或 host:port,可重复);通过绑定 IP/回环以外的
+  途径访问服务时需要
+- `--tls-cert <文件>` + `--tls-key <文件>` —— 用自己的证书链和(未加密
+  的)私钥起 HTTPS;两个必须成对给出
+- `--public-url <url>` —— 对外通告另一个根地址(比如在前缀剥离的
+  HTTPS 反向代理后面)
+
+**方式一 —— SSH 端口转发(推荐)。** 零新参数、零额外暴露:服务端
+仍然只绑回环,你把它隧道回本地。
+
+```bash
+# 在你的笔记本上:
+ssh -L 8080:127.0.0.1:8080 root@<服务器>
+# 在服务器上:
+aishell web --no-open --port 8080
+# 然后在笔记本浏览器打开服务器打印的 URL:
+#   http://127.0.0.1:8080/?token=…
+```
+
+**方式二 —— 服务器网卡直绑。** 适用于 SSH 隧道不便的局域网/虚拟机
+场景。启动 URL 里带 token;非回环绑定时应用打印的明文 HTTP 警告是
+认真的——网络不完全可信时务必上 TLS。
+
+```bash
+aishell web --no-open --host 10.0.0.7 --port 8080 \
+  --trusted-host 10.0.0.7:8080
+# 公网/HTTPS 变体(经代理或域名):
+aishell web --no-open --host 10.0.0.7 --port 8080 \
+  --public-url https://app.example/ui/ --trusted-host app.example \
+  --tls-cert ./server-chain.pem --tls-key ./server-key.pem
+```
+
+同样的这组参数也服务于下面描述的 proxy-auth 场景。
+
 ### 代理环境(可选)
 
 `aishell web --proxy-auth` —— 适用于华为云桌面 Workspace 反向代理环境:该类代理

@@ -206,6 +206,56 @@ uses — so it never collides with a native dsh sandbox or anything else on
 the official 3080 default; the actual URL is printed on startup). An
 explicit `--port N` is always respected.
 
+### Headless and remote use (servers, ECS, SSH)
+
+`aishell web` needs no desktop — it is a plain HTTP server. The flags
+below are the official web profile's own startup flags, passed through
+by the launcher unchanged (see `aishell web -h` for the full list):
+
+- `--no-open` — never try to launch a browser (the sensible default on a
+  headless box; over SSH the web app already skips the browser on its own)
+- `--host <ip>` — bind one concrete local interface address instead of
+  127.0.0.1. `0.0.0.0` is **rejected on purpose** upstream (it would
+  expose remote code execution to the whole network) — always name a
+  specific address
+- `--port <n>` — fixed port instead of the OS-assigned one
+- `--trusted-host <authority>` — admit a non-loopback authority (host or
+  host:port, repeatable) at the `/api` browser-trust fence; needed when
+  you reach the server through anything other than its bind IP/loopback
+- `--tls-cert <file>` + `--tls-key <file>` — serve HTTPS with your own
+  certificate chain and (unencrypted) private key; both must be given
+  together
+- `--public-url <url>` — advertise a different root (e.g. behind a
+  prefix-stripping HTTPS reverse proxy)
+
+**Option 1 — SSH port forward (recommended).** Zero new flags, zero extra
+exposure: the server keeps binding loopback, and you tunnel it home.
+
+```bash
+# on your laptop:
+ssh -L 8080:127.0.0.1:8080 root@<server>
+# on the server:
+aishell web --no-open --port 8080
+# then open, on the laptop, the URL the server printed:
+#   http://127.0.0.1:8080/?token=…
+```
+
+**Option 2 — direct bind on a server interface.** For LAN/VM access where
+an SSH tunnel is impractical. The startup URL carries the token; the
+plain-HTTP warning the app prints on non-loopback binds is real — prefer
+TLS whenever the network is not fully trusted.
+
+```bash
+aishell web --no-open --host 10.0.0.7 --port 8080 \
+  --trusted-host 10.0.0.7:8080
+# public/HTTPS variant (through a proxy or domain):
+aishell web --no-open --host 10.0.0.7 --port 8080 \
+  --public-url https://app.example/ui/ --trusted-host app.example \
+  --tls-cert ./server-chain.pem --tls-key ./server-key.pem
+```
+
+The same flags serve the proxy-auth scenario described next.
+
 ### Proxy environments (optional)
 
 `aishell web --proxy-auth` — for Huawei Cloud Workspace (华为云桌面) reverse-

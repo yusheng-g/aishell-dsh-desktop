@@ -138,24 +138,24 @@ if [ -n "$PREV_APP" ]; then
   note "== upgrade path: seeding profile from the previous build =="
   launch_app "$PREV_APP"
   deadline=$((SECONDS + 180))
-  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+  until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
     if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "upgrade: OLD app exited before Host ready"; break; fi
     [ $SECONDS -ge $deadline ] && { bad "upgrade: OLD app Host not ready"; break; }
     sleep 3
   done
   stop_app; unset VERIFY_APP_PID
-  if grep -q 'dsh web: http' "$LOG"; then ok "upgrade: previous build seeded the profile"; fi
+  if grep -q 'aishell web: http' "$LOG"; then ok "upgrade: previous build seeded the profile"; fi
 fi
 
 # ---- 1 smoke + 2 preinstall: first launch ----
 launch
 deadline=$((SECONDS + 180))
-until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
   if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "smoke: app exited before Host ready"; break 2; fi
   [ $SECONDS -ge $deadline ] && { bad "smoke: Host not ready within 180s"; break 2; }
   sleep 3
 done
-if grep -q 'dsh web: http' "$LOG"; then ok "smoke: Host ready ($(grep -m1 -o 'dsh web: http[^ ]*' "$LOG"))"; fi
+if grep -q 'aishell web: http' "$LOG"; then ok "smoke: Host ready ($(grep -m1 -o 'aishell web: http[^ ]*' "$LOG"))"; fi
 
 sleep 10
 if grep -q 'Web request failed' "$LOG"; then bad "welcome: Web request failed present"; else ok "welcome: no Web request failed"; fi
@@ -251,11 +251,11 @@ fi
 # Offline mode: the app runs inside its own network namespace, so the wire
 # checks are unreachable by design — the refusals are Host-side code, already
 # covered by the online run; skipping here is a mode limit, not a pass.
-WEB_URL="$(grep -m1 -o 'dsh web: http[^ ]*' "$LOG")"
+WEB_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$LOG")"
 if [ "$OFFLINE" = 1 ]; then
   note "internalize: RPC wire checks skipped in offline mode (netns isolation)"
 elif [ -n "$WEB_URL" ]; then
-  API_URL="$(printf '%s\n' "$WEB_URL" | sed 's|^dsh web: http://||; s|/.*||')"
+  API_URL="$(printf '%s\n' "$WEB_URL" | sed 's|^aishell web: http://||; s|/.*||')"
   TOKEN="$(printf '%s\n' "$WEB_URL" | sed 's|.*/?token=||')"
   JAR="$(mktemp /tmp/aishell-verify-cookies-XXXXXX)"
   # The /api channel authenticates via the launch token's session cookie.
@@ -335,6 +335,42 @@ else
     else
       ok "brand: no 'DeepSeek Harness' in shell bundle"
     fi
+    # CLI surface (web CLI branding task, 2026-10-20): the dsh-tree CLI files
+    # must carry zero dsh-brand strings — the exact same markers the surgery
+    # rule table owns. A leak here means the rule table missed a surface (or a
+    # base bump changed the strings without failing the build).
+    CLI_BRAND_FILES="dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh/lib/bin.js dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js"
+    for CLI_FILE in $CLI_BRAND_FILES; do
+      SHORT="$(printf '%s' "$CLI_FILE" | sed 's|.*/@deepseek-ai/||')"
+      if grep -qE 'dsh --profile|dsh web: |DeepSeek Harness' "$STAGE/$CLI_FILE" 2>/dev/null; then
+        bad "brand: dsh-brand strings still present in CLI file $SHORT"
+      else
+        ok "brand: no dsh-brand strings in CLI file $SHORT"
+      fi
+    done
+    # desktop-runtime.json self-consistency: every dsh-tree file the surgery
+    # could touch must carry a sha256 matching the on-disk (extracted) bytes —
+    # a stale descriptor means the surgery skipped the refresh step.
+    RUNTIME_DESC="$STAGE/dsh/desktop-runtime.json"
+    if [ -f "$RUNTIME_DESC" ]; then
+      if node -e '
+        const { readFileSync } = require("node:fs")
+        const { createHash } = require("node:crypto")
+        const desc = JSON.parse(readFileSync(process.argv[1], "utf8"))
+        const root = process.argv[2]
+        let stale = 0
+        for (const f of desc.files ?? []) {
+          let body
+          try { body = readFileSync(`${root}/dsh/${f.path}`) } catch { continue }
+          if (f.sha256 !== createHash("sha256").update(body).digest("hex")) stale++
+        }
+        process.exit(stale === 0 ? 0 : 1)
+      ' "$RUNTIME_DESC" "$STAGE"; then
+        ok "brand: desktop-runtime.json hashes match extracted files"
+      else
+        bad "brand: desktop-runtime.json has stale file hashes"
+      fi
+    fi
   else
     bad "brand: asar extraction failed"
   fi
@@ -381,13 +417,13 @@ CLI_LAUNCHER="$APP/resources/aishell-launcher/aishell"
 PROXY_LOG="$(mktemp /tmp/aishell-verify-proxy-XXXXXX)"
 (env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$CLI_LAUNCHER" web --no-open --proxy-auth --trusted-host 127.0.0.1 >"$PROXY_LOG" 2>&1 &)
 PROXY_DEADLINE=$((SECONDS + 120))
-until grep -qE "dsh web: http|EADDRINUSE" "$PROXY_LOG" 2>/dev/null; do
+until grep -qE "aishell web: http|EADDRINUSE" "$PROXY_LOG" 2>/dev/null; do
   [ $SECONDS -ge $PROXY_DEADLINE ] && break
   sleep 3
 done
-PROXY_URL="$(grep -m1 -o 'dsh web: http[^ ]*' "$PROXY_LOG")"
+PROXY_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$PROXY_LOG")"
 if [ -n "$PROXY_URL" ]; then
-  PROXY_API="$(printf '%s\n' "$PROXY_URL" | sed 's|^dsh web: http://||; s|/.*||; s|?.*||')"
+  PROXY_API="$(printf '%s\n' "$PROXY_URL" | sed 's|^aishell web: http://||; s|/.*||; s|?.*||')"
   PROXY_PORT="$(printf '%s\n' "$PROXY_API" | sed 's|.*:||')"
 
   # V-proxy-flag-present: unauthenticated /api request accepted (no cookie, no token).
@@ -443,13 +479,13 @@ rm -f "$PROXY_LOG"
 NOPROXY_LOG="$(mktemp /tmp/aishell-verify-noproxy-XXXXXX)"
 (env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$CLI_LAUNCHER" web --no-open --port 0 >"$NOPROXY_LOG" 2>&1 &)
 NOPROXY_DEADLINE=$((SECONDS + 120))
-until grep -qE "dsh web: http|EADDRINUSE" "$NOPROXY_LOG" 2>/dev/null; do
+until grep -qE "aishell web: http|EADDRINUSE" "$NOPROXY_LOG" 2>/dev/null; do
   [ $SECONDS -ge $NOPROXY_DEADLINE ] && break
   sleep 3
 done
-NOPROXY_URL="$(grep -m1 -o 'dsh web: http[^ ]*' "$NOPROXY_LOG")"
+NOPROXY_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$NOPROXY_LOG")"
 if [ -n "$NOPROXY_URL" ]; then
-  NOPROXY_API="$(printf '%s\n' "$NOPROXY_URL" | sed 's|^dsh web: http://||; s|/.*||; s|?.*||')"
+  NOPROXY_API="$(printf '%s\n' "$NOPROXY_URL" | sed 's|^aishell web: http://||; s|/.*||; s|?.*||')"
   # Unauthenticated /api request (no cookie, no token) must be rejected.
   NOPROXY_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "http://$NOPROXY_API/api/pluginManager/listBundles" \
     -H 'content-type: application/json' \
@@ -486,6 +522,25 @@ if [ -x "$CLI_LAUNCHER" ]; then
   FAKE_PATH="$(mktemp -d /tmp/aishell-verify-path-XXXXXX)"
   ln -s "$CLI_LAUNCHER" "$FAKE_PATH/aishell"
   cli() { env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" "$@"; }
+  # CLI brand surface (web CLI branding task, 2026-10-20): every user-visible
+  # help must speak aishell. -h exits fast (no service boot), so three cheap
+  # legs here guard the whole surgery rule table against regression — a base
+  # bump that rewords a string would fail the build's exact-count contract,
+  # and a missed surface would fail here.
+  for HELP_INV in "web -h" "--help" "headless -h"; do
+    HELP_OUT="$(cli $HELP_INV 2>&1 || true)"
+    if printf '%s' "$HELP_OUT" | grep -qE 'dsh --profile|dsh web: |DeepSeek Harness|Usage: dsh'; then
+      bad "brand: 'aishell $HELP_INV' output leaks dsh branding (see launcher output)"
+    else
+      ok "brand: 'aishell $HELP_INV' output carries no dsh branding"
+    fi
+  done
+  WEB_HELP_USAGE="$(cli web -h 2>&1 || true)"
+  if printf '%s' "$WEB_HELP_USAGE" | grep -q 'Usage: aishell web'; then
+    ok "brand: 'aishell web -h' Usage line is aishell-branded"
+  else
+    bad "brand: 'aishell web -h' Usage line missing or not aishell ('$(printf '%s' "$WEB_HELP_USAGE" | grep -m1 Usage)')"
+  fi
   # DSH_UPDATE_CHECK_OFF on every NON-update launcher leg: the background
   # check would probe the real OBS bucket (an unintended live-network
   # dependency — the offline variant's legs run OUTSIDE the netns), and a
@@ -622,11 +677,11 @@ s.bind(('127.0.0.1', 3080)); s.listen(1); time.sleep(300)
   sleep 1
   (env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" web --no-open >"$PORT_LOG" 2>&1 &)
   PORT_DEADLINE=$((SECONDS + 120))
-  until grep -qE "dsh web: http|EADDRINUSE" "$PORT_LOG" 2>/dev/null; do
+  until grep -qE "aishell web: http|EADDRINUSE" "$PORT_LOG" 2>/dev/null; do
     [ $SECONDS -ge $PORT_DEADLINE ] && break
     sleep 3
   done
-  PORT_URL="$(grep -m1 -o 'dsh web: http[^ ]*' "$PORT_LOG")"
+  PORT_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$PORT_LOG")"
   if printf '%s' "$PORT_URL" | grep -qE 'http://127\.0\.0\.1:(3080[^0-9]|[^0-9])' 2>/dev/null; then
     bad "cli: web served on 3080 despite squatter (port injection missing)"
   elif [ -n "$PORT_URL" ]; then
@@ -646,12 +701,12 @@ s.bind(('127.0.0.1', 3080)); s.listen(1); time.sleep(300)
   launch
   CO_READY=0
   CO_DEADLINE=$((SECONDS + 180))
-  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+  until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
     if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then break; fi
     [ $SECONDS -ge $CO_DEADLINE ] && break
     sleep 3
   done
-  if grep -q 'dsh web: http' "$LOG" 2>/dev/null; then CO_READY=1; fi
+  if grep -q 'aishell web: http' "$LOG" 2>/dev/null; then CO_READY=1; fi
   CLI_VER="$(cli --version 2>&1 | grep -m1 -E '^[0-9]+\.[0-9]+' || true)"
   DESKTOP_ALIVE=0
   kill -0 "$VERIFY_APP_PID" 2>/dev/null && DESKTOP_ALIVE=1
@@ -697,7 +752,7 @@ json.dump(m, open(p, 'w'), indent=2)
 PYEOF
   launch
   deadline=$((SECONDS + 180))
-  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+  until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
     if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "restore: app exited before Host ready"; break; fi
     [ $SECONDS -ge $deadline ] && { bad "restore: Host not ready within 180s"; break; }
     sleep 3
@@ -739,12 +794,12 @@ fi
 if python3 -c 'import Xlib' 2>/dev/null; then
   launch
   deadline=$((SECONDS + 180))
-  until grep -q 'dsh web: http' "$LOG" 2>/dev/null; do
+  until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
     if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "close: app exited before Host ready"; break; fi
     [ $SECONDS -ge $deadline ] && { bad "close: Host not ready within 180s"; break; }
     sleep 3
   done
-  if grep -q 'dsh web: http' "$LOG"; then
+  if grep -q 'aishell web: http' "$LOG"; then
     CLOSE_SENT=0
     python3 - <<'PYCLOSE' && CLOSE_SENT=1
 import sys, time
