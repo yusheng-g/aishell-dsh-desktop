@@ -23,14 +23,14 @@ index 8006e14bca..8d3cdc5486 100644
    updateVerifying: '正在校验更新文件…',
    updateInstalling: '正在准备重启…',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index caeb344a78..812f00c878 100644
+index caeb344a78..71318e6675 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -3,6 +3,7 @@ import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
  /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
  
  import { readFile, writeFile } from 'node:fs/promises'
-+import { existsSync } from 'node:fs'
++import { existsSync, readFileSync } from 'node:fs'
  import { join } from 'node:path'
  import { fileURLToPath } from 'node:url'
  import {
@@ -201,9 +201,41 @@ index caeb344a78..812f00c878 100644
      await openUpdatePrompt()
    })
  
-@@ -967,7 +1109,16 @@ async function main(): Promise<void> {
-         click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
-       : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
+@@ -939,9 +1081,17 @@ async function main(): Promise<void> {
+ 
+   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
+     : join(process.resourcesPath, 'icon.png')
++  // AI Shell distribution (D15 rev12): the macOS system About panel must not
++  // report the base version either — read the A3 version file when packaged;
++  // dev runs keep app.getVersion(). The menu's About item routes to the dist's
++  // two-line dialog on every platform (see applicationItems); this only aligns
++  // the panel for other trigger paths (app.showAboutPanel()).
++  const aboutPanelVersion = existsSync(join(process.resourcesPath, 'aishell-version'))
++    ? readFileSync(join(process.resourcesPath, 'aishell-version'), 'utf8').trim()
++    : app.getVersion()
+   app.setAboutPanelOptions({
+     applicationName: 'AI Shell',
+-    applicationVersion: app.getVersion(),
++    applicationVersion: aboutPanelVersion,
+     // The release has no separate build number; omit Electron's bundle version.
+     version: '',
+     copyright: '',
+@@ -960,14 +1110,23 @@ async function main(): Promise<void> {
+       { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
+     : []
+   const applicationItems = (): MenuItemConstructorOptions[] => [
+-    // Windows and Linux have no system About panel; Electron's fallback is a
+-    // plain message box, so the shell shows its own dimmed dialog instead.
+-    SELF_DRAWN_CHROME
+-      ? { label: currentDesktopLocale().messages.aboutMenu,
+-        click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
+-      : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
++    // AI Shell distribution (D15 rev12): the About item routes to the dist's
++    // own dialog on every platform — the macOS system panel (role 'about')
++    // reports the asar's base version, not the distribution's. macOS keeps
++    // its system panel aligned via setAboutPanelOptions for other triggers.
++    { label: currentDesktopLocale().messages.aboutMenu,
++      click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } },
      { type: 'separator' },
 -    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
 +    // AI Shell distribution (D14 rev5): the update check lives in the
@@ -219,3 +251,19 @@ index caeb344a78..812f00c878 100644
      ...process.platform === 'darwin'
        ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
      ...development ? [
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index 13d8dfa92b..68bd766b32 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -1064,8 +1064,10 @@ describe('desktop main startup', () => {
+     if (template === undefined) throw new Error('application menu missing')
+     expect(template.map(describeItem)).toEqual(['Desktop test', en.fileMenu, 'editMenu', 'windowMenu'])
+     const application = template[0]!.submenu as MenuItemConstructorOptions[]
++    // AI Shell distribution (D15 rev12): the About item routes to the dist's
++    // own dialog on every platform (label + click), never the system role.
+     expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual([
+-      'about', 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
++      en.aboutMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
+     ])
+     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
+   })
