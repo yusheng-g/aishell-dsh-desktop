@@ -5,8 +5,8 @@
 # builder/verify/verify.sh, builder/release/refresh-feeds.sh, hcloud obs,
 # curl — and never modifies their internals (explicit non-goal of the task).
 #
-# Subcommands (all accept --target <linux-x64|linux-arm64|win-x64>, default
-# linux-x64; the three-platform dispatch shape exists from day one):
+# Subcommands (all accept --target <linux-x64|linux-arm64|win-x64|mac-x64|mac-arm64>,
+# default linux-x64; the five-platform dispatch shape exists from day one):
 #   check              environment self-check (recorded field traps as gates)
 #   build <V>          build version V (FULL chain ~45 min by default; --fast
 #                      = --resume-post ~3 min, valid ONLY when asar-compiled
@@ -70,13 +70,19 @@ Subcommands:
                         through to publish.
 
 Common flags:
-  --target <linux-x64|linux-arm64|win-x64>   (default linux-x64)
+  --target <linux-x64|linux-arm64|win-x64|mac-x64|mac-arm64>   (default linux-x64)
   -h / --help                                this help
 
 Notes:
   build/battery/publish for linux-arm64 are MANUAL MODE on non-arm64 hosts (no
   cross-compilation): build prints the exact commands to run on the arm machine
   and exits 0. See docs/release-runbook.md for the full flow.
+
+  build/battery/publish for mac-* are MANUAL MODE on non-mac hosts (same law:
+  the official chain executes target binaries and enforces a macOS build host):
+  build prints the on-machine commands (docs/mac-build-guide.md) and exits 0;
+  battery has no mac lane yet (verify.sh is Linux-only) and exits 1; publish
+  runs the standard OBS flow (dmg rides the same tar/sha/feed rules).
 EOF
 }
 
@@ -85,6 +91,8 @@ artifact_name() {
     linux-x64)  echo "ai-shell-linux-x64.tar.gz" ;;
     linux-arm64) echo "ai-shell-linux-arm64.tar.gz" ;;
     win-x64)    echo "ai-shell-win-x64-setup.exe" ;;
+    mac-x64)    echo "ai-shell-mac-x64.dmg" ;;
+    mac-arm64)  echo "ai-shell-mac-arm64.dmg" ;;
     *) echo "unsupported target $1" >&2; return 1 ;;
   esac
 }
@@ -123,8 +131,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$TARGET" in
-  linux-x64|linux-arm64|win-x64) ;;
-  *) echo "error: unsupported target '$TARGET' (expected linux-x64|linux-arm64|win-x64)" >&2; usage; exit 2 ;;
+  linux-x64|linux-arm64|win-x64|mac-x64|mac-arm64) ;;
+  *) echo "error: unsupported target '$TARGET' (expected linux-x64|linux-arm64|win-x64|mac-x64|mac-arm64)" >&2; usage; exit 2 ;;
 esac
 
 [ -n "$CMD" ] || { usage; exit 2; }
@@ -285,6 +293,8 @@ cmd_check() {
     fi
   elif [ "$TARGET" = win-x64 ]; then
     warn "7. win-x64: the Windows chain has no historical green run yet (M1.5 evidence-build pending) — proceed at your own risk"
+  elif [ "$TARGET" = mac-x64 ] || [ "$TARGET" = mac-arm64 ]; then
+    warn "7. $TARGET: the macOS chain has no historical green run yet (first real-mac build pending, docs/mac-build-guide.md AC5) — proceed at your own risk"
   fi
   if [ "$TARGET" = linux-x64 ] && [ "$host_arch" != x86_64 ] && [ "$host_arch" != i386 ]; then
     fail "7. linux-x64 build requested on $host_arch — cross-compilation is not supported; build on an x64 host"
@@ -392,6 +402,10 @@ cmd_build() {
     print_win_manual
     return 0
   fi
+  if [ "$TARGET" = mac-x64 ] || [ "$TARGET" = mac-arm64 ]; then
+    print_mac_manual
+    return 0
+  fi
 
   local tar_name out_dir
   tar_name="$(artifact_name "$TARGET")"
@@ -470,6 +484,30 @@ On the Windows machine (PowerShell, from the dist repo):
 
 Spot checks a/b/c are SKIP for win-x64 by design (sealed .exe, no tar to
 inspect) — the evidence build owns Windows verification. Nothing was built here.
+EOF
+}
+
+print_mac_manual() {
+  cat <<EOF
+build: $TARGET MANUAL MODE — run on the Mac (the official chain enforces a
+macOS build host and executes darwin binaries during packaging).
+
+On the Mac (full walkthrough: docs/mac-build-guide.md — environment sections
+2-5 first: Node 24 from the huaweicloud mirror, plugins repo install, and the
+sha-addressed downloads prefetch):
+  cd <dist-repo>                                   # aishell-dsh-desktop, branch twb
+  git fetch origin && git merge --ff-only          # x64-side sync check (guide section 6)
+  cd ../aishell-dsh-plugins && pnpm install        # darwin native subpackages (guide section 4)
+  cd ../aishell-dsh-desktop
+  bash builder/dset/apply.sh ../deepseek-harness --keep ../aishell-base-worktree
+  node builder/cli.mjs --dist $V --target $TARGET
+
+Then copy builder/out/$V/ (dmg + .sha256 + update.json) back to THIS machine
+and publish from here (no mac battery exists yet — verify.sh is Linux-only;
+first-release acceptance is the manual checklist in guide section 7):
+  bash builder/release/release.sh publish $V --target $TARGET --yes
+
+Nothing was built on this host.
 EOF
 }
 
@@ -552,6 +590,10 @@ build_spot_checks() {
 cmd_battery() {
   if [ "$TARGET" = win-x64 ]; then
     echo "error: no battery for windows yet (win-x64 verification is the M1.5 evidence build's business)" >&2
+    return 1
+  fi
+  if [ "$TARGET" = mac-x64 ] || [ "$TARGET" = mac-arm64 ]; then
+    echo "error: no battery for macOS yet (verify.sh is Linux-only; first-release acceptance is the manual checklist in docs/mac-build-guide.md section 7)" >&2
     return 1
   fi
   local host_arch

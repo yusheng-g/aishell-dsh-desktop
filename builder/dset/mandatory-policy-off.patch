@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
-index 02f8ffb0ab..15088ddf1c 100644
+index 9b7d197ddf..6be4d76b18 100644
 --- a/apps/desktop/scripts/desktop-package-environment.mjs
 +++ b/apps/desktop/scripts/desktop-package-environment.mjs
 @@ -14,7 +14,7 @@ import { resolveWindowsSignatureCacheDirectory } from './windows-signature-cache
@@ -49,17 +49,18 @@ index 591147578b..1eebba02a2 100644
    const name = deployment === 'test' ? 'DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN' : 'DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN'
    const selected = origin(environment[name], name)
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 301ece2b17..ee430929e8 100644
+index c9bca1221c..52f5bde7a3 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -158,6 +158,13 @@ export function createElectronBuilderConfig(
-       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
-       // AI Shell: payload injected pre-pack so NSIS seals it into the .exe (post-inject cannot reach a sealed .exe).
-       ...(packagesWindows ? [{ from: join(buildPaths.root, 'aishell-payload'), to: 'aishell-payload', filter: ['**/*'] }] : []),
+@@ -162,6 +162,14 @@ export function createElectronBuilderConfig(
+       // into the artifact (.exe via NSIS, .dmg via hdiutil — both are sealed
+       // once written; post-inject cannot reach either).
+       ...((packagesWindows || packagesMacOS) ? [{ from: join(buildPaths.root, 'aishell-payload'), to: 'aishell-payload', filter: ['**/*'] }] : []),
 +      // AI Shell (A3): version identity + first-party updater ride the same
-+      // pre-pack seal for Windows; non-Windows keeps the post-build inject
-+      // (Linux --dir leaves the unpacked dir writable).
-+      ...(packagesWindows ? [
++      // pre-pack seal as the payload for the sealed packagers (.exe NSIS,
++      // .dmg hdiutil); the unpacked-dir packagers (Linux --dir) keep the
++      // post-build inject — the unpacked directory stays writable.
++      ...((packagesWindows || packagesMacOS) ? [
 +        { from: join(buildPaths.root, 'aishell-update-src'), to: 'aishell-update', filter: ['**/*'] },
 +        { from: join(buildPaths.root, 'aishell-version'), to: 'aishell-version' },
 +      ] : []),

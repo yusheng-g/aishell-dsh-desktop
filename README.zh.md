@@ -61,7 +61,10 @@ bash builder/verify/verify.sh <解压目录> --offline   # ④ 断网验证(13 �
 
 支持的构建目标:`linux-x64`(默认)与 `linux-arm64`(在原生 arm64 机器上
 构建并验证——不做交叉编译,与上游"每个架构一台原生机"的矩阵一致)。
-Windows 包在 Windows 机器上构建。arm64 环境配方与首次实战经验见
+Windows 包在 Windows 机器上构建。macOS 包(`mac-x64` 首发,Intel Mac)产出
+unsigned dmg(ad-hoc 签名),payload/版本身份同样预链密封——在 Mac 真机
+按 [docs/mac-build-guide.md](docs/mac-build-guide.md) 构建;首机构建待完成。
+arm64 环境配方与首次实战经验见
 [docs/arm64-build-guide.md](docs/arm64-build-guide.md) 和
 [builder/BUILD-ENV.md](builder/BUILD-ENV.md)。
 

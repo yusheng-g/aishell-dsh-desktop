@@ -71,7 +71,11 @@ bash builder/verify/verify.sh <unpacked> --offline   # ④ verify offline (13 ch
 Supported build targets: `linux-x64` (default) and `linux-arm64` (built and
 verified on a native arm64 host — no cross-compilation; mirror the upstream
 matrix of one runner per arch). Windows builds run on the Windows machine.
-The arm64 environment recipe and first-build field lessons live in
+macOS builds (`mac-x64` first, Intel Mac) produce an unsigned dmg
+(ad-hoc signed) with the same pre-sealed payload/version identity — run on
+the Mac per [docs/mac-build-guide.md](docs/mac-build-guide.md); first
+real-mac build pending. The arm64 environment recipe and first-build field
+lessons live in
 [docs/arm64-build-guide.md](docs/arm64-build-guide.md) plus
 [builder/BUILD-ENV.md](builder/BUILD-ENV.md).
 

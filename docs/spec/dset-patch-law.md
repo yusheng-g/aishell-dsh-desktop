@@ -44,8 +44,21 @@ git diff -- <paths> > builder/dset/<new-name>.patch          # increment only
      new hunk/rev into that patch — precedent: D16 folded the
      transparent-window show-law (recorded "D17, folded here" in
      MANIFEST; the D17 number was later reused by linux-close-quits),
-     and D15's rev10 folded the About box into the same
-     version-identity subject instead of opening a patch.
+     D15's rev10 folded the About box into the same
+     version-identity subject instead of opening a patch, and the mac
+     adaptation (2026-10-20) folded ALL FOUR of its official-source
+     touches instead of opening a "mac-support" patch: the three
+     unsigned-mac guard relaxations + appId constant went into D1 (the
+     same packaging-chain subject that erected them), the pre-chain
+     extraResources gate widening went into D6/D13 (the patches that
+     own those hunks), and the manual-download dialog guard + locale
+     keys went into D15 as rev11 — mac needed NO new patch number even
+     though it added a whole platform, because the official chain
+     already supports mac and every change was a subject-owned edit.
+     Corollary recorded from the same task: platform support gaps DO
+     earn patches (Linux needed D1/D10/D11/D17) — the law gates on
+     "does an existing patch own this subject", not on "is it a big
+     change".
   2. Is it dist-repo code OUTSIDE the official source? Then it is not a
      D-patch at all — preinstall/launcher/update/install live in the
      builder and carry no patch overhead. Precedent: the CI=true purge

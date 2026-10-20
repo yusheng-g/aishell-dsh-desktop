@@ -57,16 +57,25 @@ windows-build-design.md §0 的同款对比表)。
 | lock 资产 | scripts/primary-runtime/lock.json `targets['mac-arm64']` / `['mac-x64']` 全套钉值(node/python/wheels) |
 | 本地 unsigned 通道 | `localMacOSPackageEnvironment()`(scripts/desktop-package-environment.mjs:28)——官方给本地 mac 测试构建留的路 |
 
-### 1.2 dist 仓空白的(开工前的适配清单)
+### 1.2 dist 仓空白的(适配清单;#1-#4 已完成 2026-10-20,#5/#6 独立任务)
 
-| # | 缺口 | 位置 | 说明 |
+| # | 缺口 | 位置 | 状态 |
 |---|---|---|---|
-| 1 | **D1 自己竖的 unsigned-mac 禁令(两道)** | linux-support.patch:208(`unsigned builds require Windows or Linux`)、:286(`--unsigned requires win-x64 or a linux target`) | 当时 D1 的范围是"新增 Linux",顺手把 mac 从 unsigned 内测路线里排除了。放宽这两行(补丁重切)是 mac 内测构建的第一刀——改动走 D-set patch law,MANIFEST 审计同步 |
-| 2 | **unsigned mac 的 appId 是官方 ID** | desktop-package-environment.mjs:31:`localMacOSPackageEnvironment` 硬编码 `com.deepseek.harness`;且 AMBIENT_RELEASE_SETTING(:20)把环境变量里的 `DSH_DESKTOP_APP_ID` 剥掉,**传不进去** | D8 身份隔离要求 `com.huaweicloud.aishell`。mac unsigned 链不读 `.env.macos`(loader 只在非 unsigned 路径读),需要补丁改这个常量或让它读文件。签名构建则不受此限(走 `.env.macos`) |
-| 3 | cli.mjs 不认 mac 目标 | cli.mjs:78 `SUPPORTED` 集合只有 linux-x64/linux-arm64/win-x64;CHAIN_FOR_TARGET(cli.mjs:291-295)无 mac 项 | 加 `mac-arm64` / `mac-x64` 映射(参考官方脚本名)。连带:findUnpackedApp(cli.mjs:320-335)的目录前缀——mac 的 `--dir` 输出是 `mac/` 或 `mac-arm64/` 目录内含 `.app`(electron-builder 惯例,待实测);renameArtifact 的产物形态(§8,已定 dmg);writeFeed 的 targets 表(cli.mjs:724-727 目前三项) |
-| 4 | release.sh target 校验 | release.sh:126 只接受 linux/win 三值;`artifact_name`(release.sh:86-88)无 mac 分支 | 加 mac 分支 + manual-mode 提示块(对标 print_arm64_manual,release.sh:437) |
-| 5 | verify.sh 是 Linux 专属 | verify.sh 头部契约即 linux-unpacked 目录;xvfb、pgrep、Linux 二进制路径假设遍布 | mac 电池是独立工作量(§7),不在本指南内设计 |
-| 6 | install.sh 是 Linux 专属 | install.sh:29-32 `uname -m` → linux-x64/arm64 | mac 走 dmg 拖拽安装,不一定要 install.sh;A3 自更新在 mac 的落地是独立设计题(§8/§9) |
+| 1 | **D1 自己竖的 unsigned-mac 禁令(三道)** | linux-support.patch(electron-builder-config 守卫 / package-target `--unsigned` 白名单 / smoke 守卫) | **已完成**——三道守卫全部放宽放行 darwin unsigned;同补丁顺带修了 smoke mac 路径的 `'DeepSeek Harness.app'` → `'AI Shell.app'`(W3 一带,smoke 18-23 行) |
+| 2 | **unsigned mac 的 appId 是官方 ID** | desktop-package-environment.mjs `localMacOSPackageEnvironment` 硬编码 `com.deepseek.harness` | **已完成**——常量改 `com.huaweicloud.aishell`(折在 D1 同文件 hunk);.env.macos 仍由 cli.mjs 写入(签名线将来消费) |
+| 3 | cli.mjs 不认 mac 目标 | cli.mjs SUPPORTED / CHAIN_FOR_TARGET / findUnpackedApp / renameArtifact / writeFeed | **已完成**——SUPPORTED 加 mac 两值;CHAIN 走 `package:mac:<arch> -- --unsigned`(dmg);`findMacArtifacts`(目录发现式,不拼版本号)定位 unsigned-artifacts 下 dmg + `AI Shell.app`;renameArtifact 落位 `ai-shell-mac-<arch>.dmg` + sidecar;writeFeed 加两行;预链注入门放宽为 `isSealedTarget`(win + mac);injectBrandAssets 对 mac 加 icon-macos.png 源级替换;swapIcons/swapAsarBrand 对 mac 排除(签名墙) |
+| 4 | release.sh target 校验 | release.sh usage / target 校验 / artifact_name | **已完成**——三处加 mac;`print_mac_manual`(对标 arm64 提示块);battery 对 mac exit 1(无 mac 电池);check 第 7 项 mac WARN;publish 走现有 OBS 三件套流程 |
+| 5 | verify.sh 是 Linux 专属 | verify.sh 头部契约即 linux-unpacked 目录;xvfb、pgrep、Linux 二进制路径假设遍布 | **独立任务**(§7),不在本指南内设计 |
+| 6 | install.sh 是 Linux 专属 | install.sh:29-32 `uname -m` → linux-x64/arm64 | **独立任务**——mac 走 dmg 拖拽安装;A3 自更新在 mac 的落地是独立设计题(§8/§9);首发版菜单"下载更新"降级为手动下载提示(D15 的 existsSync 守卫 + locale 文案) |
+
+Linux 侧验证记录(2026-10-20,x64 宿主):17 补丁链 fresh 重放全绿
+(48 files / 787+ / 175-,MANIFEST 已同步);`node builder/cli.mjs
+--dist 0.0.0-test --target mac-x64` 在 Linux 宿主死于官方链宿主守卫
+(`desktop package: mac-x64 requires a macOS build host`)——即 AC4 的
+预期证据,dist 侧逻辑(dotenv/pre-chain inject/brand/icon)全部先跑通;
+main-startup.spec A/B(改前/改后链)同为 10 failed / 121 passed,
+失败集合逐项一致(§dset-patch-law §4 的既知集合,零新失败);tsc host
+双侧 0 错、client 双侧同 2 行既有官方错误(productAnalytics,非本任务面)。
 
 ### 1.3 底层已就绪的(好消息,2026-10-20 当轮核实)
 
@@ -213,18 +222,19 @@ darwin zip 实测可下(electron-v44.7.0-darwin-arm64.zip,206)。
 
 ## 6. 构建
 
-### 6.1 现状:直接跑会撞两堵墙
+### 6.1 现状:适配已完成(2026-10-20),Linux 侧已验证,等 Mac 真机
 
 ```bash
-node builder/cli.mjs --dist <版本> --target mac-arm64
-# 墙一:cli.mjs:78 直接报 unsupported target(dist 构建器不认 mac);
-# 墙二(绕过墙一后):官方链自己 throw——D1 竖的 unsigned-mac 禁令
-#       (linux-support.patch:208 / :286)。
+node builder/cli.mjs --dist <版本> --target mac-x64
+# Linux 宿主上跑:dist 侧步骤全过,死于官方链宿主守卫
+#       "desktop package: mac-x64 requires a macOS build host"(AC4 证据,
+#       2026-10-20 实测)——这是预期行为,mac 构建必须在 Mac 真机跑。
 ```
 
-所以 **§1.2 适配清单的 #1/#2/#3 必须先做**,mac 构建才存在。适配本身是
-一个独立任务(建议走 Trellis 立项,PRD 直接引用 §1.2 的清单),本文不
-预设其实现。
+§1.2 清单的 #1-#4 已落地(D1/D6/D13/D14/D15 补丁重切 + cli.mjs +
+release.sh,单 commit);**Mac 真机首建(AC5)是剩余的验证项**——产物
+路径 `.desktop-build/targets/mac-x64/unsigned-artifacts/` 下的 dmg 与
+`AI Shell.app` 目录名均以真机产物为准回填。
 
 ### 6.2 适配完成后的流程(与 arm64 同构)
 
@@ -240,10 +250,10 @@ grep -A2 'mcp-huaweicloud-ops-deploy' builder/payload/in/PAYLOAD-IN.md | head -3
 
 ```bash
 cd ~/project/aishell-dsh-desktop
-# 官方链脚本选择(产物形态已定 dmg,§8):CHAIN_FOR_TARGET 加
-#   ['run','package:mac:arm64','--','--unsigned'](dmg;官方 :dir 变体
+# 官方链脚本选择(产物形态已定 dmg,§8):CHAIN_FOR_TARGET 已配
+#   ['run','package:mac:x64','--','--unsigned'](dmg;官方 :dir 变体
 #   只用于调试观察,不是产物路线)
-node builder/cli.mjs --dist <版本> --target mac-arm64
+node builder/cli.mjs --dist <版本> --target mac-x64
 ```
 
 worktree 依赖安装(x64 机的现行做法,mac 首装同命令):
@@ -259,10 +269,12 @@ pnpm install --prefer-offline --frozen-lockfile
 - `npm_execpath` 在 mac 的解析:官方 runPnpm 的 pnpm 入口逻辑
   (package-target.ts:320-327)为 win32/linux 各写了替代分支,mac 上
   `npm i -g pnpm` 的 `.cjs` 入口理论可直接被 node 加载——观察即可;
-- `--dir` 输出目录名与 `.app` 命名(预计 `mac-arm64/` + `AI Shell.app`,
-  以产物为准);
-- unsigned mac 的 `localMacOSPackageEnvironment` 路径(适配 #2 改完后,
-  appId 必须是 com.huaweicloud.aishell,构建日志里核对)。
+- `--dir` 输出目录名与 `.app` 命名:按 smoke 脚本与 electron-builder 惯例,
+  x64 的目录是 `mac/`、arm64 是 `mac-arm64/`,`.app` 名为 `AI Shell.app`
+  (D1/D6 后 productName 即 AI Shell);cli.mjs 的 `findMacArtifacts` 按
+  此定位,**真机产物为最终回填依据**;
+- unsigned mac 的 `localMacOSPackageEnvironment` 路径(适配 #2 已改,
+  appId = com.huaweicloud.aishell,真机构建日志里核对)。
 
 构建失败先看 `builder/out/build-log.txt` 的步骤行(同 arm64 律)。
 arm64 指南 §6 的三条实测教训(payload 同版本重切先 cmp、补丁链更新后
@@ -277,12 +289,15 @@ arm64 指南 §6 的三条实测教训(payload 同版本重切先 cmp、补丁�
 1. 解包/挂载产物,启动 `.app`,窗口正常出现、自绘 chrome 与主题正常;
 2. 首启预装走完(`~/.aishell/profiles/web` 出现插件集,与 Linux 同一
    数据域 D2/D5 是平台无关的 Node 代码);
-3. `aishell` 命令可用(mac 的 CLI 命令机制走官方 `cli/dsh` 模板——
-   注意 **dist 启动器 `builder/launcher/aishell` 的 exec 路径解析是
-   Linux 布局写死的**(launcher 头部注释:官方模板 exec 路径 macOS 写死
-   在 Linux 是坏的,反之我们的启动器在 mac 上同样要核),这是适配期要
-   核的面);
-4. 更新检查不炸(A3 的 darwin 分支已就绪,§1.3)。
+3. `aishell` 命令:**首发版 mac 无 dist 层 CLI**(PRD §D3 定界)——官方
+   `cli/dsh` 模板随 .app 走(官方模板在 mac 是官方原生可用的),但 dist
+   启动器 `builder/launcher/aishell` 的 exec 路径解析是 Linux 布局写死的
+   (launcher 头部注释:官方模板 exec 路径 macOS 写死在 Linux 是坏的,
+   反之我们的启动器在 mac 上同样跑不起来),所以**不注入**。CLI 命令的
+   PATH 落地是后续独立任务;
+4. 更新检查不炸:检查走 A3 的 darwin 分支(§1.3);菜单"下载更新"在
+   mac 上会弹"请手动下载"对话框(D15 的 existsSync 守卫——launcher
+   未注入时的降级路径,首发即此形态)。
 
 真机纪律:原生 UI 行为禁合成事件下结论(memory
 gui-diagnosis-needs-real-machine)——mac 上没有 WSLg 黑屏那类宿主风险,
@@ -328,9 +343,9 @@ macOS 公证 + 更新通道签名")——官方链全套支持,配置面就是
 
 | 坑 | 来源 | 一句话处置 |
 |---|---|---|
-| D1 禁令未放宽,官方链 throw | linux-support.patch:208/:286 | 先做 §1.2 适配,别想在 worktree 里裸改绕过(裸改动会无声消失) |
-| unsigned mac appId 是官方 ID | desktop-package-environment.mjs:31 | 补丁改常量(§1.2 #2);环境变量传不进去(会被剥掉) |
-| cli.mjs 不认 mac 目标 | cli.mjs:78 | 适配(§1.2 #3) |
+| ~~D1 禁令未放宽,官方链 throw~~ | ~~linux-support.patch:208/:286~~ | **已放宽(2026-10-20)**——三道守卫都放行 darwin unsigned;真机上仍别在 worktree 里裸改(裸改动会无声消失) |
+| ~~unsigned mac appId 是官方 ID~~ | ~~desktop-package-environment.mjs:31~~ | **已改(2026-10-20)**——常量 com.huaweicloud.aishell,折在 D1;环境变量路径依旧传不进去(会被剥掉) |
+| ~~cli.mjs 不认 mac 目标~~ | ~~cli.mjs:78~~ | **已适配(2026-10-20)**——SUPPORTED/CHAIN/findMacArtifacts/renameArtifact/writeFeed 全套(§1.2 #3) |
 | macOS 无 sha256sum | 系统差异 | `shasum -a 256`;cli.mjs 自身走 Node crypto 不受影响 |
 | bash 3.2 兼容性 | 系统差异 | apply.sh 已扫无 bash-4 语法;异常时 brew install bash |
 | wheel platform tag 错 | arm64 教训同律 | `--platform macosx_11_0_arm64` / `macosx_10_13_x86_64` 逐字符对死 lock |

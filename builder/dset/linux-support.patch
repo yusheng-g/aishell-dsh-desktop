@@ -150,9 +150,18 @@ index 995c117d07..48364bdfec 100644
    options?: { unsigned?: boolean, prepareOnly?: boolean, skipNotarization?: boolean },
  ): void
 diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
-index 8116dea245..02f8ffb0ab 100644
+index 8116dea245..9b7d197ddf 100644
 --- a/apps/desktop/scripts/desktop-package-environment.mjs
 +++ b/apps/desktop/scripts/desktop-package-environment.mjs
+@@ -28,7 +28,7 @@ const FILE_SETTINGS = ['DSH_DESKTOP_WINDOWS_CER_FILE', 'DSH_DESKTOP_WINDOWS_SIGN
+ export function localMacOSPackageEnvironment(environment = process.env) {
+   return {
+     ...Object.fromEntries(Object.entries(environment).filter(([name]) => !AMBIENT_RELEASE_SETTING.test(name))),
+-    DSH_DESKTOP_APP_ID: 'com.deepseek.harness',
++    DSH_DESKTOP_APP_ID: 'com.huaweicloud.aishell',
+     DSH_DESKTOP_UNSIGNED: '1',
+   }
+ }
 @@ -44,7 +44,7 @@ export function localMacOSPackageEnvironment(environment = process.env) {
   */
  export function loadDesktopPackageEnvironment(platform, environment = process.env, appRoot = APP_ROOT, options = {}) {
@@ -198,18 +207,20 @@ index aa05966c4a..1685acc980 100644
    readonly platform: NodeJS.Platform
    readonly arch: string
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 4b9cd27a8d..e4db852695 100644
+index 4b9cd27a8d..f207b36428 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -63,6 +63,7 @@ export function createElectronBuilderConfig(
+@@ -63,6 +63,9 @@ export function createElectronBuilderConfig(
      throw new Error('desktop package: DSH_DESKTOP_MACOS_SKIP_NOTARIZATION must be 0 or 1')
    }
    if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
-+  if (unsigned && resolvedPlatform !== 'win32' && resolvedPlatform !== 'linux') throw new Error('desktop package: unsigned builds require Windows or Linux')
++  // AI Shell distribution (linux-support): macOS unsigned internal builds are
++  // a sanctioned lane (ad-hoc identity '-', notarize off), same as win/linux.
++  if (unsigned && resolvedPlatform !== 'win32' && resolvedPlatform !== 'linux' && resolvedPlatform !== 'darwin') throw new Error('desktop package: unsigned builds require Windows, Linux, or macOS')
    const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
    const packagesWindows = resolvedPlatform === 'win32'
    const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
-@@ -105,7 +106,7 @@ export function createElectronBuilderConfig(
+@@ -105,7 +108,7 @@ export function createElectronBuilderConfig(
    const packaged = resolveDesktopBuildCommit(env)
    return {
      appId,
@@ -218,7 +229,7 @@ index 4b9cd27a8d..e4db852695 100644
      extraMetadata: {
        dshDesktopAppId: appId,
        dshDesktopUpdateChannel: update?.channel ?? 'nightly',
-@@ -113,7 +114,7 @@ export function createElectronBuilderConfig(
+@@ -113,7 +116,7 @@ export function createElectronBuilderConfig(
        ...buildVersion === productVersion ? {} : { version: buildVersion },
        ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
      },
@@ -227,7 +238,7 @@ index 4b9cd27a8d..e4db852695 100644
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
      artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
      directories: { output: output.directory },
-@@ -165,7 +166,7 @@ export function createElectronBuilderConfig(
+@@ -165,7 +168,7 @@ export function createElectronBuilderConfig(
        identity: unsigned ? '-' : macOSSigning?.signingIdentity,
        forceCodeSigning: !unsigned,
        hardenedRuntime: true,
@@ -237,7 +248,7 @@ index 4b9cd27a8d..e4db852695 100644
        entitlementsInherit: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
        // Prepared runtime files retain their signatures; PAK resources are sealed by their enclosing bundle.
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index be2f577e1b..c6e84fd366 100644
+index be2f577e1b..96ac1eba85 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -47,14 +47,14 @@ const DESKTOP_UPLOAD_CREDENTIAL_ENV_NAMES = new Set([
@@ -283,7 +294,7 @@ index be2f577e1b..c6e84fd366 100644
    })
    if (positionals.length > 1) throw new Error('desktop package: expected at most one target')
    const name = positionals[0] ?? hostTargetName(hostPlatform, hostArch)
-+  if (values.unsigned && name !== 'win-x64' && name !== 'linux-x64' && name !== 'linux-arm64') throw new Error('desktop package: --unsigned requires win-x64 or a linux target')
++  if (values.unsigned && name !== 'win-x64' && name !== 'linux-x64' && name !== 'linux-arm64' && name !== 'mac-arm64' && name !== 'mac-x64') throw new Error('desktop package: --unsigned requires win-x64, a linux target, or a mac target')
    if (values.unsigned && values['prepare-only']) throw new Error('desktop package: --unsigned cannot use --prepare-only')
    if (values['skip-notarization'] && (name === 'win-x64' || values.unsigned || values['prepare-only'])) {
      throw new Error('desktop package: --skip-notarization requires a signed macOS build, without --prepare-only')
@@ -365,7 +376,7 @@ index 69bade9712..76467a1c99 100644
    const platform = windows ? 'win32' : 'darwin'
    const settings = loadDesktopPackageEnvironment(platform, env, appRoot, { unsigned: true })
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 6c3c12c857..82b55cb035 100644
+index 6c3c12c857..0f6bee3dd2 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -11,11 +11,16 @@ const paths = resolveDesktopTargetBuildPaths()
@@ -373,18 +384,18 @@ index 6c3c12c857..82b55cb035 100644
  const target = resolveDesktopBuildTarget()
  const windows = target === 'win-x64'
 +const linux = target === 'linux-x64' || target === 'linux-arm64'
-+if (values.unsigned && !windows && !linux) throw new Error('desktop smoke: unsigned artifacts require Windows or Linux')
++if (values.unsigned && !windows && !linux && target !== 'mac-arm64' && target !== 'mac-x64') throw new Error('desktop smoke: unsigned artifacts require Windows, Linux, or macOS')
  const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skipNotarization: values['skip-notarization'] }).directory
  const application = windows ? join(artifacts, 'win-unpacked')
 -  : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
 -const resources = join(application, windows ? 'resources' : 'Resources')
 -const executable = windows ? join(application, 'DeepSeek Harness.exe') : join(application, 'MacOS', 'DeepSeek Harness')
 +  : linux ? join(artifacts, 'linux-unpacked')
-+    : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
++    : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'AI Shell.app', 'Contents')
 +const resources = join(application, windows || linux ? 'resources' : 'Resources')
 +const executable = windows ? join(application, 'DeepSeek Harness.exe')
 +  : linux ? join(artifacts, 'linux-unpacked', '@deepseek-aidsh-desktop')
-+    : join(application, 'MacOS', 'DeepSeek Harness')
++    : join(application, 'MacOS', 'AI Shell')
  const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
    resolveDesktopPackageTarget(target))
  if (windows && !values.unsigned) await verifyWindowsCode(application)

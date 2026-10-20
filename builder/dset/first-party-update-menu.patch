@@ -1,5 +1,29 @@
+diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
+index 8006e14bca..8d3cdc5486 100644
+--- a/apps/desktop/src/locale.ts
++++ b/apps/desktop/src/locale.ts
+@@ -119,6 +119,10 @@ export const en = {
+   updateClose: 'Close',
+   updateAcknowledge: 'OK',
+   updateLater: 'Update later',
++  // AI Shell distribution (D15): mac first-release fallback — no packaged
++  // launcher means the download action degrades to a manual instruction.
++  updateManualDownloadTitle: 'Download the update manually',
++  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
+   updateDownloading: 'Downloading {percent}%…',
+   updateVerifying: 'Verifying update files…',
+   updateInstalling: 'Preparing to restart…',
+@@ -290,6 +294,8 @@ export const zh = {
+   updateClose: '关闭',
+   updateAcknowledge: '确定',
+   updateLater: '稍后更新',
++  updateManualDownloadTitle: '请手动下载更新',
++  updateManualDownloadDetail: '此版本不支持自动安装更新。请到发布页下载新版本，并手动替换应用。',
+   updateDownloading: '正在下载 {percent}%…',
+   updateVerifying: '正在校验更新文件…',
+   updateInstalling: '正在准备重启…',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index caeb344a78..815dcbb674 100644
+index caeb344a78..812f00c878 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -3,6 +3,7 @@ import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
@@ -21,7 +45,7 @@ index caeb344a78..815dcbb674 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -393,10 +398,128 @@ async function main(): Promise<void> {
+@@ -393,10 +398,139 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -129,8 +153,19 @@ index caeb344a78..815dcbb674 100644
 +        detail: formatDesktopMessage(locale.messages.updateDownloadedDetail, { }),
 +        buttons: [locale.messages.updateDownload, locale.messages.updateLater], cancelId: 1 })
 +      if (choice.response === 0) {
-+        const { spawn } = await import('node:child_process')
++        // AI Shell distribution (D15 mac first release): the packaged launcher
++        // is Linux-only in the first mac release (its exec path resolves the
++        // Linux unpacked layout), so the download action degrades to a manual
++        // instruction instead of an ENOENT spawn crash.
 +        const launcher = join(process.resourcesPath, 'aishell-launcher', 'aishell')
++        if (!existsSync(launcher)) {
++          await ordinaryMessageBox({ type: 'info', title: locale.messages.updateManualDownloadTitle,
++            message: locale.messages.updateManualDownloadTitle,
++            detail: locale.messages.updateManualDownloadDetail,
++            buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
++          return
++        }
++        const { spawn } = await import('node:child_process')
 +        // Detached: the install chain may close this app; its stdio inherits
 +        // the app's (the wrapper terminal) so progress stays visible.
 +        // AISHELL_UPGRADE_ACK: the 下载更新 click is the consent to close the
@@ -151,7 +186,7 @@ index caeb344a78..815dcbb674 100644
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -802,6 +925,14 @@ async function main(): Promise<void> {
+@@ -802,6 +936,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -166,7 +201,7 @@ index caeb344a78..815dcbb674 100644
      await openUpdatePrompt()
    })
  
-@@ -967,7 +1098,16 @@ async function main(): Promise<void> {
+@@ -967,7 +1109,16 @@ async function main(): Promise<void> {
          click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
        : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
      { type: 'separator' },
