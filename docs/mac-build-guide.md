@@ -67,7 +67,7 @@ windows-build-design.md §0 的同款对比表)。
 | 3 | cli.mjs 不认 mac 目标 | cli.mjs SUPPORTED / CHAIN_FOR_TARGET / findUnpackedApp / renameArtifact / writeFeed | **已完成**——SUPPORTED 加 mac 两值;CHAIN 走 `package:mac:<arch> -- --unsigned`(dmg);`findMacArtifacts`(目录发现式,不拼版本号)定位 unsigned-artifacts 下 dmg + `AI Shell.app`;renameArtifact 落位 `ai-shell-mac-<arch>.dmg` + sidecar;writeFeed 加两行;预链注入门放宽为 `isSealedTarget`(win + mac);injectBrandAssets 对 mac 加 icon-macos.png 源级替换;swapIcons/swapAsarBrand 对 mac 排除(签名墙) |
 | 4 | release.sh target 校验 | release.sh usage / target 校验 / artifact_name | **已完成**——三处加 mac;`print_mac_manual`(对标 arm64 提示块);battery 对 mac exit 1(无 mac 电池);check 第 7 项 mac WARN;publish 走现有 OBS 三件套流程 |
 | 5 | verify.sh 是 Linux 专属 | verify.sh 头部契约即 linux-unpacked 目录;xvfb、pgrep、Linux 二进制路径假设遍布 | **独立任务**(§7),不在本指南内设计 |
-| 6 | install.sh 是 Linux 专属 | install.sh:29-32 `uname -m` → linux-x64/arm64 | **独立任务**——mac 走 dmg 拖拽安装;A3 自更新在 mac 的落地是独立设计题(§8/§9);首发版菜单"下载更新"降级为手动下载提示(D15 的 existsSync 守卫 + locale 文案) |
+| 6 | install.sh 是 Linux 专属 | install.sh:29-32 `uname -m` → linux-x64/arm64 | **darwin 分支已加(2026-10-20)**——同脚本内 darwin 早退分支:dmg 下载(fetch 断点续传)+ `shasum -a 256` 校验 + hdiutil 挂载(输出解析取挂载点,卷名带空格/版本号)+ 拷入 /Applications(不可写则 ~/Applications)+ xattr 清 quarantine;端到端实测通过(本地假桶 + OBS sha 对表)。不写 bundle 内任何文件(A3 的 channel() 缺省退 latest)、不注入 launcher(首发 mac 无 CLI)、无 XDG 菜单。**剩余**:A3 自更新在 mac 的落地(§8/§9)仍是独立设计题;首发版菜单"下载更新"降级为手动下载提示(D15 的 existsSync 守卫 + locale 文案) |
 
 Linux 侧验证记录(2026-10-20,x64 宿主):17 补丁链 fresh 重放全绿
 (48 files / 787+ / 175-,MANIFEST 已同步);`node builder/cli.mjs

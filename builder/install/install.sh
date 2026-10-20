@@ -4,12 +4,20 @@
 # End users run:
 #   curl -fsSL <bucket-url>/install.sh | bash
 #
-# Downloads the artifact tarball from the same bucket, unpacks it under
-# ~/.aishell-app, creates an `aishell` launcher on the PATH, and starts the
-# application. Linux x64 + arm64.
+# Linux x64 + arm64: downloads the artifact tarball from the same bucket,
+# unpacks it under ~/.aishell-app, creates an `aishell` launcher on the PATH,
+# and prints next steps.
+#
+# macOS arm64 + x64 (dmg contract, docs/mac-build-guide.md §8): downloads
+# ai-shell-mac-<arch>.dmg, verifies the sha256 sidecar, mounts it, copies
+# AI Shell.app into /Applications (or ~/Applications when not writable), and
+# clears the download quarantine. The first mac release ships no `aishell`
+# CLI (the launcher is Linux-layout-bound) — the app is the only entry.
 #
 # Artifact naming contract (builder/cli.mjs):
-#   ai-shell-<dist-version>+base<base-tag>-linux-{x64,arm64}.tar.gz (+ .sha256 sidecar)
+#   ai-shell-<target>.tar.gz   (linux-x64 / linux-arm64, tar directory form)
+#   ai-shell-<target>.dmg      (mac-x64 / mac-arm64, disk image form)
+#   (+ .sha256 sidecar for every artifact)
 set -euo pipefail
 
 BUCKET_BASE="${AISHELL_BUCKET_BASE:-https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg}"
@@ -25,6 +33,129 @@ INSTALL_DIR="$HOME/.aishell-app"
 URL="${BUCKET_BASE%/}/${CHANNEL}/${TARBALL}"
 
 command -v curl >/dev/null || { echo "curl is required" >&2; exit 1; }
+
+# Download with resume-retry: mid-transfer resets are common on long-haul
+# links (field-hit 2026-10-20: two consecutive OBS dmg downloads died at
+# 38%/30% with `Connection reset by peer` — curl's plain --retry does not
+# cover error 56, a mid-body reset is not in its transient list). Five
+# attempts, each resuming from the partial file (-C -; OBS and standard
+# HTTP servers support ranges). A fresh attempt with no partial file is a
+# plain full download.
+fetch() {
+  local url="$1" out="$2" attempt
+  for attempt in 1 2 3 4 5; do
+    if curl -fL --retry 3 -C - -o "$out" "$url"; then return 0; fi
+    if [ "$attempt" -eq 5 ]; then return 1; fi
+    echo "download interrupted (attempt $attempt/5) — resuming…" >&2
+    sleep 2
+  done
+}
+
+# ─── macOS branch (dmg install contract, mac-build-guide §8) ──────────────
+# Everything below `exit 0` in this branch is macOS-only; the Linux flow
+# follows unchanged. No ~/.aishell-app layout, no launcher, no PATH write:
+# the first mac release has no `aishell` CLI (the packaged launcher resolves
+# the Linux unpacked layout), and the app bundle must not carry installer
+# state (the A3 updater's installRoot() walk ends at the bundle's Resources/,
+# so .release-channel would be signature-hostile AND wiped by every app
+# update — its channel() already falls back to 'latest' when absent).
+if [ "$(uname -s)" = "Darwin" ]; then
+  case "${AISHELL_TARGET:-}" in
+    mac-x64|mac-arm64) TARGET="$AISHELL_TARGET" ;;
+    "")
+      case "$(uname -m)" in
+        arm64)   TARGET="mac-arm64" ;;
+        x86_64)  TARGET="mac-x64" ;;
+        *)       echo "unsupported CPU architecture: $(uname -m) (supported: arm64, x86_64)" >&2; exit 1 ;;
+      esac
+      ;;
+    *)
+      echo "AISHELL_TARGET=$AISHELL_TARGET is not a mac target (this host is macOS: use mac-x64 or mac-arm64)" >&2
+      exit 1
+      ;;
+  esac
+  DMG="ai-shell-${TARGET}.dmg"
+  URL="${BUCKET_BASE%/}/${CHANNEL}/${DMG}"
+
+  # A running instance holds the single-instance lock and its bundle is about
+  # to be replaced. Ask the user; a refused question aborts the install
+  # (same UX as the Linux branch).
+  if pgrep -f "AI Shell.app/Contents/MacOS" >/dev/null 2>&1; then
+    echo "AI Shell is running. The install needs to close it first."
+    answer=""
+    if [ -r /dev/tty ]; then
+      printf 'Close it and continue? [y/N] '
+      read -r answer < /dev/tty 2>/dev/null || answer=""
+    fi
+    case "$answer" in
+      y|Y|yes|YES)
+        pkill -f "AI Shell.app/Contents/MacOS" 2>/dev/null || true
+        sleep 1
+        ;;
+      *)
+        echo "Install cancelled (nothing was changed)."
+        exit 1
+        ;;
+    esac
+  fi
+
+  echo "Downloading AI Shell ($URL)…"
+  fetch "$URL" "/tmp/${DMG}" || { echo "download failed: $URL" >&2; rm -f "/tmp/${DMG}"; exit 1; }
+
+  # Verify the download against the published checksum before mounting.
+  # macOS ships `shasum`, not `sha256sum` (mac-build-guide §3).
+  SUM_URL="${URL}.sha256"
+  fetch "$SUM_URL" "/tmp/${DMG}.sha256" || { echo "download failed: $SUM_URL" >&2; rm -f "/tmp/${DMG}"; exit 1; }
+  EXPECTED="$(cut -d' ' -f1 "/tmp/${DMG}.sha256")"
+  rm -f "/tmp/${DMG}.sha256"
+  ACTUAL="$(shasum -a 256 "/tmp/${DMG}" | cut -d' ' -f1)"
+  if [ "$ACTUAL" != "$EXPECTED" ]; then
+    rm -f "/tmp/${DMG}"
+    echo "checksum mismatch: download is corrupted" >&2
+    echo "  expected $EXPECTED" >&2
+    echo "  actual   $ACTUAL" >&2
+    exit 1
+  fi
+  echo "Checksum OK ($EXPECTED)"
+
+  # Mount read-only and locate the bundle by parsing the mount point (the
+  # volume name may carry spaces; hdiutil output is tab-separated).
+  MOUNT="$(hdiutil attach -nobrowse -readonly "/tmp/${DMG}" | tail -n1 | awk -F'\t' '{print $NF}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  cleanup_mount() { hdiutil detach "$MOUNT" >/dev/null 2>&1 || true; }
+  if [ -z "$MOUNT" ] || [ ! -d "$MOUNT" ]; then
+    echo "failed to mount the downloaded dmg" >&2; rm -f "/tmp/${DMG}"; exit 1
+  fi
+  if [ ! -d "$MOUNT/AI Shell.app" ]; then
+    echo "dmg does not contain AI Shell.app" >&2; cleanup_mount; rm -f "/tmp/${DMG}"; exit 1
+  fi
+
+  # Destination: /Applications when the user can write it (admin group),
+  # otherwise ~/Applications. A stale bundle is replaced in place — set -e
+  # turns a failed rm/cp into a hard stop instead of a nested copy.
+  DEST_DIR="/Applications"
+  if [ ! -w "$DEST_DIR" ]; then
+    DEST_DIR="$HOME/Applications"
+    mkdir -p "$DEST_DIR"
+  fi
+  rm -rf "$DEST_DIR/AI Shell.app"
+  if ! cp -R "$MOUNT/AI Shell.app" "$DEST_DIR/"; then
+    echo "failed to copy AI Shell.app to $DEST_DIR" >&2; cleanup_mount; exit 1
+  fi
+  cleanup_mount
+  rm -f "/tmp/${DMG}"
+
+  # Ad-hoc signed, not notarized (unsigned first release): clear the download
+  # quarantine so the first launch does not hit the Gatekeeper block. curl
+  # itself sets no quarantine, but a dmg saved through a browser then
+  # re-installed here would carry it; harmless when absent.
+  xattr -dr com.apple.quarantine "$DEST_DIR/AI Shell.app" 2>/dev/null || true
+
+  echo "Installed."
+  echo "Open AI Shell from Launchpad or $DEST_DIR — the first launch may take a moment (plugin preinstall)."
+  exit 0
+fi
+
+# ─── Linux flow (unchanged) ────────────────────────────────────────────────
 if [ -z "$TARGET" ]; then
   case "$(uname -m)" in
     x86_64)  TARGET="linux-x64" ;;
@@ -44,7 +175,7 @@ if pgrep -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&
   answer=""
   if [ -r /dev/tty ]; then
     printf 'Close it and continue? [y/N] '
-    read -r answer < /dev/tty || answer=""
+    read -r answer < /dev/tty 2>/dev/null || answer=""
   fi
   case "$answer" in
     y|Y|yes|YES)
@@ -60,11 +191,11 @@ fi
 
 echo "Downloading AI Shell ($URL)…"
 mkdir -p "$INSTALL_DIR"
-curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL"
+fetch "$URL" "/tmp/${TARBALL}" || { echo "download failed: $URL" >&2; rm -f "/tmp/${TARBALL}"; exit 1; }
 
 # Verify the download against the published checksum before unpacking.
 SUM_URL="${URL}.sha256"
-curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$SUM_URL"
+fetch "$SUM_URL" "/tmp/${TARBALL}.sha256" || { echo "download failed: $SUM_URL" >&2; rm -f "/tmp/${TARBALL}"; exit 1; }
 EXPECTED="$(cut -d' ' -f1 "/tmp/${TARBALL}.sha256")"
 rm -f "/tmp/${TARBALL}.sha256"
 command -v sha256sum >/dev/null || { echo "sha256sum is required to verify the download" >&2; exit 1; }
