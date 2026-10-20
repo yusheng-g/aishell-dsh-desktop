@@ -63,6 +63,15 @@ release law; changing one is a release decision, not a refactor):
 - `--fast` = `--resume-post` = operator's ASSERTION that asar-compiled
   content is unchanged (the script cannot detect this; full chain is the
   default). `--force` wipes an existing `builder/out/<V>/` for rebuilds.
+- **Own-target law** (owner decision 2026-10-20, the alpha.34 arm64
+  incident): a publish uploads ONLY its own target's tar + sidecar plus
+  the (merged) feed to `<V>/` and `latest/` — never another platform's
+  artifact files. The merged feed keeps the channel coherent across
+  arches; "helpfully" re-uploading a file the machine did not build is
+  how latest/ ended up advertising the new x64 sha over the old x64
+  bytes (the arm64 publisher merged the feed, was interrupted before
+  uploading the x64 tar it did not own). Publish your own build; leave
+  every other file you did not build alone.
 
 ## 4. Validation & Error Matrix
 
@@ -82,6 +91,7 @@ release law; changing one is a release decision, not a refactor):
 | any single `hcloud obs cp` fails | publish aborts, counts failures loudly (no silent half-upload) |
 | pull-back HTTP ≠ 200 / size mismatch / gzip magic wrong / three-way sha mismatch | publish FAIL for that dir |
 | `refresh-feeds.sh` non-zero | publish FAIL (feed sweep incomplete) |
+| any OTHER target in the merged feed has no `latest/` sidecar, or its sidecar sha ≠ the feed entry's sha | publish FAIL (cross-target gate) — the channel advertises bytes it does not carry; fix by uploading that target's artifact from the machine that built it (the alpha.34 arm64 incident class) |
 | battery/publish for win-x64 | exit 1 (M1.5 pending, Windows release unscheduled) |
 | arm64 build/battery on x64 host | manual-mode print (build) / exit 1 (battery) — no cross-compilation, verify.sh's update scenario is x64-only today |
 | `xvfb-run` missing on a linux target | check item 7 FAIL — the battery must never draw real windows on the host GPU (WSLg black-screen class); battery is wrapped `xvfb-run -a` for BOTH linux targets since 2026-10-18 |

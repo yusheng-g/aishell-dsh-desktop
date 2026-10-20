@@ -764,10 +764,12 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
   # the exact version number.
   if [ "$YES" != 1 ]; then
     if [ -t 0 ]; then
-      echo "publish: will upload to $OBS_BUCKET (public-read):"
-      local f d
-      for f in "$tar_name" "$tar_name.sha256" update.json; do
-        for d in "$V" latest; do echo "  $OBS_BUCKET/$d/$f"; done
+      echo "publish: will upload to $OBS_BUCKET (public-read) — OWN TARGET ONLY ($TARGET; other platforms' files are never touched):"
+      local d
+      for d in "$V" latest; do
+        echo "  $OBS_BUCKET/$d/$tar_name"
+        echo "  $OBS_BUCKET/$d/$tar_name.sha256"
+        echo "  $OBS_BUCKET/$d/update.json"
       done
       printf 'Type "%s" to confirm: ' "$V"
       local confirm=""
@@ -797,23 +799,46 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
   # half-uploaded release must NEVER pass silently (real incident: a cp run
   # from a relative path failed entirely, zero successes, zero errors loud).
   # Absolute source paths throughout (same incident class).
-  local up_ok=0 up_fail=0 f d
-  for f in "$tar_name" "$tar_name.sha256" update.json; do
-    for d in "$V" latest; do
-      # -threshold raises the multipart cutoff above the artifact size:
-      # hcloud's multipart channel does NOT carry the -acl header on the
-      # InitiateMultipartUpload call, so the bucket's Deny-non-public-read
-      # policy (2026-10-19) rejects >50MB uploads with 403 while the
-      # single-request path passes. 400MB covers every artifact this line
-      # ships (largest ~360MB); if artifacts ever exceed it, raise this.
-      if hcloud obs cp "$out_dir/$f" "$OBS_BUCKET/$d/$f" -f -acl=public-read -threshold=419430400 >/dev/null 2>&1; then
-        up_ok=$((up_ok + 1))
-        echo "  uploaded $OBS_BUCKET/$d/$f"
-      else
-        up_fail=$((up_fail + 1))
-        echo "FAIL: upload $OBS_BUCKET/$d/$f (source $out_dir/$f)" >&2
-      fi
-    done
+  #
+  # OWN-TARGET LAW (owner decision 2026-10-20, the alpha.34 arm64 incident):
+  # a publisher uploads ONLY its own target's tar + sidecar plus the (merged)
+  # feed — NEVER another platform's artifact files. The merged feed carries
+  # every arch's entries, so the channel stays coherent; but re-uploading
+  # someone else's tar from a machine that does not hold that artifact's
+  # bytes (a "helpful" refresh of a file seen as stale) is exactly how the
+  # alpha.34 latest/ ended up advertising the NEW x64 sha over the OLD x64
+  # bytes: the arm64 publisher merged the feed, was interrupted before
+  # uploading the x64 tar it did not own, and left bytes/sha inconsistent.
+  # Publish your own build; leave every other file you did not build alone.
+  local up_ok=0 up_fail=0 d
+  for d in "$V" latest; do
+    # -threshold raises the multipart cutoff above the artifact size:
+    # hcloud's multipart channel does NOT carry the -acl header on the
+    # InitiateMultipartUpload call, so the bucket's Deny-non-public-read
+    # policy (2026-10-19) rejects >50MB uploads with 403 while the
+    # single-request path passes. 400MB covers every artifact this line
+    # ships (largest ~360MB); if artifacts ever exceed it, raise this.
+    if hcloud obs cp "$out_dir/$tar_name" "$OBS_BUCKET/$d/$tar_name" -f -acl=public-read -threshold=419430400 >/dev/null 2>&1; then
+      up_ok=$((up_ok + 1))
+      echo "  uploaded $OBS_BUCKET/$d/$tar_name"
+    else
+      up_fail=$((up_fail + 1))
+      echo "FAIL: upload $OBS_BUCKET/$d/$tar_name (source $out_dir/$tar_name)" >&2
+    fi
+    if hcloud obs cp "$out_dir/$tar_name.sha256" "$OBS_BUCKET/$d/$tar_name.sha256" -f -acl=public-read >/dev/null 2>&1; then
+      up_ok=$((up_ok + 1))
+      echo "  uploaded $OBS_BUCKET/$d/$tar_name.sha256"
+    else
+      up_fail=$((up_fail + 1))
+      echo "FAIL: upload $OBS_BUCKET/$d/$tar_name.sha256 (source $out_dir/$tar_name.sha256)" >&2
+    fi
+    if hcloud obs cp "$out_dir/update.json" "$OBS_BUCKET/$d/update.json" -f -acl=public-read >/dev/null 2>&1; then
+      up_ok=$((up_ok + 1))
+      echo "  uploaded $OBS_BUCKET/$d/update.json"
+    else
+      up_fail=$((up_fail + 1))
+      echo "FAIL: upload $OBS_BUCKET/$d/update.json (source $out_dir/update.json)" >&2
+    fi
   done
   if [ "$up_fail" != 0 ]; then
     echo "publish: $up_fail of $((up_ok + up_fail)) uploads FAILED — aborting BEFORE any feed flip; the channel is only as uniform as its last complete sweep" >&2
@@ -838,6 +863,38 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
   # unswept (the stranded-pins incident class, live-proven 2026-10-18).
   (cd "$DIST_REPO" && bash builder/release/refresh-feeds.sh "$V") \
     || { echo "FAIL: refresh-feeds.sh exited non-zero — feed sweep incomplete; rerun publish (idempotent) after fixing" >&2; return 1; }
+
+  # Cross-target sha coherence gate (the alpha.34 arm64 incident's blind
+  # spot): the own-target pull-back above verifies the bytes THIS machine
+  # uploaded, but the merged feed advertises OTHER platforms' targets too,
+  # and nothing checked those against what actually sits in latest/. The
+  # incident: the arm64 publisher merged the new x64 sha into the feed, was
+  # interrupted before uploading the x64 tar (a file it did not own), and
+  # left latest/ advertising the new sha over the old bytes — every x64
+  # user's next update would fail checksum. The gate: for EVERY target the
+  # feed carries, the remote sidecar under latest/ must carry the SAME sha
+  # as the feed entry. We do not hold those bytes (own-target law) and do
+  # not re-download them (size); the sidecar-vs-feed match catches the
+  # bytes/sha split exactly, at a cost of one small GET per target.
+  local cross_t cross_bad=0
+  for cross_t in $(python3 -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1])).get("targets", {}))))' "$feed" 2>/dev/null); do
+    local cross_name cross_feedsha cross_sc cross_code
+    cross_name="$(artifact_name "$cross_t")" || { echo "FAIL: cross-target gate: feed carries unknown target '$cross_t'" >&2; cross_bad=1; continue; }
+    cross_feedsha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["targets"][sys.argv[2]]["sha256"])' "$feed" "$cross_t")"
+    cross_code="$(curl -sS --max-time 30 -o /tmp/aishell-cross-sc -w '%{http_code}' "$OBS_PUBLIC/latest/$cross_name.sha256" 2>/dev/null)" || cross_code=000
+    if [ "$cross_code" != 200 ]; then
+      echo "FAIL: cross-target gate: latest/$cross_name.sha256 HTTP $cross_code — feed advertises '$cross_t' but the sidecar is missing (half-published state)" >&2
+      cross_bad=1; continue
+    fi
+    cross_sc="$(cut -d' ' -f1 /tmp/aishell-cross-sc)"
+    if [ "$cross_sc" != "$cross_feedsha" ]; then
+      echo "FAIL: cross-target gate: latest/$cross_name sidecar '$cross_sc' != feed sha '$cross_feedsha' — the channel advertises bytes it does not carry (the alpha.34 arm64 incident class); fix by uploading $cross_t's artifact from the machine that built it" >&2
+      cross_bad=1
+    fi
+  done
+  rm -f /tmp/aishell-cross-sc
+  [ "$cross_bad" = 0 ] || return 1
+  echo "  cross-target gate: every feed target's sha matches its latest/ sidecar"
 
   # Idempotence note: fixed filenames + OBS overwrite semantics mean a
   # re-run re-cps the same objects and re-sweeps the feeds — no duplicates,
