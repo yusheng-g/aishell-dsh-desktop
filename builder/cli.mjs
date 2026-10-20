@@ -614,8 +614,11 @@ function swapAsarBrand(args, appDir) {
     // first thing a headless user tries; the official error says what NOT to
     // do but not how to find the address it demands. Append the one-liner
     // that answers it (same guidance the README pair and the installer's
-    // usage block carry).
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'bind one concrete IPv4 or IPv6 address instead', replace: 'bind one concrete IPv4 or IPv6 address instead (find this machine\'s: hostname -I, or ip addr)', expect: 1, soft: true },
+    // usage block carry). Append-once: the find-string targets the UNGUIDED
+    // form and the replace adds the guidance, so a re-run over an already
+    // guided file finds 0 and skips (the generic soft-rule skip) — never
+    // appending twice.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'bind one concrete IPv4 or IPv6 address instead`)', replace: 'bind one concrete IPv4 or IPv6 address instead (find this machine\'s: hostname -I, or ip addr)`)', expect: 1, soft: true },
     // dsh-web-app/lib/index.js — runtime URL line, browser-handoff notice,
     // plain-HTTP warning, shell-env description, startup-audit label ("dsh web"
     // is a diagnostics prefix, not a storage key — verified in dsh-app-boot).
