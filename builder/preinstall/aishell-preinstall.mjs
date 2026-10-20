@@ -755,7 +755,21 @@ function run(node, args, log) {
     // buffer the user never sees.
     const child = execFile(node, args, {
       maxBuffer: 64 << 20,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_DESKTOP_NODE_EXECUTABLE: process.execPath },
+      env: {
+        ...process.env,
+        ELECTRON_RUN_AS_NODE: '1',
+        DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
+        // A declaration-form change (interval → enumeration in the payload
+        // re-cut @ ff59dc0) makes pnpm treat the profile's dependency graph
+        // as qualitatively different and demand a modules-dir purge; with no
+        // TTY it aborts ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY and the
+        // whole first boot dies. CI=true is pnpm's own no-interactive flag
+        // for exactly this: headless installs purge without asking. The
+        // preinstaller already wipes the aishell scopes + lockfile itself
+        // (alpha.9 repin hygiene, widened in 8f09bd03), so the purge is
+        // consistent with the reinstall semantics, not a surprise loss.
+        CI: 'true',
+      },
     }, (error, _stdout, stderr) => {
       if (error !== null) {
         log(String(stderr))
