@@ -38,6 +38,30 @@ git diff -- <paths> > builder/dset/<new-name>.patch          # increment only
   `// AI Shell distribution (<topic>): …` style. No attribution.
 - A D-patch touching `apps/desktop/tests/` is legal (D10 set the
   precedent); the manifest table must record the test file explicitly.
+- **A new D-patch is a last resort, not a default** (the fold-first law).
+  Before proposing D<N+1>, check in order:
+  1. Does the change belong to an existing patch's SUBJECT? Fold it as a
+     new hunk/rev into that patch — precedent: D16 folded the
+     transparent-window show-law (recorded "D17, folded here" in
+     MANIFEST; the D17 number was later reused by linux-close-quits),
+     and D15's rev10 folded the About box into the same
+     version-identity subject instead of opening a patch.
+  2. Is it dist-repo code OUTSIDE the official source? Then it is not a
+     D-patch at all — preinstall/launcher/update/install live in the
+     builder and carry no patch overhead. Precedent: the CI=true purge
+     consent and the @deepseek-ai wipe both live in
+     builder/preinstall/, not in a D-patch.
+  3. Only when the change is a NEW official-source subject owned by
+     nobody (a capability no existing patch covers) does a new patch
+     earn its number — and the task must state why 1 and 2 failed.
+  Why the law exists: the chain's rebase cost scales with patch count
+  (every patch = one more audit row, one more link that can conflict on
+  the next base bump, one more MANIFEST row to keep honest), and each
+  patch must own ONE coherent subject so "which patch owns this
+  behavior" stays answerable (a question asked for real during the
+  rc.2 rebase: "is D14 gone now that one hunk was absorbed?" — the
+  answer lives in the patch's subject boundary, and folding keeps that
+  boundary sharp).
 
 ## 3. Validation & error matrix
 
