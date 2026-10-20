@@ -758,7 +758,13 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
   local up_ok=0 up_fail=0 f d
   for f in "$tar_name" "$tar_name.sha256" update.json; do
     for d in "$V" latest; do
-      if hcloud obs cp "$out_dir/$f" "$OBS_BUCKET/$d/$f" -f -acl=public-read >/dev/null 2>&1; then
+      # -threshold raises the multipart cutoff above the artifact size:
+      # hcloud's multipart channel does NOT carry the -acl header on the
+      # InitiateMultipartUpload call, so the bucket's Deny-non-public-read
+      # policy (2026-10-19) rejects >50MB uploads with 403 while the
+      # single-request path passes. 400MB covers every artifact this line
+      # ships (largest ~360MB); if artifacts ever exceed it, raise this.
+      if hcloud obs cp "$out_dir/$f" "$OBS_BUCKET/$d/$f" -f -acl=public-read -threshold=419430400 >/dev/null 2>&1; then
         up_ok=$((up_ok + 1))
         echo "  uploaded $OBS_BUCKET/$d/$f"
       else
