@@ -132,10 +132,10 @@ docs/                 # 设计文档
 | D10 | linux-menu-i18n | Linux 原生菜单中文化:右键菜单 + 页面内应用菜单的退出文案——Chromium 在 Linux 上只发英文(菜单栏文案随 D11 退场) |
 | D11 | linux-chrome-theme | Linux 自绘窗口外观:Windows 的标题栏机制(隐藏系统栏 + overlay、页面内菜单、量色同步)接到 Linux,标题栏和菜单栏跟随应用内主题 |
 | D12 | windows-aishell-command | Windows 经 NSIS 自动装 `aishell` 到 PATH(Linux install.sh 的 `~/.local/bin` 同款),撤掉手动的"管理 dsh 命令"菜单项 |
-| D13 | mandatory-policy-off | `DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1` 让产物 manifest 不再内嵌强制更新策略——发行版自带更新器(A3),不应焊死一个会被运行时反复探测的策略源 |
-| D14 | first-party-update-menu | Application 菜单的"Check for Updates…"改问发行版自有更新器(A3),不再走哑火的官方链——异步执行,菜单不阻塞;只告知不安装,安装永远由用户发起(`aishell upgrade`) |
-| D15 | dialog-lifecycle | 对话框生命周期加固:输入解除幂等覆盖全部关闭路径(destroy() 旁路曾让父窗口输入被永久阻塞);页面永不就绪的对话框 3 秒超时自毁,不再作为隐形模态吞掉输入;两者均为底座潜在缺陷,被 A3 弹窗频率触发现形 |
-| D16 | workspace-proxy | `--proxy-auth` 条件闸:华为云 Workspace 反向代理剥 Set-Cookie 的场景下跳过 Cookie 鉴权与浏览器信任栏(保 Host 白名单),CLI 传参才生效——本地直连与桌面 App 路径不变 |
+| D13 | workspace-proxy | `--proxy-auth` 条件闸:华为云 Workspace 反向代理剥 Set-Cookie 的场景下跳过 Cookie 鉴权与浏览器信任栏(保 Host 白名单),CLI 传参才生效——本地直连与桌面 App 路径不变 |
+| D14 | mandatory-policy-off | `DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1` 让产物 manifest 不再内嵌强制更新策略——发行版自带更新器(A3),不应焊死一个会被运行时反复探测的策略源 |
+| D15 | first-party-update-menu | Application 菜单的"Check for Updates…"改问发行版自有更新器(A3),不再走哑火的官方链——异步执行,菜单不阻塞;只告知不安装,安装永远由用户发起(`aishell upgrade`);rev11(mac 首发)在产物内无启动器时把下载动作降级为手动下载提示 |
+| D16 | dialog-lifecycle | 对话框生命周期加固:输入解除幂等覆盖全部关闭路径(destroy() 旁路曾让父窗口输入被永久阻塞);页面永不就绪的对话框 3 秒超时自毁,不再作为隐形模态吞掉输入;两者均为底座潜在缺陷,被 A3 弹窗频率触发现形 |
 | D17 | linux-close-quits | Linux 点 X 直接退出:官方"关窗即隐藏到后台"在 Linux 没有任何回来通道(托盘/隐藏提示都是 Windows 专属),隐藏窗在用户眼里就是"窗口没了进程还在";改为走 App 自带退出链,运行中任务的确认弹窗照旧保留 |
 
 跟随官方演进 = 拉新 tag → `apply.sh`(某个补丁失败就单独 rebase 它)→
