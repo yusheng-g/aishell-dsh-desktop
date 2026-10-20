@@ -800,15 +800,8 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
     tmp_dl="$(mktemp -d /tmp/aishell-publish-backfill-XXXXXX)"
     for f in "$other_tar" "$other_tar.sha256"; do
       local remote_sum local_sum
-      # The sha source differs by file kind: for the TARBALL it is the
-      # sidecar (<file>.sha256); for the SIDECAR the file itself IS the sha
-      # text - appending .sha256 again yields <file>.sha256.sha256 (a 404
-      # XML body, silently compared as if it were a sha). Read each from its
-      # own correct URL.
-      local sum_url_suffix="$f.sha256"
-      [ "$f" = "$other_tar.sha256" ] && sum_url_suffix="$f"
-      remote_sum="$(curl -sS --max-time 30 "$OBS_PUBLIC/$V/$sum_url_suffix" 2>/dev/null | awk '{print $1}')"
-      latest_sum="$(curl -sS --max-time 30 "$OBS_PUBLIC/latest/$sum_url_suffix" 2>/dev/null | awk '{print $1}')"
+      remote_sum="$(curl -sS --max-time 30 "$OBS_PUBLIC/$V/$f.sha256" 2>/dev/null | awk '{print $1}')"
+      latest_sum="$(curl -sS --max-time 30 "$OBS_PUBLIC/latest/$f.sha256" 2>/dev/null | awk '{print $1}')"
       if [ -n "$remote_sum" ] && [ "$remote_sum" = "$latest_sum" ]; then
         echo "  latest/$f already current ($remote_sum) — no backfill"
         continue
