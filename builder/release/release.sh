@@ -773,56 +773,6 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
       fi
     done
   done
-
-  # Counterpart-arch latest backfill (blind spot found at the alpha.31
-  # publish): the loop above uploads only THIS machine's arch to latest,
-  # while the merged feed already advertises BOTH archs — the counterpart's
-  # latest files would stay one release behind (alpha.30 bytes under an
-  # alpha.31 feed: sha mismatch for every counterpart-arch user). .30 got
-  # lucky (the arm machine happened to publish after x64); alpha.31 needed a
-  # manual backfill. The version dir already carries the counterpart's
-  # current bytes (uploaded by the counterpart machine before this merge
-  # ran), so pulling them through THIS machine and re-uploading with the
-  # same acl+threshold discipline closes the gap mechanically. Server-side
-  # obs-to-obs copy is NOT an option: it hits the same multipart policy
-  # rejection (probe-verified). Skipped when the counterpart is absent from
-  # the merged feed (single-arch release) or its files are already current
-  # (idempotent re-publish).
-  local other_target other_tar
-  case "$TARGET" in
-    linux-x64)  other_target="linux-arm64" ;;
-    linux-arm64) other_target="linux-x64" ;;
-    *) other_target="" ;;
-  esac
-  if [ -n "$other_target" ] && python3 -c 'import json,sys; sys.exit(0 if "'"$other_target"'" in json.load(open("'"$out_dir"'/update.json"))["targets"] else 1)'; then
-    other_tar="ai-shell-${other_target}.tar.gz"
-    local backfill=0 tmp_dl
-    tmp_dl="$(mktemp -d /tmp/aishell-publish-backfill-XXXXXX)"
-    for f in "$other_tar" "$other_tar.sha256"; do
-      local remote_sum local_sum
-      remote_sum="$(curl -sS --max-time 30 "$OBS_PUBLIC/$V/$f.sha256" 2>/dev/null | awk '{print $1}')"
-      latest_sum="$(curl -sS --max-time 30 "$OBS_PUBLIC/latest/$f.sha256" 2>/dev/null | awk '{print $1}')"
-      if [ -n "$remote_sum" ] && [ "$remote_sum" = "$latest_sum" ]; then
-        echo "  latest/$f already current ($remote_sum) — no backfill"
-        continue
-      fi
-      if curl -sS --max-time 600 -o "$tmp_dl/$f" "$OBS_PUBLIC/$V/$f" \
-        && [ "$(sha256sum "$tmp_dl/$f" | awk '{print $1}')" = "$remote_sum" ]; then
-        if hcloud obs cp "$tmp_dl/$f" "$OBS_BUCKET/latest/$f" -f -acl=public-read -threshold=419430400 >/dev/null 2>&1; then
-          echo "  backfilled latest/$f from $V/ ($remote_sum)"
-          backfill=$((backfill + 1))
-        else
-          up_fail=$((up_fail + 1))
-          echo "FAIL: backfill latest/$f (downloaded OK, upload rejected)" >&2
-        fi
-      else
-        up_fail=$((up_fail + 1))
-        echo "FAIL: backfill latest/$f — version-dir download or sha mismatch ($OBS_PUBLIC/$V/$f)" >&2
-      fi
-    done
-    rm -rf "$tmp_dl"
-    [ "$backfill" -gt 0 ] && echo "publish: backfilled $backfill counterpart file(s) into latest/"
-  fi
   if [ "$up_fail" != 0 ]; then
     echo "publish: $up_fail of $((up_ok + up_fail)) uploads FAILED — aborting BEFORE any feed flip; the channel is only as uniform as its last complete sweep" >&2
     return 1

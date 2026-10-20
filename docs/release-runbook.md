@@ -185,16 +185,6 @@ policy wholesale. An existing object with the wrong ACL is repaired in
 place with `hcloud obs chattri obs://aishell/<key> -acl=public-read`
 (no re-upload needed).
 
-**Multipart trap (same policy, second face)**: hcloud's multipart channel
-(uploads over 50MB by default) does NOT carry the acl header on the
-InitiateMultipartUpload call, so a >50MB upload with `-acl=public-read`
-still hits the policy's 403 while small files pass. Add
-`-threshold=419430400` (400MB) to push artifact-sized uploads onto the
-single-request channel, which carries the header correctly — release.sh
-does this on every cp since d415f492, and any manual upload of a tarball
-must do the same. Server-side obs-to-obs copy is not a workaround: it
-hits the same rejection.
-
 Public pull-back (never trust the upload tool): fetch the feed, sidecar,
 and the FULL tarball back from
 `https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg` for both the
