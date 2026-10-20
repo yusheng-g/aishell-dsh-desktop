@@ -39,6 +39,14 @@ mac-x64 特例:官方允许 Apple Silicon + Rosetta 出 x64 包
 且本仓验证纪律是原生 UI 行为以真机为准(见 memory
 gui-diagnosis-needs-real-machine)。结论:用真机。
 
+> **D18 更新(2026-10-20,同日晚)**:mac-arm64 线以 D-set 补丁
+> `mac-cross-build.patch` 打开了 **Intel Mac → arm64 dmg 的交叉构建**
+> (env 门 `AISHELL_CROSS_MAC_ARM64=1`,cli.mjs 对 darwin-x64 宿主的
+> mac-arm64 目标自动设置;默认仍 fail-closed)。§0 的三条证据各有了
+> 对症解法(§6.1 arm64 实录),但代价不变:**产物离机前零执行验证**,
+> Apple Silicon 真机验收是每次交叉构建的发布前置条件(MANIFEST D18 行
+> 为证)。mac-x64 与 arm64 之外的平台(Windows、Linux)守卫原样。
+
 ## 1. 与 arm64 开工条件的关键差别(必读)
 
 arm64 开工时 D1 已把 linux-arm64 接进官方链,剩下的全是环境活。
@@ -282,6 +290,54 @@ pnpm run build && pnpm pack` 后与 `builder/payload/in/` 的 vendored 集
 等价,vendored 即 pack-of-record,按仓法"dist 钉拷贝、从不重生成"沿用
 vendored,不引入无意义的 sha 漂移。
 
+### 6.1b mac-arm64 交叉构建实录(D18,2026-10-20 晚,六轮收敛)
+
+```
+node builder/cli.mjs --dist 0.0.1-alpha.32 --target mac-arm64
+# Intel Mac 上跑:cli.mjs 自动设 AISHELL_CROSS_MAC_ARM64=1(D18 门)
+# 建议随行:DSH_RESOURCE_DOWNLOAD_TIMEOUT_MS=1200000(arm64 首轮冷缓存)
+```
+
+失败阶梯(每轮死点向链尾推进,全部沉淀为 D18 rev1→rev4 + 环境项):
+
+| 轮 | 死点 | 处置 |
+|---|---|---|
+| 1 | 官方链宿主守卫 `mac-arm64 requires an Apple Silicon build host` | D18 门(env 选择性放行,loud warn,默认仍拒) |
+| 2 | `prepareElectron` 执行 arm64 Electron 取 Node 版本 → **EBADARCH**(-86) | rev2:同版本宿主架构副本探针(Node 版本是发行版属性,跨架构一致) |
+| 3 | primary-runtime arm64 冷缓存下载超时(python/node/wheels 全新拉) | 开 VPN + `DSH_RESOURCE_DOWNLOAD_TIMEOUT_MS=1200000`(上游自带旋钮) |
+| 4 | `lockfile patch hash mismatch: @earendil-works/pi-ai@1.1.0`——rev2 的 `supportedArchitectures` 裸模板**覆写**了 prepareRuntimePatches 刚注入 patchedDependencies 的 yaml | rev3:改**追加**,且挪到 lockfile 双校验之后、frozen install 之前 |
+| 5 | 安装期脚本(node-pty prebuild / koffi cnoke)经 runtime/bin shim exec target Electron → **Bad CPU type** | rev4:`DSH_DESKTOP_NODE_EXECUTABLE` 交叉时指宿主 node(脚本产物不进产物,装载路径是变体包本体) |
+| 6 | ✅ 全链通过 | dmg 落位 + feed 合并 + 本节核验 |
+
+**前置(一次性)**:①插件仓 `pnpm-workspace.yaml` 加
+`supportedArchitectures`(os darwin / cpu x64+arm64)——store 需要
+darwin-arm64 keyring 变体供闭包打包(pnpm 11 只认 workspace yaml,
+**`.npmrc` 写法无效**,实测;lockfile 零漂移);②dist 侧
+`node builder/payload/closure.mjs --target mac-arm64` 再生成闭包
+(`e78e837` 的 target 门保证不串架构复用)。
+
+**产物核验(0.0.1-alpha.32,2026-10-20)**:
+`ai-shell-mac-arm64.dmg` 275.2 MB,sha256
+`fbb54205fc9de8b8b0e6ce14d872855a107ad82a0d05723b76283c5d8aa73b07`。
+挂载逐项:Electron 主二进制 arm64 ✓;link-entry(clang `-arch arm64`
+交叉编译,官方本就支持)✓;sharp/koffi/sherpa-onnx/node-addon-system/
+node-addon-require-builtin/node-pty 的 **darwin-arm64 变体全部在场** ✓;
+payload 闭包 `target: mac-arm64`、keyring-darwin-arm64@2.1.1 在、
+darwin-x64 在 trimmed 列表 ✓;asar 含 rev12 About 代码 ✓。
+feed `update.json` 合并为 mac-x64 + mac-arm64 + linux-x64(linux-arm64
+sidecar 不在本地,发布时按 runbook 与 OBS latest 合并成四 target)。
+
+**已知属性(无害,可选优化)**:arm64 包内 darwin-x64 变体共存
+(sharp/koffi/node-addon-system/node-addon-require-builtin)——文件策略
+裁**跨平台**不裁同 OS 异架构,x64 原生构建从未链第二架构所以看不到;
+交叉构建 `supportedArchitectures` 链了双架构就都物化进包。~15MB 死重,
+M 系列装载 arm64 变体不受影响。将来可试 cpu 只留目标架构(安装脚本已
+走宿主 node,不依赖宿主变体链接)。
+
+**链审计**:D18 rev4 = 48 files / 891+ / 186-(对 rev12 的 +90/+7,
+四个文件);全新重放 18/18、活树稳态、typecheck 5/5(MANIFEST 有逐
+rev 记录)。
+
 ### 6.2 适配完成后的流程(与 arm64 同构)
 
 **构建前必做:x64 侧同步检查(双架构一致性,arm64 指南 §6 铁律同律)**:
@@ -452,6 +508,11 @@ macOS 公证 + 更新通道签名")——官方链全套支持,配置面就是
 | 拷 Linux 机 downloads/ 缓存 | sha256 寻址 | 全新预取,拷了白拷 |
 | Gatekeeper 拦未公证 dmg | macOS 分发现实 | 内测右键打开 / xattr;正式走签名+公证 |
 | Rosetta 出 mac-x64 | 官方允许、本仓未实测 | 首建用的是真 Intel Mac;Rosetta 路径仍未实测,保持标记 |
+| **arm64 交叉:执行目标二进制的四个点** | D18 六轮实测 | 探针(EBADARCH)/runPnpm(Bad CPU type)/安装脚本(shim exec)/双 smoke——前三个换宿主 node 或宿主副本,smoke 按 arch 失配跳过(结构校验保留);见 §6.1b 阶梯表 |
+| **pnpm 11 无视 `.npmrc` 的 supportedArchitectures** | plugins 仓 + runtime 工程双实测 | 必须写 `pnpm-workspace.yaml`;lockfile 默认全架构完整,加设置零漂移 |
+| **runtime 工程 yaml 是 prepareRuntimePatches 的舞台** | D18 rev3 实测 | 任何对 `BUILD_ROOT/pnpm-workspace.yaml` 的写都必须**追加**——覆写会抹掉补丁声明,lockfile 出来无补丁,哈希校验炸 |
+| **arm64 冷缓存下载 5 分钟默认超时** | 第三轮实测(VPN 关) | `DSH_RESOURCE_DOWNLOAD_TIMEOUT_MS=1200000` 随行;缓存一次填热后秒过 |
+| **交叉产物 darwin 双架构变体共存** | §6.1b 定性 | 文件策略裁跨平台不裁同 OS 异架构;~15MB 死重零功能影响,可选优化 |
 
 ## 11. 铁律(继承 + mac 特有)
 

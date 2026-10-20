@@ -112,6 +112,21 @@ function ensurePayload(args) {
   const preinstallOut = join(HERE, 'payload', 'out', 'aishell-preinstall.mjs')
   let stale = existsSync(manifest) && (!existsSync(preinstallOut)
     || readFileSync(preinstallSrc, 'utf8') !== readFileSync(preinstallOut, 'utf8'))
+  // Target gate: the closure is target-shaped (PLATFORM_FOR_TARGET trims the
+  // keyring native variants per arch), so a manifest generated for another
+  // target must never ride this build — found while wiring the mac-arm64
+  // line: out/ held the mac-x64 closure (darwin-x64 keyring tgz) and this
+  // gate's absence would have shipped an x64 binary inside an arm64 dmg,
+  // detonating at the first keyring call on an M-series machine.
+  if (!stale && existsSync(manifest)) {
+    try {
+      const recordedTarget = JSON.parse(readFileSync(manifest, 'utf8')).target
+      if (recordedTarget !== args.target) {
+        record(`[2/5] payload: closure target ${recordedTarget} ≠ build target ${args.target} — regenerating closure`)
+        stale = true
+      }
+    } catch { /* unreadable manifest → the generic stale regeneration below is the safe path */ }
+  }
   // Pin drift gate: the manifest records every plugin pin's sha256 at
   // generation time (closure.mjs pluginEntries), so comparing each
   // builder/payload/in/*.tgz against it catches a re-pinned input with NO
@@ -340,6 +355,13 @@ function runOfficialChain(args) {
     ELECTRON_MIRROR: process.env.ELECTRON_MIRROR ?? 'https://npmmirror.com/mirrors/electron/',
     COREPACK_NPM_REGISTRY: process.env.COREPACK_NPM_REGISTRY ?? 'https://registry.npmmirror.com',
     DSH_DESKTOP_NPM_REGISTRY: process.env.DSH_DESKTOP_NPM_REGISTRY ?? 'https://registry.npmmirror.com',
+    // D18 cross-build gate: an Intel Mac cutting the mac-arm64 dmg opts the
+    // official chain into the cross mode (host gate + host-node pnpm driver +
+    // target-arch linking + smoke skips — see builder/dset/mac-cross-build.patch).
+    // Explicitly exported by the operator it still wins; on any other host or
+    // target the variable is absent and the official gate fails closed.
+    ...(args.target === 'mac-arm64' && process.platform === 'darwin' && process.arch === 'x64'
+      ? { AISHELL_CROSS_MAC_ARM64: process.env.AISHELL_CROSS_MAC_ARM64 ?? '1' } : {}),
   }
   const result = spawnSync('pnpm', cmd, { cwd: desktop, env, stdio: 'inherit', shell: true })
   if (result.status !== 0) throw new Error(`official chain failed with exit ${result.status}`)
