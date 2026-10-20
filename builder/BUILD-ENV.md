@@ -74,6 +74,14 @@ Proxy traps on this machine (recorded for CI runners):
   (unsupported) — always deliver `WM_DELETE_WINDOW` to the content window;
   the real window's WM_CLASS is `deepseek-ai-dsh-desktop` (no `@` prefix; the
   `@deepseek-aidsh-desktop` 10x10 window is a Chromium message window).
+- Desktop-entry law (alpha.32): the `StartupWMClass=` stamped by install.sh
+  and the launcher's two upgrade-chain heredocs must be this same
+  `deepseek-ai-dsh-desktop` — the window class, NOT the `@`-prefixed binary
+  filename. The taskbar associates a running window with its .desktop entry
+  by that class; a mismatched value leaves the window unclaimed and GNOME
+  shows the generic gear icon instead of the brand logo (found on a real VM
+  install, 2026-10-20 — the knowledge above existed but never reached the
+  desktop-entry writers).
 
 ## Battery virtual display (2026-10-18, 4th WSL black-screen incident)
 
