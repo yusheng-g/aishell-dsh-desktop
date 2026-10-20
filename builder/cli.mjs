@@ -610,6 +610,12 @@ function swapAsarBrand(args, appDir) {
     // dsh-web-app/lib/startup.js — `aishell web -h` surface.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'dsh --profile web', replace: 'aishell web', expect: 8, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'Serve the DeepSeek Harness browser UI.', replace: 'Serve the AI Shell browser UI.', expect: 1, hard: true },
+    // Wildcard-host rejection guidance (plan B, 2026-10-20): '0.0.0.0' is the
+    // first thing a headless user tries; the official error says what NOT to
+    // do but not how to find the address it demands. Append the one-liner
+    // that answers it (same guidance the README pair and the installer's
+    // usage block carry).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'bind one concrete IPv4 or IPv6 address instead', replace: 'bind one concrete IPv4 or IPv6 address instead (find this machine\'s: hostname -I, or ip addr)', expect: 1, soft: true },
     // dsh-web-app/lib/index.js — runtime URL line, browser-handoff notice,
     // plain-HTTP warning, shell-env description, startup-audit label ("dsh web"
     // is a diagnostics prefix, not a storage key — verified in dsh-app-boot).
@@ -655,32 +661,32 @@ function swapAsarBrand(args, appDir) {
   for (const rule of brandRules) {
     const before = workText.get(rule.path) ?? readAsarText(rule.path)
     const occurrences = countOccurrences(before, rule.find)
-    if (occurrences === 0 && !rule.hard) {
-      record(`  brand: ${rule.path.split('/').pop()} skip (already clean): ${rule.find.slice(0, 50)}`)
+    if (occurrences === 0) {
+      // Idempotent re-run (--resume-post over an asar this function already
+      // branded): the find-string is gone. A hard rule at 0 is a SKIP only
+      // when the replacement is present (proof the surgery ran); with the
+      // replacement ALSO absent the base changed the string — that drift
+      // must fail the build, not pass silently.
+      const branded = countOccurrences(before, rule.replace) > 0 || countOccurrences(before, 'aishell web') > 0 || countOccurrences(before, 'program.name("aishell")') > 0
+      if (!rule.hard || !branded) {
+        if (!rule.hard) {
+          record(`  brand: ${rule.path.split('/').pop()} skip (already clean): ${rule.find.slice(0, 50)}`)
+          continue
+        }
+        throw new Error(`brand swap: ${rule.path}: expected ${rule.expect} x ${JSON.stringify(rule.find.slice(0, 60))}, found 0, and the replacement is absent — base string drift, inspect and update the rule table`)
+      }
+      record(`  brand: ${rule.path.split('/').pop()} skip (already branded): ${rule.find.slice(0, 50)}`)
       continue
     }
     if (occurrences !== rule.expect) {
       // Exact-count contract: a drift in EITHER direction means the base
       // changed the string — fail the build rather than half-branding.
-      // Exception: a FULLY-branded file (every rule at 0) means this asar was
-      // already surgered (--resume-post over a patched worktree, or a re-run);
-      // hard rules on such a file are skips, not failures. Detect by the file
-      // having zero occurrences of ANY dsh-brand marker below.
       throw new Error(`brand swap: ${rule.path}: expected ${rule.expect} x ${JSON.stringify(rule.find.slice(0, 60))}, found ${occurrences}`)
     }
     const after = before.split(rule.find).join(rule.replace)
     workText.set(rule.path, after)
     appliedCounts.set(rule.path, (appliedCounts.get(rule.path) ?? 0) + occurrences)
     brandedAnything = true
-  }
-  // Idempotency gate: an already-surgered asar (all rules at 0) must sail
-  // through --resume-post, not trip the hard-rule throws above.
-  if (!brandedAnything) {
-    const markers = ['dsh --profile', 'dsh web: ', 'program.name("dsh")']
-    const residual = brandRules.filter(r => r.hard).some(r => countOccurrences(readAsarText(r.path), r.find) > 0)
-      || markers.some(m => brandRules.some(r => countOccurrences(readAsarText(r.path), m) > 0))
-    if (residual) throw new Error('brand swap: hard rule at 0 occurrences but dsh-brand markers remain — base string drift, inspect and update the rule table')
-    record('  brand: dsh-tree CLI files already branded — skip (idempotent re-run)')
   }
   // One patch entry per file, built from the fully-chained working text.
   for (const [path, text] of workText) {

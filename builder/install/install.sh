@@ -485,6 +485,12 @@ Usage:
   aishell web           start the web form (full UI opens in the browser)
   aishell upgrade       check version and upgrade
   aishell --version     print the version
+
+On a headless server (no desktop), serve the web UI for your browser:
+  hostname -I                                   find this machine's LAN address (e.g. 192.168.0.151)
+  aishell web --no-open --host <LAN-IP> --port 8080 --public-url http://<public-IP>:8080/ --trusted-host <public-IP>
+                                                then open the printed http://<public-IP>:8080/?token=… URL
+For LAN-only access the command is shorter (see the README's headless section for SSH-tunnel and TLS variants).
 USAGE
 }
 ensure_path

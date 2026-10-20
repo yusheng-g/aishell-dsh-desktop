@@ -196,7 +196,7 @@ web profile 自己的启动参数,启动器原样透传(完整列表看 `aishell
   web 应用本来也会自动跳过浏览器)
 - `--host <ip>` —— 绑定本机某块网卡的地址,而不是默认的 127.0.0.1。
   `0.0.0.0` 会被**上游故意拒绝**(等于把远程代码执行暴露给整个网络)——
-  永远写具体地址
+  永远写具体地址(查本机地址一行命令:`hostname -I`,或 `ip addr`)
 - `--port <n>` —— 固定端口,不用系统随机分配的
 - `--trusted-host <权威>` —— 在 /api 浏览器信任围栏里放行一个非回环
   authority(写 host 或 host:port,可重复);通过绑定 IP/回环以外的
@@ -219,13 +219,21 @@ aishell web --no-open --port 8080
 ```
 
 **方式二 —— 服务器网卡直绑。** 适用于 SSH 隧道不便的局域网/虚拟机
-场景。启动 URL 里带 token;非回环绑定时应用打印的明文 HTTP 警告是
+场景。`--host` 填机器自己的内网地址——一行命令可查:`hostname -I`
+(或 `ip addr`)。云服务器上,这个内网地址就是公网 IP 背后映射到的
+那个地址:**绑内网地址,把公网地址交给 `--public-url` /
+`--trusted-host`**——这样程序打印出来的 URL 就是公网、可直接打开的
+形态。启动 URL 里带 token;非回环绑定时应用打印的明文 HTTP 警告是
 认真的——网络不完全可信时务必上 TLS。
 
 ```bash
-aishell web --no-open --host 10.0.0.7 --port 8080 \
-  --trusted-host 10.0.0.7:8080
-# 公网/HTTPS 变体(经代理或域名):
+# 局域网(hostname -I 查到 10.0.0.7):
+aishell web --no-open --host 10.0.0.7 --port 8080 --trusted-host 10.0.0.7:8080
+# 云服务器公网直连,无代理(hostname -I 查到 192.168.0.151;
+# 程序打印 http://120.46.149.9:8080/?token=…,直接复制可用):
+aishell web --no-open --host 192.168.0.151 --port 8080 \
+  --public-url http://120.46.149.9:8080/ --trusted-host 120.46.149.9
+# HTTPS 变体(自有证书;经代理或域名):
 aishell web --no-open --host 10.0.0.7 --port 8080 \
   --public-url https://app.example/ui/ --trusted-host app.example \
   --tls-cert ./server-chain.pem --tls-key ./server-key.pem

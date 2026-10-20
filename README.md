@@ -223,7 +223,7 @@ by the launcher unchanged (see `aishell web -h` for the full list):
 - `--host <ip>` — bind one concrete local interface address instead of
   127.0.0.1. `0.0.0.0` is **rejected on purpose** upstream (it would
   expose remote code execution to the whole network) — always name a
-  specific address
+  specific address (find yours: `hostname -I`, or `ip addr`)
 - `--port <n>` — fixed port instead of the OS-assigned one
 - `--trusted-host <authority>` — admit a non-loopback authority (host or
   host:port, repeatable) at the `/api` browser-trust fence; needed when
@@ -247,14 +247,22 @@ aishell web --no-open --port 8080
 ```
 
 **Option 2 — direct bind on a server interface.** For LAN/VM access where
-an SSH tunnel is impractical. The startup URL carries the token; the
-plain-HTTP warning the app prints on non-loopback binds is real — prefer
-TLS whenever the network is not fully trusted.
+an SSH tunnel is impractical. The `--host` value is the machine's own LAN
+address — one line finds it: `hostname -I` (or `ip addr`). On a cloud
+server that is the internal address the public IP maps to: bind the LAN
+address, and hand the public one to `--public-url` / `--trusted-host` —
+the printed URL is then the public, directly-openable one. The startup URL
+carries the token; the plain-HTTP warning the app prints on non-loopback
+binds is real — prefer TLS whenever the network is not fully trusted.
 
 ```bash
-aishell web --no-open --host 10.0.0.7 --port 8080 \
-  --trusted-host 10.0.0.7:8080
-# public/HTTPS variant (through a proxy or domain):
+# LAN (hostname -I printed 10.0.0.7):
+aishell web --no-open --host 10.0.0.7 --port 8080 --trusted-host 10.0.0.7:8080
+# cloud server, public IP, no proxy (hostname -I printed 192.168.0.151;
+# the app prints http://120.46.149.9:8080/?token=… — paste-ready):
+aishell web --no-open --host 192.168.0.151 --port 8080 \
+  --public-url http://120.46.149.9:8080/ --trusted-host 120.46.149.9
+# HTTPS variant (your own certificate; behind a proxy or domain):
 aishell web --no-open --host 10.0.0.7 --port 8080 \
   --public-url https://app.example/ui/ --trusted-host app.example \
   --tls-cert ./server-chain.pem --tls-key ./server-key.pem
