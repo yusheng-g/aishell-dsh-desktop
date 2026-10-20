@@ -2,10 +2,11 @@
 
 > 读者:准备在 Mac 真机上搭建 AI Shell 构建环境、出 `mac-arm64` / `mac-x64`
 > 包的同事。
-> 状态:**文档先行版(2026-10-20)**——mac 侧尚无实机构建记录。与
-> [arm64-build-guide.md](arm64-build-guide.md)(三次实战的复盘)不同,本文是
-> 开工前的地形图:所有"已核实"条目给出代码行号或当轮镜像实测证据;所有
-> "待实测"条目显式标注,**首机构建后逐条回填**。
+> 状态:**首建已回填(2026-10-20)**——Intel Mac(mac-x64 线)真机当日完成
+> 三次构建(0.0.0-test 首建 / 0.0.1-alpha.32 插件 0.0.5 线 / alpha.32
+> D15-rev12 About 修复重切),全部"待实测"条目已按实测回填;arm64 线仍无
+> 实机,其"待实测"标记保持。与
+> [arm64-build-guide.md](arm64-build-guide.md)(三次实战的复盘)同标准。
 > 姊妹文档:[builder/BUILD-ENV.md](../builder/BUILD-ENV.md)(镜像预取总论)、
 > [docs/release-runbook.md](release-runbook.md)(发版入口)、
 > [docs/windows-build-design.md](windows-build-design.md)(Windows 线)。
@@ -77,6 +78,14 @@ main-startup.spec A/B(改前/改后链)同为 10 failed / 121 passed,
 失败集合逐项一致(§dset-patch-law §4 的既知集合,零新失败);tsc host
 双侧 0 错、client 双侧同 2 行既有官方错误(productAnalytics,非本任务面)。
 
+**Mac 真机首建记录(AC5,2026-10-20,Intel Mac / macOS 15.1.1 /
+Xcode 完整版)**:三次构建全过,产物路径、`.app` 命名、appId、
+`npm_execpath` 解析全部按 §6.2 预期落地;当日追加 D15 rev12(mac
+About 版本显示修复,见 §6.3),链审计更新为 48 files / 801+ / 179-。
+构建耗时:worktree 依赖首装 9m20s(pnpm 11.28.5);首建(冷缓存 +
+一次 DMG 阶段网络失败重试)约 30 分钟;缓存全命中后单次构建约
+12 分钟。
+
 ### 1.3 底层已就绪的(好消息,2026-10-20 当轮核实)
 
 - `builder/payload/closure.mjs:72-78` 的 `PLATFORM_FOR_TARGET` 已内置
@@ -95,8 +104,9 @@ main-startup.spec A/B(改前/改后链)同为 10 failed / 121 passed,
 uname -m          # arm64(Apple Silicon)→ mac-arm64 线;x86_64(Intel)→ mac-x64 线
 sw_vers           # arm64 线:≥ 11.0(lock 的 wheel tag 是 macosx_11_0_arm64);
                   # x64 线:≥ 10.13(macosx_10_13_x86_64);
-                  # Electron 44 的官方 macOS 下限待实测,首机回填
-df -h ~           # ≥ 30G(三仓 + 产物 + pnpm store)
+                  # x64 实机工作点:macOS 15.1.1 构建+运行全过(2026-10-20);
+                  # Electron 44 官方 macOS 下限仍未逐级探测,以 15.1.1 为已验证点
+df -h ~           # ≥ 30G(三仓 + 产物 + pnpm store;实机 79G 够用)
 xcode-select -p   # Xcode Command Line Tools(git、clang;hdiutil/codesign 系统自带)
 ```
 
@@ -119,8 +129,14 @@ mkdir -p ~/tools/node24 && tar xzf /tmp/node24.tar.gz -C ~/tools/node24 --strip-
 #   export PATH="$HOME/tools/node24/bin:$PATH"
 
 npm config set registry https://registry.npmmirror.com
-npm i -g pnpm@12.6.0
-node -v && pnpm -v    # v24.21.0 / 12.6.0
+npm i -g pnpm@11.28.5
+node -v && pnpm -v    # v24.21.0 / 11.28.5
+# ⚠️ 不要装 pnpm@12(首装实测 2026-10-20):pnpm 12 的自管版本切换走
+#   @pnpm/exe standalone 二进制,而 @pnpm/exe 11.7.0 / 11.28.5 都不发布
+#   macos-x64 变体(@pnpm/macos-x64 止步 11.0.4)——plugins 仓(钉
+#   11.7.0)一 install 就死于 ERR_PNPM_PNPM_ENGINE_NO_NATIVE_BINARY。
+#   全局装 JS 版 pnpm 11.28.5(= base 仓 packageManager 钉值,worktree
+#   内零切换);pnpm 11 的自管切换走 JS 路径,plugins 仓 11.7.0 正常切。
 ```
 
 macOS 特有的工具面差异(2026-10-20 核实):
@@ -220,9 +236,22 @@ darwin zip 实测可下(electron-v44.7.0-darwin-arm64.zip,206)。
 ⚠️ 版本以 pnpm-lock 为准:**44.7.0**——BUILD-ENV.md 里"44.0.0 可下"是
 老记录,rc.2 时代已漂移(journal 2026-10-19 教训)。
 
+**electron-builder 自身的 binaries(DMG 工具链)不走 ELECTRON_MIRROR**
+(首建实测 2026-10-20):官方链 DMG 阶段要从 GitHub 下载
+`dmgbuild-bundle-x86_64-75c8a6c.tar.gz`(electron-builder-binaries),
+VPN 关闭时显示 100% 后连接被服务器掐断(`The server aborted pending
+request`),整链回滚。解法:导出
+`ELECTRON_BUILDER_BINARIES_MIRROR=https://registry.npmmirror.com/-/binary/electron-builder-binaries/`
+(npmmirror 已镜像 `dmg-builder@1.2.5` 全套,含两个架构的 dmgbuild
+bundle;该变量经 cli.mjs 的 env 透传直达 electron-builder)。同次构建
+的 `icons-bundle.tar.gz` 走 GitHub 成功落了缓存,但别赌网络——两个
+bundle 都建议带镜像跑首建,成功后进 `~/Library/Caches/electron-builder/`
+缓存,后续构建零网络。该注入待折进 cli.mjs 的 env 块(与
+ELECTRON_MIRROR 并列),折进前每次构建手动 export。
+
 ## 6. 构建
 
-### 6.1 现状:适配已完成(2026-10-20),Linux 侧已验证,等 Mac 真机
+### 6.1 首建实录(AC5 已完成,2026-10-20)
 
 ```bash
 node builder/cli.mjs --dist <版本> --target mac-x64
@@ -231,10 +260,27 @@ node builder/cli.mjs --dist <版本> --target mac-x64
 #       2026-10-20 实测)——这是预期行为,mac 构建必须在 Mac 真机跑。
 ```
 
-§1.2 清单的 #1-#4 已落地(D1/D6/D13/D14/D15 补丁重切 + cli.mjs +
-release.sh,单 commit);**Mac 真机首建(AC5)是剩余的验证项**——产物
-路径 `.desktop-build/targets/mac-x64/unsigned-artifacts/` 下的 dmg 与
-`AI Shell.app` 目录名均以真机产物为准回填。
+§1.2 清单 #1-#4 的适配全部真机验证通过。当日三次构建:
+
+| 构建 | 版本戳 | 结果 | 备注 |
+|---|---|---|---|
+| 首建 | 0.0.0-test | ✅ | 第一次死于 DMG 阶段 GitHub 下载(§5 的 binaries 镜像坑),带 `ELECTRON_BUILDER_BINARIES_MIRROR` 重试即过;runtime 15 项缓存 + 官方链自检全绿 |
+| 插件 0.0.5 线 | 0.0.1-alpha.32 | ✅ | plugins main @ 2705018 重打包,与 vendored 钉拷贝 8/8 内容等价(见下);payload drift gate 自动重生成闭包 |
+| About 修复 | 0.0.1-alpha.32(覆盖) | ✅ | D15 rev12(§6.3),链审计 48 files / 801+ / 179- |
+
+产物形态实测:`.desktop-build/targets/mac-x64/unsigned-artifacts/` 下
+`mac/AI Shell.app` 目录 + `deepseek-harness-<base>-mac-x64-unsigned.dmg`,
+renameArtifact 落位 `builder/out/<版本>/ai-shell-mac-x64.dmg` +
+`.sha256` sidecar + `update.json`(相对 url `ai-shell-mac-x64.dmg`)。
+
+**插件同版本重切的 cmp 验证法(alpha.32 实例)**:本地 `pnpm install &&
+pnpm run build && pnpm pack` 后与 `builder/payload/in/` 的 vendored 集
+逐个内容对比(不能只比 sha——tar 的 mtime/路径天然不同)。实测差异
+归因:brand 包的 `dsh-css:` 区块嵌打包机绝对路径并派生 CSS module
+哈希类名(`TOotYW_` vs `QpXFOW_`,CSS 内容逐字符相同)、base 包依赖键
+排序(deps 集合相等)、server tgz 与 registry 逐字节一致——内容全部
+等价,vendored 即 pack-of-record,按仓法"dist 钉拷贝、从不重生成"沿用
+vendored,不引入无意义的 sha 漂移。
 
 ### 6.2 适配完成后的流程(与 arm64 同构)
 
@@ -261,20 +307,60 @@ worktree 依赖安装(x64 机的现行做法,mac 首装同命令):
 ```bash
 cd ~/project/aishell-base-worktree
 pnpm install --prefer-offline --frozen-lockfile
-# (x64 机 rc.2 增量 1m36s 的同款命令;mac 首装是全量,耗时待实测)
+# (x64 机 rc.2 增量 1m36s 的同款命令;mac 首装实测 9m20s,pnpm 11.28.5)
 ```
 
-首跑观察点(待实测,回填):
+首跑观察点(已实测回填,2026-10-20):
 
-- `npm_execpath` 在 mac 的解析:官方 runPnpm 的 pnpm 入口逻辑
-  (package-target.ts:320-327)为 win32/linux 各写了替代分支,mac 上
-  `npm i -g pnpm` 的 `.cjs` 入口理论可直接被 node 加载——观察即可;
-- `--dir` 输出目录名与 `.app` 命名:按 smoke 脚本与 electron-builder 惯例,
-  x64 的目录是 `mac/`、arm64 是 `mac-arm64/`,`.app` 名为 `AI Shell.app`
-  (D1/D6 后 productName 即 AI Shell);cli.mjs 的 `findMacArtifacts` 按
-  此定位,**真机产物为最终回填依据**;
-- unsigned mac 的 `localMacOSPackageEnvironment` 路径(适配 #2 已改,
-  appId = com.huaweicloud.aishell,真机构建日志里核对)。
+- **`npm_execpath` 在 mac 的解析:直接可跑,零 workaround**——官方
+  runPnpm 正常解析全局 JS 版 pnpm 的入口,构建日志里 pnpm 自报
+  `11.28.5`(win32/linux 的替代分支 mac 都不需要);
+- **`--dir` 输出目录名与 `.app` 命名:与预期一致**——x64 目录
+  `unsigned-artifacts/mac/`、`.app` 名 `AI Shell.app`,cli.mjs 的
+  `findMacArtifacts` 目录发现式定位真机验证通过(arm64 的
+  `mac-arm64/` 仍待实机);
+- **unsigned mac 的 `localMacOSPackageEnvironment` 路径:生效**——产物
+  Info.plist 实读 `CFBundleIdentifier = com.huaweicloud.aishell`、
+  `CFBundleName = AI Shell`;ad-hoc 签名(`identityName=-`)+
+  notarization 显式跳过,与 §8 的 unsigned 合同逐项吻合。
+
+### 6.3 首建后的第一个 bug:About 显示 base 版本(D15 rev12)
+
+**现象**(人工验收发现):菜单栏"关于 AI Shell"显示 `0.2.1-rc.2`
+(base 版本),而非"程序版本 0.0.1-alpha.32 / 插件版本 0.0.5"。
+
+**根因**:D15 rev10 的两行 About 框只在 self-drawn chrome
+(`SELF_DRAWN_CHROME = win32 || linux`,linux-chrome-theme.patch)上接线;
+mac 走原生 chrome,菜单项落回 `role: 'about'` → **macOS 系统 About
+面板**,其 `applicationVersion` 是官方 base 代码的 `app.getVersion()`
+(asar 的 base 版本)。产物里 `aishell-version` 文件、payload manifest
+都在(extraResources 正常),纯粹是接线盲区。
+
+**修复**(dist 仓 commit `f25a404`,D15 补丁 rev12,7→9 hunk):
+
+1. About 菜单项全平台接 `showAbout()` 两行框(去掉 SELF_DRAWN_CHROME
+   三元);
+2. `setAboutPanelOptions.applicationVersion` 改读 A3 `aishell-version`
+   文件(dev 退化 `app.getVersion()`),防其他触发路径
+   (`app.showAboutPanel()`)说谎;
+3. darwin spec 断言同步(`en.aboutMenu` + click,非 role)。
+
+**验证流程**(重切补丁的标准作业):
+
+- worktree 落改动暂存验证(tsc host 0 错)→ recut worktree(post-14
+  基线 + 旧 D15 + rev12 编辑)生成新补丁,git 算 hunk 头零手改;
+- fresh-tag 17 补丁全链重放零失败,主 worktree 三文件与重放**字节
+  一致**(依赖/缓存全保留,无需重装);
+- main-startup spec A/B(mac 宿主):改前基线 15 failed / 116 passed
+  (Linux 侧是 10 failed——**mac 宿主的失败集合与 Linux 不同**,多为
+ 平台 mock 环境差);改后失败集合逐项归因:`adds the product File
+  menu` 为有意变更(spec 已随补丁更新)、`keeps recovery visible` 为
+  既有测试污染缺陷(spec 2469 行未 await 的 rejects 断言,单跑两态
+  皆过)、其余皆两态共有的既有失败——零未解释回归;
+- MANIFEST 审计更新 48 files / 801+ / 179-(+14/+4 = rev12 增量),
+  apply.sh 对既有 worktree 17 全 skip(51 files 的 +3 是历次构建换过的
+  icon PNG,行数与重放逐字一致);
+- 重建同版本号 dmg,asar 内 grep 确认 `aboutPanelVersion` 已进包。
 
 构建失败先看 `builder/out/build-log.txt` 的步骤行(同 arm64 律)。
 arm64 指南 §6 的三条实测教训(payload 同版本重切先 cmp、补丁链更新后
@@ -285,6 +371,12 @@ arm64 指南 §6 的三条实测教训(payload 同版本重切先 cmp、补丁�
 **现状:verify.sh 是 Linux 专属**(linux-unpacked 契约、xvfb、Linux 二进
 制路径),mac 电池是适配清单 #5 的独立工作量,不在本文预设。首机构建的
 最小人工验收(代替电池的过渡清单,全绿才算数):
+
+> 首验记录(2026-10-20,0.0.1-alpha.32 rev12 包):验收进行中——第 1 项
+> 启动/窗口走查时发现 About 显示 base 版本的 bug(根因、修复与验证全
+> 记录在 §6.3,D15 rev12 已进正式链);mac 是原生 chrome,第 1 项的
+> "自绘 chrome"措辞只对 win/linux 有意义,mac 看原生标题栏与主题即可。
+> 其余各项随发版验收逐条回填。
 
 1. 解包/挂载产物,启动 `.app`,窗口正常出现、自绘 chrome 与主题正常;
 2. 首启预装走完(`~/.aishell/profiles/web` 出现插件集,与 Linux 同一
@@ -344,17 +436,22 @@ macOS 公证 + 更新通道签名")——官方链全套支持,配置面就是
 | 坑 | 来源 | 一句话处置 |
 |---|---|---|
 | ~~D1 禁令未放宽,官方链 throw~~ | ~~linux-support.patch:208/:286~~ | **已放宽(2026-10-20)**——三道守卫都放行 darwin unsigned;真机上仍别在 worktree 里裸改(裸改动会无声消失) |
-| ~~unsigned mac appId 是官方 ID~~ | ~~desktop-package-environment.mjs:31~~ | **已改(2026-10-20)**——常量 com.huaweicloud.aishell,折在 D1;环境变量路径依旧传不进去(会被剥掉) |
-| ~~cli.mjs 不认 mac 目标~~ | ~~cli.mjs:78~~ | **已适配(2026-10-20)**——SUPPORTED/CHAIN/findMacArtifacts/renameArtifact/writeFeed 全套(§1.2 #3) |
-| macOS 无 sha256sum | 系统差异 | `shasum -a 256`;cli.mjs 自身走 Node crypto 不受影响 |
-| bash 3.2 兼容性 | 系统差异 | apply.sh 已扫无 bash-4 语法;异常时 brew install bash |
+| ~~unsigned mac appId 是官方 ID~~ | ~~desktop-package-environment.mjs:31~~ | **已改(2026-10-20)**——常量 com.huaweicloud.aishell,折在 D1;真机 Info.plist 已核对生效 |
+| ~~cli.mjs 不认 mac 目标~~ | ~~cli.mjs:78~~ | **已适配(2026-10-20)**——SUPPORTED/CHAIN/findMacArtifacts/renameArtifact/writeFeed 全套(§1.2 #3),真机验证通过 |
+| **pnpm@12 的 @pnpm/exe 无 macos-x64** | 首装实测 2026-10-20 | 全局装 **JS 版 pnpm 11.28.5**(= base 仓钉值);pnpm 11 自管切换走 JS 路径,plugins 仓(钉 11.7.0)也能切(§3 已改正) |
+| **electron-builder binaries 不走 ELECTRON_MIRROR** | 首建实测 2026-10-20 | DMG 阶段 dmgbuild-bundle 走 GitHub,VPN-off 被掐;export `ELECTRON_BUILDER_BINARIES_MIRROR=npmmirror 的 electron-builder-binaries`(§5);待折进 cli.mjs env 块 |
+| **github.com 443 偶发超时/中断** | 首建实测(VPN 关闭) | Python tarball、dmgbuild-bundle 两次都撞;重试即过,构建期保持网络稳或全走镜像;以 sha256 校验为完成标准 |
+| **xlsxwriter wheel 文件名 tag 与 lock 不同** | 首建实测 | 华为云 pypi 按 `py3-none-any` 下发(lock 钉 `py2.py3-none-any`),内容 sha 逐字节一致;sha 寻址不受影响,**以 sha256 校验为准,别信文件名** |
+| **mac 宿主 spec 失败集合 ≠ Linux** | A/B 实测 2026-10-20 | main-startup 基线 15 failed(Linux 10),多为平台 mock 环境差;归因纪律照旧:单跑复现 + 逐项归因(§6.3 有既有污染缺陷的实例) |
+| macOS 无 sha256sum | 系统差异(已验证) | `shasum -a 256` 全程可用;cli.mjs 自身走 Node crypto 不受影响 |
+| bash 3.2 兼容性 | 系统差异(已验证) | apply.sh 直接跑通,零异常 |
 | wheel platform tag 错 | arm64 教训同律 | `--platform macosx_11_0_arm64` / `macosx_10_13_x86_64` 逐字符对死 lock |
 | wheel cp 版本错 | arm64 教训同律 | `--python-version 3.12 --only-binary=:all:` 显式传 |
-| Python darwin 下载截断 | GitHub-only 无镜像 | 以 sha256 校验通过为完成标准 |
-| Electron 版本漂移(44.0→44.7) | journal 2026-10-19 | 以 pnpm-lock 的 44.7.0 为准 |
+| Python darwin 下载截断 | GitHub-only 无镜像 | 以 sha256 校验通过为完成标准(首建撞过一次,重试即过) |
+| Electron 版本漂移(44.0→44.7) | journal 2026-10-19 | 以 pnpm-lock 的 44.7.0 为准(真机构建自证) |
 | 拷 Linux 机 downloads/ 缓存 | sha256 寻址 | 全新预取,拷了白拷 |
 | Gatekeeper 拦未公证 dmg | macOS 分发现实 | 内测右键打开 / xattr;正式走签名+公证 |
-| Rosetta 出 mac-x64 | 官方允许、本仓未实测 | 优先 Intel Mac;Rosetta 路径首机回填 |
+| Rosetta 出 mac-x64 | 官方允许、本仓未实测 | 首建用的是真 Intel Mac;Rosetta 路径仍未实测,保持标记 |
 
 ## 11. 铁律(继承 + mac 特有)
 
