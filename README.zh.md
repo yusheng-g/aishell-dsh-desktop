@@ -165,6 +165,11 @@ curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/install.sh | bas
 curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/uninstall.sh | bash
 ```
 
+无桌面服务器:安装器会对照解压后的二进制检测缺失的 Electron 运行库
+(无桌面镜像普遍缺的 GTK/NSS/ALSA 链),并用系统包管理器(apt / dnf /
+yum)自动补装。有 root 直接装;没有可用 sudo 时打印精确的手工安装命令,
+安装本身照常完成。
+
 ## `aishell` 命令(CLI 形态)
 
 PATH 上的 `aishell` 命令是 **CLI 入口**(方案 §1.5,路线 A5)——与官方

@@ -217,6 +217,166 @@ rm -f "/tmp/${TARBALL}"
 APP="$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop"
 chmod +x "$APP" 2>/dev/null || true
 
+# Electron runtime libraries (2026-10-20, born on a headless ECS: the CLI
+# form runs the Electron binary in Node mode, but its ELF dynamic
+# dependencies are the same GUI chain — libgtk/libnss/libatk/… — whether a
+# desktop exists or not. A minimal server image lacks them; the install
+# itself succeeds and the failure surfaces only on the user's first
+# `aishell` command, the most misleading place possible. This block detects
+# the gap against the binary itself (never guesses from the distro: the
+# only reliable fact is what ldd cannot resolve) and installs what the
+# host's package manager calls it.
+#
+# RULING — the embedded upgrade chain in builder/launcher/aishell does NOT
+# get this block, deliberately: an upgrade never uninstalls system
+# libraries, so anything that can run the upgrade already had its first
+# install resolve them; and the embedded copy is kept in step with this
+# file BY HAND (the battery's upgrade legs are the drift detector), so
+# smaller means less drift surface. Do not "helpfully" sync this in.
+#
+# Failure paths: no known package manager, no root/sudo, or a .so outside
+# the mapping table below — none of these abort the install. The artifact
+# is already on disk and intact; the missing piece is a system concern the
+# user may have opinions about (a corporate image, a read-only rootfs).
+# Each path prints the exact manual command instead and exits success.
+ensure_runtime_libs() {
+  # Detect against the real binary. `ldd` itself can be absent on truly
+  # minimal images: that is the guidance path, not a crash (set -e safe).
+  MISSING_SO="$(ldd "$APP" 2>/dev/null | awk '/not found/{print $1}' | sort -u || true)"
+  if [ -z "$MISSING_SO" ] && command -v ldd >/dev/null 2>&1; then
+    return 0 # everything resolves — zero output, zero disturbance (AC1)
+  fi
+  if ! command -v ldd >/dev/null 2>&1; then
+    echo "note: cannot check runtime libraries (ldd not found). If 'aishell' later reports missing libraries, install the GTK/NSS/ALSA stack for your distribution." >&2
+    return 0
+  fi
+  echo "Missing runtime libraries detected (no-desktop systems need these for the aishell command):"
+  printf '  %s\n' $MISSING_SO
+
+  # Library -> package name, per package manager. Names differ across
+  # families (RHEL spells the X11 ones with capitals: libXcomposite vs
+  # libxcomposite). Anything unmapped goes to the manual-guidance list —
+  # we never guess-install a package for a .so we cannot name.
+  local -A apt_map dnf_map
+  apt_map[libgtk-3]=libgtk-3-0        dnf_map[libgtk-3]=gtk3
+  apt_map[libnss3]=libnss3            dnf_map[libnss3]=nss
+  apt_map[libatk-1.0]=libatk1.0-0     dnf_map[libatk-1.0]=atk
+  apt_map[libatk-bridge-2.0]=libatk-bridge2.0-0 dnf_map[libatk-bridge-2.0]=at-spi2-atk
+  apt_map[libcups]=libcups2           dnf_map[libcups]=cups-libs
+  apt_map[libdrm]=libdrm2             dnf_map[libdrm]=libdrm
+  apt_map[libgbm]=libgbm1             dnf_map[libgbm]=mesa-libgbm
+  apt_map[libasound]=libasound2       dnf_map[libasound]=alsa-lib
+  apt_map[libxss]=libxss1             dnf_map[libxss]=libXScrnSaver
+  apt_map[libXcomposite]=libxcomposite1 dnf_map[libXcomposite]=libXcomposite
+  apt_map[libXdamage]=libxdamage1     dnf_map[libXdamage]=libXdamage
+  apt_map[libXfixes]=libxfixes3       dnf_map[libXfixes]=libXfixes
+  apt_map[libXrandr]=libxrandr2       dnf_map[libXrandr]=libXrandr
+  apt_map[libpango-1.0]=libpango-1.0-0 dnf_map[libpango-1.0]=pango
+  apt_map[libcairo]=libcairo2         dnf_map[libcairo]=cairo
+  apt_map[libxkbcommon]=libxkbcommon0 dnf_map[libxkbcommon]=libxkbcommon
+  # Match a .so base name against the table keys. Two .so naming shapes
+  # exist and they pull OPPOSITE directions (found live on the ECS, twice):
+  #   libatk-bridge-2.0.so.0 -> table key libatk-bridge  (the -<ver> tail
+  #   is NOT part of the key and must be stripped), while libatk-1.0.so.0
+  #   -> table key libatk-1.0 (the -<ver> tail IS part of the key and must
+  #   stay). A single regex cannot tell them apart — look the raw name up
+  #   FIRST, fall back to the stripped form only when the raw miss.
+  so_key() { printf '%s' "$1" | sed 's/\.so\..*$//; s/\.so$//'; }
+  so_key_stripped() { so_key "$1" | sed 's/-[0-9][0-9.]*$//'; }
+  # (libgtk-3 also carries a key-internal number: the raw lookup catches it
+  # because the table key is spelled libgtk-3, not libgtk.)
+
+  local PM=""
+  if command -v apt-get >/dev/null 2>&1; then PM=apt
+  elif command -v dnf >/dev/null 2>&1; then PM=dnf
+  elif command -v yum >/dev/null 2>&1; then PM=yum
+  fi
+  # zypper/pacman: framework present, mapping intentionally unlisted (PRD
+  # non-goal) — the guidance path below prints the raw .so list for them.
+
+  local guidance=() pkgs=() so
+  for so in $MISSING_SO; do
+    local key raw; key="$(so_key "$so")"; raw="$key"
+    local pkg=""
+    case "$PM" in
+      apt)
+        pkg="${apt_map[$key]:-}"
+        [ -z "$pkg" ] && { key="$(so_key_stripped "$so")"; pkg="${apt_map[$key]:-}"; }
+        ;;
+      dnf|yum)
+        pkg="${dnf_map[$key]:-}"
+        [ -z "$pkg" ] && { key="$(so_key_stripped "$so")"; pkg="${dnf_map[$key]:-}"; }
+        ;;
+    esac
+    [ -n "$pkg" ] && pkgs+=("$pkg") || guidance+=("$so")
+  done
+
+  # Privilege tier: root installs directly; sudo present asks nothing
+  # (installing system packages IS the visible privileged action this
+  # script was piped into); neither present -> guidance only (AC3).
+  local CAN_INSTALL=0
+  if [ "$(id -u)" = 0 ]; then CAN_INSTALL=1
+  elif command -v sudo >/dev/null 2>&1; then CAN_INSTALL=1
+  fi
+
+  if [ "$CAN_INSTALL" = 1 ] && [ ${#pkgs[@]} -gt 0 ]; then
+    echo "Installing ${#pkgs[@]} package(s) for the missing libraries…"
+    # Sudo password noise control (found on the ECS degradation run): a
+    # passwordless-failing sudo prints one full error PER PACKAGE (eleven
+    # identical blocks). Probe ONCE with sudo -n true; a failing probe
+    # means no usable sudo HERE (no tty, no NOPASSWD) — drop to the
+    # guidance path immediately instead of retrying per package.
+    if [ "$(id -u)" != 0 ] && ! sudo -n true 2>/dev/null; then
+      echo "note: sudo is unavailable in this session (no terminal for a password) — leaving library installation to the guidance below." >&2
+      CAN_INSTALL=0
+    else
+      case "$PM" in
+        apt)
+          # noninteractive: stdin is the curl|bash pipe, not a keyboard;
+          # -qq keeps apt's progress noise out of the installer's output.
+          if [ "$(id -u)" = 0 ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${pkgs[@]}" || CAN_INSTALL=0
+          else
+            DEBIAN_FRONTEND=noninteractive sudo apt-get install -y -qq "${pkgs[@]}" || CAN_INSTALL=0
+          fi
+          ;;
+        dnf)
+          if [ "$(id -u)" = 0 ]; then dnf install -y -q "${pkgs[@]}" || CAN_INSTALL=0
+          else sudo dnf install -y -q "${pkgs[@]}" || CAN_INSTALL=0; fi
+          ;;
+        yum)
+          if [ "$(id -u)" = 0 ]; then yum install -y -q "${pkgs[@]}" || CAN_INSTALL=0
+          else sudo yum install -y -q "${pkgs[@]}" || CAN_INSTALL=0; fi
+          ;;
+      esac
+    fi
+  fi
+
+  # Re-check: installing may resolve all but a straggler (versioned .so,
+  # partial mirror). Never exit-1 here — the artifact is installed and the
+  # user can finish the system side by hand; say it loudly instead.
+  local STILL_MISSING
+  STILL_MISSING="$(ldd "$APP" 2>/dev/null | awk '/not found/{print $1}' | sort -u || true)"
+  if [ -n "$STILL_MISSING" ]; then
+    echo "WARNING: some libraries are still missing after the attempt:" >&2
+    printf '  %s\n' $STILL_MISSING >&2
+    CAN_INSTALL=0
+  fi
+  if [ "$CAN_INSTALL" != 1 ] || [ ${#guidance[@]} -gt 0 ]; then
+    echo "AI Shell is installed, but the system needs these libraries before the 'aishell' command will run:" >&2
+    { [ ${#guidance[@]} -gt 0 ] && printf '  (unmapped) %s\n' "${guidance[@]}"; } >&2
+    echo "  Ask an administrator (or run with sudo) to install the GTK/NSS/ALSA stack, e.g.:" >&2
+    case "$PM" in
+      apt) echo "    sudo apt-get install libgtk-3-0 libnss3 libasound2 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgbm1 libxss1 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2" >&2 ;;
+      dnf|yum) echo "    $PM install gtk3 nss alsa-lib atk at-spi2-atk cups-libs libdrm mesa-libgbm libXScrnSaver libxkbcommon libXcomposite libXdamage libXfixes libXrandr pango cairo" >&2 ;;
+      *) echo "    (no apt/dnf/yum detected — use your distribution's packages for the libraries listed above)" >&2 ;;
+    esac
+  else
+    echo "Runtime libraries installed — 'aishell' is ready to run."
+  fi
+}
+ensure_runtime_libs
+
 # CLI launcher (plan §1.5 / route A5): the `aishell` command is the CLI
 # entry — same allocation as the official model (PATH `dsh` IS the CLI on
 # macOS; the desktop launches via icon). The launcher ships inside the

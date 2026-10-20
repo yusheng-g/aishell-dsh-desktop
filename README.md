@@ -185,6 +185,12 @@ curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/install.sh | bas
 curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/uninstall.sh | bash
 ```
 
+Headless servers: the installer detects missing Electron runtime libraries
+(the GTK/NSS/ALSA chain a no-desktop image lacks) against the unpacked
+binary and installs them via the host's package manager (apt / dnf / yum).
+With root it just does it; without usable sudo it prints the exact manual
+command instead — the install itself still completes.
+
 ## The `aishell` command (CLI form)
 
 The `aishell` command on PATH is the **CLI entry** (plan §1.5, route A5) —
