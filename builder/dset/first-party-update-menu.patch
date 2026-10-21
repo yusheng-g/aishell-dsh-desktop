@@ -23,7 +23,7 @@ index 8006e14bca..8d3cdc5486 100644
    updateVerifying: '正在校验更新文件…',
    updateInstalling: '正在准备重启…',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index caeb344a78..71318e6675 100644
+index caeb344a78..945d0e10ea 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -3,6 +3,7 @@ import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
@@ -260,24 +260,43 @@ index caeb344a78..71318e6675 100644
      await openUpdatePrompt()
    })
  
-+    // its system panel aligned via setAboutPanelOptions for other triggers.
+@@ -939,9 +1140,15 @@ async function main(): Promise<void> {
+ 
+   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
+     : join(process.resourcesPath, 'icon.png')
++  // AI Shell distribution (D15 rev12, restored 2026-10-21): the macOS system
++  // About panel must not report the base version either — read the A3
++  // version file when packaged; dev runs keep app.getVersion().
++  const aboutPanelVersion = existsSync(join(process.resourcesPath, 'aishell-version'))
++    ? readFileSync(join(process.resourcesPath, 'aishell-version'), 'utf8').trim()
++    : app.getVersion()
+   app.setAboutPanelOptions({
+     applicationName: 'AI Shell',
+-    applicationVersion: app.getVersion(),
++    applicationVersion: aboutPanelVersion,
+     // The release has no separate build number; omit Electron's bundle version.
+     version: '',
+     copyright: '',
+@@ -960,12 +1167,13 @@ async function main(): Promise<void> {
+       { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
+     : []
+   const applicationItems = (): MenuItemConstructorOptions[] => [
+-    // Windows and Linux have no system About panel; Electron's fallback is a
+-    // plain message box, so the shell shows its own dimmed dialog instead.
+-    SELF_DRAWN_CHROME
+-      ? { label: currentDesktopLocale().messages.aboutMenu,
+-        click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
+-      : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
++    // AI Shell distribution (D15 rev12, restored 2026-10-21): the About item
++    // routes to the dist own dialog on every platform — the macOS system
++    // panel (role 'about') reports the asar base version, not the
++    // distribution. macOS keeps its system panel aligned via
++    // setAboutPanelOptions for other trigger paths.
 +    { label: currentDesktopLocale().messages.aboutMenu,
 +      click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } },
      { type: 'separator' },
--    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
-+    // AI Shell distribution (D14 rev5): the update check lives in the
-+    // Application menu where it belongs — the menu opens fine on real
-+    // desktops (the WSL "popup hang" was a synthetic-click artifact;
-+    // field-tested on a real VM: Edit and Application both open and their
-+    // items work). Packaged builds route the item to the first-party
-+    // updater (async, off the click path — see the ASYNC LAW note on
-+    // checkAishellUpdates); dev runs keep the official prompt, stock.
-+    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))
-+      ? checkAishellUpdates()
-+      : openUpdatePrompt(true)) } },
+     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
      ...process.platform === 'darwin'
-       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
-     ...development ? [
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
 index 13d8dfa92b..68bd766b32 100644
 --- a/apps/desktop/tests/main-startup.spec.ts

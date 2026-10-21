@@ -1,0 +1,667 @@
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index bfa3322a64..a4cebc37b2 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -762,6 +762,63 @@ async function main(): Promise<void> {
+     return state
+   }
+ 
++  // AI Shell distribution (D19 settings-update-button): the bridge drives
++  // the official web indicator from the first-party updater on Linux
++  // packaged runs. It publishes through publishUpdate (single-writer: the
++  // official coordinator stays idle — this distribution ships no
++  // app-update.yml), guards busy/once installations on the main-process
++  // side, restores the ready phase from a persisted staging, and is
++  // fail-open by construction (a bridge defect hides the button, never
++  // kills the app). Win/mac keep the D14 menu flow; dev runs stay stock.
++  let updateBridge: import('./aishell-update-bridge.ts').AishellUpdateBridge | undefined
++  if (process.platform === 'linux' && app.isPackaged
++    && existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))) {
++    try {
++      const { AishellUpdateBridge, aishellPlatform } = await import('./aishell-update-bridge.ts')
++      updateBridge = new AishellUpdateBridge(publishUpdate, aishellPlatform(process.resourcesPath, process.execPath),
++        true, 10 * 60_000)
++      // Startup pass: a check immediately (fresh info for the button), then
++      // staging recovery against whatever the check learned.
++      void updateBridge.backgroundCheck().then(async () => {
++        const bridge = updateBridge
++        if (bridge === undefined) return
++        await bridge.resume(candidate => {
++          const state = bridge.status
++          return state.phase === 'available' && state.version !== undefined
++            && compareAishellVersions(state.version, candidate) > 0
++        })
++      }).catch((error: unknown) => { console.error(error) })
++      console.info('aishell update bridge: active (10-minute cadence, startup check)')
++    } catch (error) { console.error('aishell update bridge: disabled (init failure)', error) }
++  }
++  /** Semver precedence for the resume gate; 0 when unparseable (treated as unknown → resume declines). */
++  function compareAishellVersions(a: string, b: string): number {
++    const pa = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(a)
++    const pb = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(b)
++    if (pa === null || pb === null) return 0
++    for (let i = 1; i <= 3; i++) {
++      const x = Number(pa[i]), y = Number(pb[i])
++      if (x !== y) return x < y ? -1 : 1
++    }
++    const ra = pa[4] === undefined ? [] : pa[4].split('.')
++    const rb = pb[4] === undefined ? [] : pb[4].split('.')
++    if (ra.length === 0 && rb.length === 0) return 0
++    if (ra.length === 0) return 1
++    if (rb.length === 0) return -1
++    for (let i = 0; i < Math.max(ra.length, rb.length); i++) {
++      const x = ra[i], y = rb[i]
++      if (x === undefined) return -1
++      if (y === undefined) return 1
++      if (x === y) continue
++      const xn = /^-?\d+$/.test(x), yn = /^-?\d+$/.test(y)
++      if (xn && yn) return Number(x) < Number(y) ? -1 : 1
++      if (xn) return -1
++      if (yn) return 1
++      return x < y ? -1 : 1
++    }
++    return 0
++  }
++
+   const readWelcomeState = async () => {
+     if (backend.host === undefined || welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
+     return welcomeBackend.read()
+@@ -972,7 +1029,10 @@ async function main(): Promise<void> {
+   })
+   ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
+     assertProductSender(event)
+-    return presentDesktopUpdate(updates.state)
++    // AI Shell distribution (D19 settings-update-button): the bridge owns
++    // the state on Linux packaged runs — the web indicator queries THIS,
++    // not the inert electron-updater coordinator (no app-update.yml here).
++    return presentDesktopUpdate(updateBridge !== undefined ? updateBridge.status : updates.state)
+   })
+   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
+     assertProductSender(event)
+@@ -995,6 +1055,14 @@ async function main(): Promise<void> {
+   })
+   ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
+     assertProductSender(event)
++    // AI Shell distribution (D19 settings-update-button): on Linux packaged
++    // runs the button drives the bridge (official semantics: available →
++    // download with inline progress → ready → confirmation). Other packaged
++    // platforms keep the D14 menu-dialog flow; dev runs stay stock.
++    if (updateBridge !== undefined) {
++      updateBridge.open()
++      return
++    }
+     // AI Shell distribution (D14 rev3): route the renderer's update-prompt
+     // surface to the first-party updater when the packaged module exists
+     // (same law as the menu item: inform only, never install). Dev runs
+@@ -1129,10 +1197,16 @@ async function main(): Promise<void> {
+ 
+   const automaticCheck = (): void => {
+     if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
+-    if (!quitting) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
++    // AI Shell distribution (D19): the bridge owns the ordinary polling on
++    // Linux packaged runs — the official coordinator would publish a
++    // no-packaged-source error on every tick and the button would flip to
++    // retry. Single-writer law.
++    if (!quitting && updateBridge === undefined) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
++    if (!quitting && updateBridge !== undefined) void updateBridge.backgroundCheck().catch((error: unknown) => { console.error(error) })
+   }
+   powerMonitor.on('resume', automaticCheck)
+   app.on('will-quit', () => {
++    updateBridge?.dispose()
+     updateSchedule.dispose()
+     powerMonitor.off('resume', automaticCheck)
+     updates.dispose()
+@@ -1571,7 +1645,11 @@ async function main(): Promise<void> {
+   if (window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
+     window.webContents.openDevTools({ mode: 'detach' })
+   }
+-  publishUpdate(updateState)
++  // AI Shell distribution (D19): with the bridge active, the bridge state
++  // IS the update state — republish it so late-attaching windows see the
++  // startup check's verdict rather than a stale idle.
++  if (updateBridge !== undefined) publishUpdate(updateBridge.status)
++  else publishUpdate(updateState)
+ }
+ 
+ // AI Shell distribution: claim a single-instance lock key distinct from the
+diff --git a/apps/desktop/src/aishell-update-bridge.ts b/apps/desktop/src/aishell-update-bridge.ts
+new file mode 100644
+index 0000000000..a738c426f0
+--- /dev/null
++++ b/apps/desktop/src/aishell-update-bridge.ts
+@@ -0,0 +1,326 @@
++/** AI Shell distribution (settings-update-button): the first-party updater drives the official update indicator. */
++
++import { spawn } from 'node:child_process'
++import { existsSync, readFileSync, rmSync } from 'node:fs'
++import { join } from 'node:path'
++import type { DesktopUpdateState } from './ipc.ts'
++
++/** Check result of the update module's `check --json --force` invocation. */
++export interface AishellCheckResult {
++  readonly version: string
++  readonly update: { version: string, url?: string, sha256?: string } | null
++  readonly error: string | null
++}
++
++/** One NDJSON progress line from the download child's fd 3. */
++interface AishellProgressLine {
++  readonly received?: number
++  readonly total?: number
++  readonly percent?: number
++  readonly done?: boolean
++}
++
++/** Injection surface for tests: process operations the bridge needs. */
++export interface AishellUpdatePlatform {
++  readonly platform: string
++  readonly resourcesPath: string
++  readonly execPath: string
++  /**
++   * Spawn the update module in node mode; replaceable in tests. The handle
++   * resolves with the exit code and collected stdout; kill() cancels the
++   * child (the download SIGTERM law: quitting the app cancels an in-flight
++   * download, and the module's signal handler removes its .part).
++   */
++  spawnUpdate(args: readonly string[], onProgress: (line: AishellProgressLine) => void, onStdout: (text: string) => void): { promise: Promise<{ code: number | null, stdout: string }>, kill(): void }
++  /** Spawn the packaged upgrade launcher detached; replaceable in tests. */
++  spawnLauncher(launcherPath: string): { pid: number | undefined }
++  /** Sleep; replaceable in tests. */
++  delay(ms: number): Promise<void>
++  /** Read the installed version file; replaceable in tests. */
++  readLocalVersion(): string
++  /** Read the staged ready.json, or undefined when absent/corrupt; replaceable in tests. */
++  readStaging(): { version: string, file: string, sha256?: string } | undefined
++  /** Whether the staged artifact file exists; replaceable in tests. */
++  stagedArtifactExists(staging: { file: string }): boolean
++  /** Remove the staging directory; replaceable in tests. */
++  clearStaging(): void
++}
++
++/** The real process surface: node-mode update module, detached launcher, install-root state. */
++export const aishellPlatform = (resourcesPath: string, execPath: string): AishellUpdatePlatform => {
++  const stagingDir = join(resourcesPath, '..', '..', '.aishell-update', 'download')
++  const spawnUpdate = (args: readonly string[], onProgress: (line: AishellProgressLine) => void, onStdout: (text: string) => void) => {
++    // fd 3 is the progress channel (the module's --progress-fd contract):
++    // kept off stdout so the check's JSON never mixes with progress lines.
++    const child = spawn(execPath, ['--expose-internals', join(resourcesPath, 'aishell-update', 'aishell-update.mjs'), ...args], {
++      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
++    })
++    let out = ''
++    child.stdout?.on('data', (chunk: Buffer) => { out += chunk.toString('utf8'); onStdout(chunk.toString('utf8')) })
++    child.stdio?.[3]?.on('data', (chunk: Buffer) => {
++      for (const line of chunk.toString('utf8').split('\n')) {
++        if (line === '') continue
++        try { onProgress(JSON.parse(line) as AishellProgressLine) } catch { /* garbage line: ignore (fail-open) */ }
++      }
++    })
++    return {
++      promise: new Promise<{ code: number | null, stdout: string }>(resolve => {
++        child.on('error', () => resolve({ code: 1, stdout: out }))
++        child.on('close', (code: number | null) => resolve({ code, stdout: out }))
++      }),
++      kill: () => { try { child.kill('SIGTERM') } catch { /* already gone */ } },
++    }
++  }
++  return {
++    platform: process.platform,
++    resourcesPath,
++    execPath,
++    spawnUpdate,
++    spawnLauncher: launcherPath => {
++      // The ready-dialog's install action: detached, stdio inherited (the
++      // wrapper terminal keeps the chain's progress), ACK pre-authorized
++      // (the click IS the consent to close), wrapper marker stripped so an
++      // app-initiated chain does not skip its own relaunch.
++      const child = spawn(launcherPath, ['upgrade'], {
++        detached: true, stdio: ['ignore', 'inherit', 'inherit'],
++        env: { ...process.env, AISHELL_UPGRADE_ACK: '1', AISHELL_FROM_WRAPPER: undefined },
++      })
++      child.unref()
++      return { pid: child.pid }
++    },
++    delay: (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) }),
++    readLocalVersion: () => readFileSync(join(resourcesPath, 'aishell-version'), 'utf8').trim(),
++    readStaging: () => {
++      try {
++        const parsed = JSON.parse(readFileSync(join(stagingDir, 'ready.json'), 'utf8')) as { version?: string, file?: string, sha256?: string }
++        if (typeof parsed.version === 'string' && parsed.version !== '' && typeof parsed.file === 'string' && parsed.file !== '') {
++          return { version: parsed.version, file: parsed.file, ...(parsed.sha256 === undefined ? {} : { sha256: parsed.sha256 }) }
++        }
++        return undefined
++      } catch { return undefined }
++    },
++    stagedArtifactExists: staging => existsSync(join(stagingDir, staging.file)),
++    clearStaging: () => { try { rmSync(stagingDir, { recursive: true, force: true }) } catch { /* best-effort */ } },
++  }
++}
++
++const BUSY_PHASES: ReadonlySet<DesktopUpdateState['phase']> = new Set(['checking', 'downloading', 'verifying', 'installing'])
++const NETWORK_WORDS = /\b(?:ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|network|timeout|aborted)\b/iu
++
++/**
++ * Bridge the first-party updater (resources/aishell-update) into the official
++ * update-indicator protocol. Owns the phase machine, the background schedule,
++ * the staging lifecycle, and the busy/once installation guards; publishes
++ * through the injected publisher (single-writer law: while the bridge is
++ * active the official electron-updater coordinator stays idle — no packaged
++ * app-update.yml exists in this distribution).
++ *
++ * Failure-invariant law: the bridge is fail-open. Every async operation is
++ * wrapped; a bridge defect degrades to "the button disappears", never to a
++ * dead app. Background check failures stay silent (phase unchanged); only
++ * user-initiated opens surface error phases.
++ */
++export class AishellUpdateBridge {
++  private state: DesktopUpdateState = { phase: 'idle' }
++  private disposed = false
++  private checkOperation: Promise<void> | undefined
++  private downloadKill: (() => void) | undefined
++  private installSpawned = false
++  private readonly timer: ReturnType<typeof setInterval> | undefined
++  private resumed = false
++
++  /**
++   * @param publish - State change publisher (the main publishUpdate seam).
++   * @param platform - Process operations; inject fakes in tests.
++   * @param enabled - Whether this install carries the first-party updater.
++   * @param checkIntervalMs - Background cadence; the first check runs immediately (startup), later ones ride the module's cache TTL.
++   */
++  constructor(
++    private readonly publish: (state: DesktopUpdateState) => void,
++    private readonly platform: AishellUpdatePlatform,
++    private readonly enabled: boolean,
++    checkIntervalMs: number,
++  ) {
++    if (enabled) {
++      this.timer = setInterval(() => { void this.backgroundCheck().catch(() => { /* fail-open */ }) }, checkIntervalMs)
++      this.timer.unref()
++    }
++  }
++
++  /** Latest observable state; the web queries this through updatesStatus. */
++  get status(): DesktopUpdateState { return this.state }
++
++  /**
++   * The user opened the update surface (button click / menu / updatesOpen).
++   * Busy phases ignore the click (the web guards too — this is the
++   * main-process defense against stale or concurrent IPC).
++   */
++  open(): void {
++    if (this.disposed || !this.enabled) return
++    if (BUSY_PHASES.has(this.state.phase)) return
++    switch (this.state.phase) {
++      case 'available': void this.download().catch(() => { /* fail-open */ }); return
++      case 'ready': void this.confirmInstall().catch(() => { /* fail-open */ }); return
++      default: void this.runCheck(true).catch(() => { /* fail-open */ })
++    }
++  }
++
++  /** One background check: silent on failure, never surfaces an error phase. */
++  async backgroundCheck(): Promise<void> {
++    if (this.disposed || !this.enabled) return
++    if (BUSY_PHASES.has(this.state.phase) && this.state.phase !== 'checking') return
++    await this.runCheck(false)
++  }
++
++  /** Startup recovery: restore the ready phase from a persisted staging when it still matches the feed. */
++  async resume(feedNewer: (candidate: string) => boolean): Promise<void> {
++    if (this.disposed || !this.enabled || this.resumed) return
++    this.resumed = true
++    try {
++      const staged = this.platform.readStaging()
++      if (staged === undefined) return
++      const local = this.platform.readLocalVersion()
++      // Ready only when the staged version is strictly newer than the local
++      // one AND not older than what the feed offers — otherwise the button
++      // would promise a version the install chain would not deliver.
++      if (!feedNewer(staged.version) && this.compare(staged.version, local) > 0 && this.platform.stagedArtifactExists(staged)) {
++        this.setState({ phase: 'ready', version: staged.version })
++      } else {
++        // Installed-already or stale: dead weight on disk (~400MB).
++        this.platform.clearStaging()
++      }
++    } catch { /* fail-open: resume is best-effort */ }
++  }
++
++  /** Stop the schedule, cancel an in-flight download, and publish nothing further. */
++  dispose(): void {
++    if (this.disposed) return
++    this.disposed = true
++    if (this.timer !== undefined) clearInterval(this.timer)
++    this.cancelDownload()
++  }
++
++  // ---------- internals ----------
++
++  private setState(state: DesktopUpdateState): DesktopUpdateState {
++    if (this.disposed) return state
++    this.state = state
++    this.publish(state)
++    return state
++  }
++
++  private async runCheck(manual: boolean): Promise<void> {
++    this.checkOperation ??= Promise.resolve().then(async () => {
++      this.setState({ phase: 'checking' })
++      try {
++        const { promise } = this.platform.spawnUpdate(['check', '--json', '--force'], () => {}, text => text)
++        const { stdout } = await promise
++        const result = JSON.parse(stdout) as AishellCheckResult
++        if (result.update !== null && typeof result.update.version === 'string') {
++          this.setState({ phase: 'available', version: result.update.version })
++        } else if (manual && result.error !== null) {
++          this.setState(this.failure(new Error(result.error), 'check'))
++        } else {
++          // No update, or a silent background failure: both are "no news".
++          this.setState({ phase: 'idle' })
++        }
++      } catch (error) {
++        if (manual) this.setState(this.failure(error, 'check'))
++        else this.setState({ phase: 'idle' })
++      } finally {
++        this.checkOperation = undefined
++      }
++    }).catch(() => { /* fail-open */ })
++    await this.checkOperation
++  }
++
++  private async download(): Promise<void> {
++    const version = this.state.version
++    if (version === undefined) return
++    this.setState({ phase: 'downloading', version, percent: 0 })
++    try {
++      const handle = this.platform.spawnUpdate(['download', '--progress-fd', '3'],
++        line => {
++          if (this.disposed) return
++          if (line.done === true) { this.setState({ phase: 'verifying', version }); return }
++          const percent = line.percent
++          if (percent === undefined) { this.setState({ phase: 'downloading', version }); return }
++          const clamped = Math.min(100, Math.max(0, Math.floor(percent)))
++          if (clamped >= (this.state.percent ?? -1)) this.setState({ phase: 'downloading', version, percent: clamped })
++        },
++        () => {})
++      this.downloadKill = handle.kill
++      const { code } = await handle.promise
++      this.downloadKill = undefined
++      if (this.disposed) return
++      if (code === 0) this.setState({ phase: 'ready', version })
++      else this.setState(this.failure(new Error(`update module exited ${code ?? 'by signal'}`), 'download'))
++    } catch (error) {
++      this.downloadKill = undefined
++      this.setState(this.failure(error, 'download'))
++    }
++  }
++
++  /**
++   * The ready confirmation's install action: spawn the packaged launcher's
++   * upgrade chain once. The chain closes this app (ACK pre-authorized) and
++   * relaunches it; if the chain exits while this app still lives (lock
++   * contention, early failure), a check re-runs and the state self-heals.
++   */
++  private async confirmInstall(): Promise<void> {
++    if (this.installSpawned) return
++    this.installSpawned = true
++    const version = this.state.version
++    if (version === undefined) { this.installSpawned = false; return }
++    this.setState({ phase: 'installing', version })
++    try {
++      const launcher = join(this.platform.resourcesPath, 'aishell-launcher', 'aishell')
++      this.platform.spawnLauncher(launcher)
++    } catch { /* fail-open: the next check cycle heals the state */ }
++  }
++
++  private cancelDownload(): void {
++    const kill = this.downloadKill
++    this.downloadKill = undefined
++    if (kill !== undefined) {
++      try { kill() } catch { /* already gone */ }
++    }
++  }
++
++  private failure(error: unknown, failedOperation: 'check' | 'download'): DesktopUpdateState {
++    const message = error instanceof Error ? error.message : String(error)
++    const network = NETWORK_WORDS.test(message)
++    return {
++      phase: 'error', failedOperation,
++      message: network ? `${failedOperation}-network` : message,
++    }
++  }
++
++  /** Semver precedence, subset form (release + prerelease identifiers). */
++  private compare(a: string, b: string): number {
++    const pa = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(a)
++    const pb = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(b)
++    if (pa === null || pb === null) return 0
++    for (let i = 1; i <= 3; i++) {
++      const x = Number(pa[i]), y = Number(pb[i])
++      if (x !== y) return x < y ? -1 : 1
++    }
++    const ra = pa[4] === undefined ? [] : pa[4].split('.')
++    const rb = pb[4] === undefined ? [] : pb[4].split('.')
++    if (ra.length === 0 && rb.length === 0) return 0
++    if (ra.length === 0) return 1
++    if (rb.length === 0) return -1
++    for (let i = 0; i < Math.max(ra.length, rb.length); i++) {
++      const x = ra[i], y = rb[i]
++      if (x === undefined) return -1
++      if (y === undefined) return 1
++      if (x === y) continue
++      const xn = /^-?\d+$/.test(x), yn = /^-?\d+$/.test(y)
++      if (xn && yn) return Number(x) < Number(y) ? -1 : 1
++      if (xn) return -1
++      if (yn) return 1
++      return x < y ? -1 : 1
++    }
++    return 0
++  }
++}
+diff --git a/apps/desktop/tests/aishell-update-bridge.spec.ts b/apps/desktop/tests/aishell-update-bridge.spec.ts
+new file mode 100644
+index 0000000000..4cec49dd03
+--- /dev/null
++++ b/apps/desktop/tests/aishell-update-bridge.spec.ts
+@@ -0,0 +1,203 @@
++/** Bridge unit tests: phase machine, concurrency guards, staging recovery, fail-open. */
++
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import type { DesktopUpdateState } from '../src/ipc.ts'
++import type { AishellCheckResult, AishellProgressLine, AishellUpdatePlatform } from '../src/aishell-update-bridge.ts'
++
++const { AishellUpdateBridge } = await import('../src/aishell-update-bridge.ts')
++
++/** Scripted platform: canned module results, no real processes. */
++class FakePlatform implements AishellUpdatePlatform {
++  readonly platform = 'linux'
++  readonly resourcesPath = '/fake/resources'
++  readonly execPath = '/fake/electron'
++  checkResult: AishellCheckResult = { version: '0.0.1-alpha.1', update: null, error: null }
++  downloadExit = 0
++  downloadProgress: readonly AishellProgressLine[] = []
++  readonly launches: string[] = []
++  killed = false
++  localVersion = '0.0.1-alpha.1'
++  staging: { version: string, file: string, sha256?: string } | undefined
++  stagingArtifactPresent = true
++  cleared = false
++
++  spawnUpdate(args: readonly string[], onProgress: (line: AishellProgressLine) => void): { promise: Promise<{ code: number | null, stdout: string }>, kill(): void } {
++    if (args[0] === 'check') {
++      return {
++        promise: Promise.resolve({ code: 0, stdout: JSON.stringify(this.checkResult) }),
++        kill: () => { this.killed = true },
++      }
++    }
++    let killed = false
++    return {
++      promise: (async () => {
++        await Promise.resolve()
++        for (const line of this.downloadProgress) onProgress(line)
++        return { code: killed ? null : this.downloadExit, stdout: '' }
++      })(),
++      kill: () => { killed = true; this.killed = true },
++    }
++  }
++
++  spawnLauncher(launcherPath: string): { pid: number | undefined } {
++    this.launches.push(launcherPath)
++    return { pid: 4242 }
++  }
++
++  delay(): Promise<void> { return Promise.resolve() }
++  readLocalVersion(): string { return this.localVersion }
++  readStaging(): { version: string, file: string, sha256?: string } | undefined { return this.staging }
++  stagedArtifactExists(): boolean { return this.stagingArtifactPresent }
++  clearStaging(): void { this.cleared = true }
++}
++
++/** Recorded publisher for sequence assertions. */
++class Recorder {
++  readonly states: DesktopUpdateState[] = []
++  publish = (state: DesktopUpdateState): void => { this.states.push(state) }
++  get last(): DesktopUpdateState { return this.states[this.states.length - 1] ?? { phase: 'idle' } }
++  phases(): string[] { return this.states.map(state => state.phase) }
++}
++
++afterEach(() => { vi.restoreAllMocks() })
++
++describe('aishell update bridge', () => {
++  it('stays idle and silent when not enabled (dev runs are stock)', () => {
++    const rec = new Recorder()
++    const bridge = new AishellUpdateBridge(rec.publish, new FakePlatform(), false, 60_000)
++    bridge.open()
++    void bridge.backgroundCheck()
++    expect(rec.states).toEqual([])
++    expect(bridge.status).toEqual({ phase: 'idle' })
++    bridge.dispose()
++  })
++
++  it('manual check with an available update reaches available; open then downloads to ready', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.checkResult = { version: '0.0.1-alpha.1', update: { version: '0.0.1-alpha.2' }, error: null }
++    platform.downloadProgress = [
++      { received: 0, total: 100, percent: 0 },
++      { received: 50, total: 100, percent: 50 },
++      { done: true },
++    ]
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('ready'))
++    expect(rec.last.version).toBe('0.0.1-alpha.2')
++    expect(rec.phases()).toEqual(['checking', 'available', 'downloading', 'downloading', 'downloading', 'verifying', 'ready'])
++    expect(rec.states.find(state => state.phase === 'downloading' && state.percent === 50)).toBeDefined()
++    bridge.dispose()
++  })
++
++  it('background check failure stays silent; manual surfaces the error phase', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.checkResult = { version: '0.0.1-alpha.1', update: null, error: 'feed HTTP 503' }
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    await bridge.backgroundCheck()
++    expect(rec.last.phase).toBe('idle')
++    expect(rec.states.some(state => state.phase === 'error')).toBe(false)
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('error'))
++    expect(rec.last.failedOperation).toBe('check')
++    bridge.dispose()
++  })
++
++  it('network-worded failures are classified for the official failure-kind picker', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.checkResult = { version: '0.0.1-alpha.1', update: null, error: 'fetch failed: ETIMEDOUT' }
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('error'))
++    expect(String(rec.last.message)).toMatch(/network|ETIMEDOUT|fetch failed/iu)
++    bridge.dispose()
++  })
++
++  it('download failure sets the retry phase with failedOperation download', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.checkResult = { version: '0.0.1-alpha.1', update: { version: '0.0.1-alpha.2' }, error: null }
++    platform.downloadExit = 1
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('error'))
++    expect(rec.last.failedOperation).toBe('download')
++    bridge.dispose()
++  })
++
++  it('install spawns the packaged launcher exactly once; a second ready-confirm does not respawn', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.checkResult = { version: '0.0.1-alpha.1', update: { version: '0.0.1-alpha.2' }, error: null }
++    platform.downloadProgress = [{ done: true }]
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('ready'))
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('installing'))
++    bridge.open()
++    expect(platform.launches).toEqual(['/fake/resources/aishell-launcher/aishell'])
++    expect(rec.phases().filter(phase => phase === 'installing')).toHaveLength(1)
++    bridge.dispose()
++  })
++
++  it('staging recovery restores ready when the staged version is newer than local and current vs the feed', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.staging = { version: '0.0.1-alpha.2', file: 'ai-shell-linux-x64.tar.gz' }
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    await bridge.resume(() => false)
++    expect(rec.last.phase).toBe('ready')
++    expect(rec.last.version).toBe('0.0.1-alpha.2')
++    expect(platform.cleared).toBe(false)
++    bridge.dispose()
++  })
++
++  it('staging recovery clears staging when the staged version is not newer than local (installed already)', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.localVersion = '0.0.1-alpha.2'
++    platform.staging = { version: '0.0.1-alpha.2', file: 'ai-shell-linux-x64.tar.gz' }
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    await bridge.resume(() => false)
++    expect(rec.last.phase).toBe('idle')
++    expect(platform.cleared).toBe(true)
++    bridge.dispose()
++  })
++
++  it('staging behind the feed is ignored (the button must promise what the chain installs)', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.staging = { version: '0.0.1-alpha.2', file: 'ai-shell-linux-x64.tar.gz' }
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    await bridge.resume(candidate => candidate === '0.0.1-alpha.2')
++    expect(rec.last.phase).toBe('idle')
++    expect(rec.last.version).toBeUndefined()
++    expect(platform.cleared).toBe(true)
++    bridge.dispose()
++  })
++
++  it('a platform that throws never breaks the bridge (fail-open)', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.checkResult = { version: '0.0.1-alpha.1', update: { version: '0.0.1-alpha.2' }, error: null }
++    platform.spawnLauncher = (): { pid: number | undefined } => { throw new Error('spawn ENOENT') }
++    platform.downloadProgress = [{ done: true }]
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    expect(() => bridge.open()).not.toThrow()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('ready'))
++    expect(() => bridge.open()).not.toThrow()
++    expect(rec.last.phase).toBe('installing')
++    bridge.dispose()
++  })
++})
