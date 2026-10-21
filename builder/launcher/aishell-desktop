@@ -64,24 +64,77 @@ if pgrep -f "aishell-launcher/aishell-desktop( |$)" | grep -vw $$ >/dev/null 2>&
   exit 0
 fi
 
+# Dialog language (2026-10-21, user feedback: the startup dialog was
+# Chinese-only with an untranslated "Application → Check for Updates…"
+# menu path inside — mixed languages in one box). The AUTHORITATIVE
+# source is the app's own persisted preference (cordis.patch.yml,
+# locale.preference), same law as the CLI launcher's upgrade ask; LANG is
+# only the fallback when no preference was ever saved. grep/sed by hand —
+# no yq dependency. POSIX sh (this wrapper is #!/bin/sh): no local -A,
+# plain vars.
+detect_language() {
+  _pref=""
+  for _pf in "$HOME/.aishell/profiles/"*/cordis.patch.yml; do
+    [ -f "$_pf" ] || continue
+    _v="$(awk '
+      /^- id:[[:space:]]*locale$/ { inlocale = 1; next }
+      inlocale && /^[^[:space:]#-]/ { inlocale = 0 }
+      inlocale && /^[[:space:]]*preference:/ {
+        sub(/^[[:space:]]*preference:[[:space:]]*/, "")
+        gsub(/^["'"'"']+|["'"'"']+$/, "")
+        print; exit
+      }
+      /^locale:/ { top = 1; next }
+      top && /^[^[:space:]#-]/ { top = 0 }
+      top && /^[[:space:]]*preference:/ {
+        sub(/^[[:space:]]*preference:[[:space:]]*/, "")
+        gsub(/^["'"'"']+|["'"'"']+$/, "")
+        print; exit
+      }
+    ' "$_pf")"
+    if [ -n "$_v" ]; then _pref="$_v"; break; fi
+  done
+  case "${_pref:-${LANG:-${LC_ALL:-en}}}" in zh*) echo zh ;; *) echo en ;; esac
+}
+
 # The one ask. $1 = the new version string. Returns 0 (user chose upgrade),
 # 1 (declined), 2 (no asking surface — fell back to a notification).
 ask_upgrade() {
   new_version="$1"
+  lang="$(detect_language)"
+  if [ "$lang" = zh ]; then
+    # zh: the menu path names the menu as the UI shows it (应用 → 检查更新…,
+    # locale.ts: application/checkUpdatesMenu) — never a mixed English fragment.
+    ask_title="AI Shell 更新"
+    ask_text="发现新版本 <b>${new_version}</b>(当前 ${LOCAL_VERSION})。\n\n是否现在升级?\n选择「暂不升级」后本版本不再询问;可随时通过\n菜单 应用 → 检查更新… 重新选择。\n\n你的数据与凭据不受升级影响。"
+    ask_ok="现在升级"
+    ask_cancel="暂不升级"
+  else
+    ask_title="AI Shell Update"
+    ask_text="New version <b>${new_version}</b> found (current ${LOCAL_VERSION}).\n\nUpgrade now?\nIf you choose \"Not now\", this version will not be asked about again; you can\nre-check anytime via the menu Application → Check for Updates…\n\nYour data and credentials are not affected by the upgrade."
+    ask_ok="Upgrade now"
+    ask_cancel="Not now"
+  fi
   if command -v zenity >/dev/null 2>&1; then
-    zenity --question --width=420 --title="AI Shell 更新" \
-      --text="发现新版本 <b>${new_version}</b>(当前 ${LOCAL_VERSION})。\n\n是否现在升级?\n选择「暂不升级」后本版本不再询问;可随时通过\n菜单 Application → Check for Updates… 重新选择。\n\n你的数据与凭据不受升级影响。" \
-      --ok-label="现在升级" --cancel-label="暂不升级" 2>/dev/null
+    zenity --question --width=420 --title="$ask_title" \
+      --text="$ask_text" \
+      --ok-label="$ask_ok" --cancel-label="$ask_cancel" 2>/dev/null
     return $?
   fi
   # No zenity: a notification carries the news; it cannot grant consent,
   # so nothing installs. The user's door back is the command (or D14 menu).
   if command -v notify-send >/dev/null 2>&1; then
-    notify-send -a "AI Shell" -t 30000 \
-      "AI Shell 新版本 ${new_version} 可用" \
-      "运行 aishell upgrade 升级 / run: aishell upgrade" 2>/dev/null || true
+    if [ "$lang" = zh ]; then
+      notify-send -a "AI Shell" -t 30000 \
+        "AI Shell 新版本 ${new_version} 可用" \
+        "可运行 aishell upgrade 升级" 2>/dev/null || true
+    else
+      notify-send -a "AI Shell" -t 30000 \
+        "AI Shell new version ${new_version} available" \
+        "run: aishell upgrade" 2>/dev/null || true
+    fi
   fi
-  printf 'AI Shell %s 可用 — 运行 aishell upgrade 升级 / update available: run aishell upgrade\n' "$new_version"
+  printf 'new version %s available, run: aishell upgrade\n' "$new_version"
   return 2
 }
 
@@ -116,10 +169,10 @@ if [ -f "$update_module" ]; then
         # Progress is the wrapper's job (field-tested: a silent 400MB
         # download with no window yet reads as a freeze). The launcher's
         # own lines (下载/校验/升级完成) print here; failures print too.
-        echo "正在升级 / upgrading to $NEW_VERSION — 下载与校验约需一两分钟,请稍候…"
+        echo "upgrading to $NEW_VERSION — download + verify takes 1-2 minutes, please wait…"
         AISHELL_BUCKET_BASE="${AISHELL_BUCKET_BASE:-}" \
           "$resources/aishell-launcher/aishell" upgrade || true
-        echo "升级流程结束(如上) / upgrade flow finished above — 启动应用 / starting the app…"
+        echo "upgrade flow finished above — starting the app…"
       elif [ "$ASK_RC" = 1 ]; then
         # Declined for THIS version: record it; never ask again for it.
         mkdir -p "$state_dir"

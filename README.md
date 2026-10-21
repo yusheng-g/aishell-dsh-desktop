@@ -294,7 +294,7 @@ aishell upgrade           # check + download + install the newer release
 
 - **CLI/Web form**: every `aishell` invocation runs a background update
   check (cached 12h; offline reuse, no startup delay). A newer release
-  prints one line — `AI Shell <ver> 可用 — 运行 aishell upgrade 升级`.
+  prints one line — `new version <ver> available, run: aishell upgrade`.
   `aishell upgrade` then runs the full install chain (asks before closing
   a running instance; a refusal aborts with nothing changed).
 - **Desktop form**: the applications-menu entry asks, you decide. A newer

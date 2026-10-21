@@ -1098,7 +1098,7 @@ else:
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 30 env ELECTRON_RUN_AS_NODE=1 "$UPD_BIN" --expose-internals \
     "$UPD_MOD" check >"$MODULE_LOG" 2>&1 || true
-  if grep -q "可用 — 运行 aishell upgrade" "$MODULE_LOG"; then
+  if grep -q "new version .* available, run: aishell upgrade" "$MODULE_LOG"; then
     ok "update: notice content correct (module check against newer feed)"
   else
     bad "update: module check printed no notice (see $MODULE_LOG: $(tail -2 "$MODULE_LOG" | head -1))"
@@ -1107,7 +1107,7 @@ else:
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 60 "$UPD_LAUNCHER" --version >"$NOTICE_LOG" 2>&1 || true
   UPDATE_CACHE="$UPDATE_HOME/.aishell-app/.aishell-update/cache.json"
-  if grep -q "可用 — 运行 aishell upgrade" "$NOTICE_LOG" || { [ -f "$UPDATE_CACHE" ] && grep -q "\"version\": *\"$FEED_VERSION\"" "$UPDATE_CACHE"; }; then
+  if grep -q "new version .* available, run: aishell upgrade" "$NOTICE_LOG" || { [ -f "$UPDATE_CACHE" ] && grep -q "\"version\": *\"$FEED_VERSION\"" "$UPDATE_CACHE"; }; then
     ok "update: launcher background check delivered the notice verdict"
   else
     bad "update: launcher run left neither notice line nor cache (see $NOTICE_LOG: $(tail -2 "$NOTICE_LOG" | head -1))"
@@ -1147,8 +1147,8 @@ else:
   env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 120 "$UPD_LAUNCHER" upgrade >"$UPG2_LOG" 2>&1 || true
-  if grep -q "已是最新" "$UPG2_LOG"; then
-    ok "update: second upgrade is a clean no-op (已是最新)"
+  if grep -q "up to date" "$UPG2_LOG"; then
+    ok "update: second upgrade is a clean no-op (up to date)"
   else
     bad "update: second upgrade did not no-op (see $(tail -2 "$UPG2_LOG" | head -1))"
   fi
@@ -1196,10 +1196,10 @@ STUB
     DECLINE_STILL_OLD=0
     [ "$(cat "$DECLINE_APP/resources/aishell-version" 2>/dev/null)" = "$DECLINE_OLD_VER" ] && DECLINE_STILL_OLD=1
     if [ "$DECLINE_NO_STAGING" = 1 ] && [ "$DECLINE_STILL_OLD" = 1 ] \
-       && ! grep -q "可用 — 运行 aishell upgrade" "$DECLINE_LOG"; then
+       && ! grep -q "new version .* available, run: aishell upgrade" "$DECLINE_LOG"; then
       ok "update: declined version — no ask, no staging, no install (user decision honored)"
     else
-      bad "update: declined version acted anyway (staging=$(ls "$DECLINE_HOME/.aishell-app/.aishell-update/download" 2>/dev/null | head -1) ver=$(cat "$DECLINE_APP/resources/aishell-version" 2>/dev/null) notice=$(grep -c 可用 "$DECLINE_LOG"))"
+      bad "update: declined version acted anyway (staging=$(ls "$DECLINE_HOME/.aishell-app/.aishell-update/download" 2>/dev/null | head -1) ver=$(cat "$DECLINE_APP/resources/aishell-version" 2>/dev/null) notice=$(grep -c 'new version .* available' "$DECLINE_LOG"))"
     fi
     rm -f "$DECLINE_LOG"
   else

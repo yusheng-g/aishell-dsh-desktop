@@ -169,7 +169,7 @@ if [ "${1-}" = "upgrade" ]; then
   exec 8>"$LOCK_DIR/upgrade.lock"
   if ! flock -n 8; then
     exec 8>&-
-    echo "aishell upgrade: 升级已在进行,稍后再试 / an upgrade is already running, try again later" >&2
+    echo "aishell upgrade: an upgrade is already running, try again later" >&2
     exit 75
   fi
   echo "aishell upgrade: checking for updates…"
@@ -184,18 +184,18 @@ if [ "${1-}" = "upgrade" ]; then
     # cache). Empty output at all means the module itself failed to answer
     # (crash, missing version file) — the same masquerade, fail loudly.
     if [ -z "$CHECK_JSON" ] || ! printf '%s' "$CHECK_JSON" | grep -q '"version"'; then
-      echo "检查更新失败 / update check failed (no usable response from the update module)" >&2
+      echo "update check failed (no usable response from the update module)" >&2
       exit 1
     fi
     if [ -n "$CHECK_ERROR" ]; then
-      echo "检查更新失败 / update check failed: $CHECK_ERROR" >&2
-      echo "稍后重试,或手动运行: AISHELL_CHANNEL=<版本> bash <install.sh 路径>" >&2
+      echo "update check failed: $CHECK_ERROR" >&2
+      echo "retry later, or run manually: AISHELL_CHANNEL=<version> bash <install.sh path>" >&2
       exit 1
     fi
-    echo "已是最新 / up to date (no newer release on this channel)"
+    echo "up to date (no newer release on this channel)"
     exit 0
   fi
-  echo "发现新版本 / update available: $NEW_VERSION"
+  echo "new version $NEW_VERSION available, run: aishell upgrade"
   INSTALL_ROOT=$(CDPATH= cd -- "$resources/../.." && pwd -P)
   CHANNEL_FILE="$INSTALL_ROOT/.release-channel"
   ORIG_CHANNEL=""
@@ -255,7 +255,7 @@ if [ "${1-}" = "upgrade" ]; then
   # caught in stub testing: the dialogs rendered with blank text).
   export T_TITLE T_UPGRADING T_UPGRADING_SUB T_ASK_HEAD T_ASK_Q T_ASK_NOTE T_ASK_OK T_ASK_CANCEL T_CANCELLED T_FAILED T_LOG_AT T_DONE_1 T_DONE_2 T_DONE_3
 
-  echo "下载并安装 / downloading and installing (the installer may ask to close the app)…"
+  echo "downloading and installing (the installer may ask to close the app)…"
 
   # ASK BEFORE DOWNLOAD (2026-10-17, field timing): the close-ask used to
   # ride AFTER the 2-minute download — the user saw a pulse flash (auto-close
@@ -358,7 +358,7 @@ if [ "${1-}" = "upgrade" ]; then
         # ask below reads /dev/tty, fails, and silently aborts (field-proven:
         # "No such device or address" → 已取消, nothing installed). Skip the
         # ask and proceed; the CLI keeps its interactive flow unchanged.
-        echo "AI Shell 正在运行,按授权直接关闭并升级 / closing the running app (pre-authorized)…"
+        echo "AI Shell is running — closing it as pre-authorized…"
         # Orphan-dialog sweep (2026-10-21, field report): the app being killed
         # may have a STARTUP-ASK zenity still waiting for an answer — its
         # owning wrapper is about to die with the app, and no one will ever
@@ -368,18 +368,18 @@ if [ "${1-}" = "upgrade" ]; then
         # breaks self-match: the chain bash -c cmdline itself contains the
         # pattern text, and a bare 更新 there would make pkill kill the
         # chain itself (found live on the field machine).
-        pkill -f "zenity.*AI Shell [更]新" 2>/dev/null || true
+        pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true
         pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
         sleep 1
       else
-        echo "AI Shell 正在运行,安装需要先关闭它。"
+        echo "AI Shell is running; the install needs to close it first."
         # Ask on the terminal when one truly works; fall through to a GUI
         # question when the read fails (a permission-testable /dev/tty can
         # still fail open with ENXIO in desktop-launch scopes — the VM
         # journal proved exactly that: "-r" passed, the read died with
         # "No such device or address", and the upgrade aborted silently).
         answer=""
-        if printf "是否关闭并继续安装? [y/N] " && read -r answer < /dev/tty 2>/dev/null; then
+        if printf "Close it and continue? [y/N] " && read -r answer < /dev/tty 2>/dev/null; then
           :
         elif command -v zenity >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
           # Headless with a GUI (icon launch): ask through zenity. The ask
@@ -397,8 +397,8 @@ if [ "${1-}" = "upgrade" ]; then
           fi
         fi
         case "$answer" in
-          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更]新" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
-          *) echo "已取消安装(未做任何改动)。"; exit 90 ;;
+          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
+          *) echo "Install cancelled (nothing was changed)."; exit 90 ;;
         esac
       fi
     fi
@@ -547,7 +547,7 @@ DESKTOP_ENTRY
         # ask below reads /dev/tty, fails, and silently aborts (field-proven:
         # "No such device or address" → 已取消, nothing installed). Skip the
         # ask and proceed; the CLI keeps its interactive flow unchanged.
-        echo "AI Shell 正在运行,按授权直接关闭并升级 / closing the running app (pre-authorized)…"
+        echo "AI Shell is running — closing it as pre-authorized…"
         # Orphan-dialog sweep (2026-10-21, field report): the app being killed
         # may have a STARTUP-ASK zenity still waiting for an answer — its
         # owning wrapper is about to die with the app, and no one will ever
@@ -557,16 +557,16 @@ DESKTOP_ENTRY
         # breaks self-match: the chain bash -c cmdline itself contains the
         # pattern text, and a bare 更新 there would make pkill kill the
         # chain itself (found live on the field machine).
-        pkill -f "zenity.*AI Shell [更]新" 2>/dev/null || true
+        pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true
         pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
         sleep 1
       else
-        echo "AI Shell 正在运行,安装需要先关闭它。"
+        echo "AI Shell is running; the install needs to close it first."
         answer=""
-        [ -r /dev/tty ] && { printf "是否关闭并继续安装? [y/N] "; read -r answer < /dev/tty || answer=""; }
+        [ -r /dev/tty ] && { printf "Close it and continue? [y/N] "; read -r answer < /dev/tty || answer=""; }
         case "$answer" in
-          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更]新" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
-          *) echo "已取消安装(未做任何改动)。"; exit 1 ;;
+          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
+          *) echo "Install cancelled (nothing was changed)."; exit 1 ;;
         esac
       fi
     fi
@@ -687,7 +687,7 @@ DESKTOP_ENTRY
     exit 1
   fi
   if [ "$UPGRADE_RC" = 75 ]; then
-    echo "升级已在进行 / an upgrade is already running" >&2
+    echo "an upgrade is already running" >&2
     exit 75
   fi
   # Staging hygiene (settings-update-button, 2026-10-21): the upgrade just
@@ -705,7 +705,7 @@ DESKTOP_ENTRY
   if [ -n "$ORIG_CHANNEL" ] && [ "$ORIG_CHANNEL" != "$(cat "$CHANNEL_FILE" 2>/dev/null)" ]; then
     printf '%s\n' "$ORIG_CHANNEL" > "$CHANNEL_FILE"
   fi
-  echo "升级完成 / upgraded to $NEW_VERSION — 数据与凭据不受影响 / user data untouched (~/.aishell)"
+  echo "upgraded to $NEW_VERSION — user data untouched (~/.aishell)"
   if [ -n "$UPGRADE_PULSE_PID" ]; then
     kill "$UPGRADE_PULSE_PID" 2>/dev/null || true
     [ -n "$UPGRADE_FIFO" ] && rm -f "$UPGRADE_FIFO" 2>/dev/null

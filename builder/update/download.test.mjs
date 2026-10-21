@@ -111,7 +111,7 @@ test('streaming download: happy path lands artifact + ready.json', async () => {
     assert.equal(ready.version, '0.0.1-alpha.2')
     assert.equal(ready.sha256, sha256)
     assert.equal(ready.file, 'artifact.bin')
-    assert.match(stdout, /就绪 \/ ready/)
+    assert.match(stdout, /^ready: /m)
   } finally {
     rmSync(layout.root, { recursive: true, force: true })
     server.close()
@@ -303,7 +303,7 @@ test('no --progress-fd: stock behavior, zero extra output, same exit codes', asy
     const code = await new Promise(resolve => child.on('close', resolve))
     closeSync(sinkFd)
     assert.equal(code, 0)
-    assert.match(stdout, /就绪 \/ ready/)
+    assert.match(stdout, /^ready: /m)
     assert.equal(readFileSync(fd3Sink, 'utf8'), '', 'fd3 untouched without the flag')
   } finally {
     rmSync(layout.root, { recursive: true, force: true })

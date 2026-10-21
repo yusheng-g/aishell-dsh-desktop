@@ -360,11 +360,11 @@ function buildMessages(locale) {
   return {
     title: zh ? 'AI Shell 升级' : 'AI Shell Upgrade',
     checking: zh ? '正在检查更新…' : 'Checking for updates…',
-    upToDate: zh ? '已是最新 / up to date (no newer release on this channel)' : 'up to date (no newer release on this channel)',
-    updateAvailable: zh ? '发现新版本 / update available' : 'update available',
+    upToDate: zh ? '已是最新(该通道没有更新的版本)' : 'up to date (no newer release on this channel)',
+    updateAvailable: zh ? '发现新版本' : 'update available',
     upgrading: zh ? '正在升级到' : 'Upgrading to',
-    downloading: zh ? '下载并安装 / downloading and installing (the installer may ask to close the app)…' : 'downloading and installing (the installer may ask to close the app)…',
-    closing: zh ? 'AI Shell 正在运行，按授权直接关闭并升级 / closing the running app (pre-authorized)…' : 'closing the running app (pre-authorized)…',
+    downloading: zh ? '下载并安装(安装器可能请求关闭应用)…' : 'downloading and installing (the installer may ask to close the app)…',
+    closing: zh ? 'AI Shell 正在运行，按授权直接关闭并升级' : 'closing the running app (pre-authorized)…',
     askHead: zh ? 'AI Shell 正在运行，升级需要先关闭它。' : 'AI Shell is running; upgrading must close it first.',
     askQuestion: zh ? '是否关闭并继续安装？' : 'Close it and continue?',
     askNote: zh ? '正在运行的任务将被中断' : 'running tasks will be interrupted',
@@ -421,7 +421,7 @@ async function main() {
   showMessage(messages, 'info', messages.checking)
   const check = await checkForUpdate()
   if (check.error) {
-    showMessage(messages, 'error', `${locale === 'zh' ? '检查更新失败 / update check failed' : 'update check failed'}: ${check.error}`)
+    showMessage(messages, 'error', `${locale === 'zh' ? '检查更新失败' : 'update check failed'}: ${check.error}`)
     return 1
   }
   if (check.upToDate) {

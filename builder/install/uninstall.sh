@@ -28,20 +28,20 @@ DATA_DIR="$HOME/.aishell"
 if [ "$PURGE_DATA" = 0 ] && [ -d "$DATA_DIR" ]; then
   answer=""
   if [ -r /dev/tty ]; then
-    echo "检测到用户数据 ~/.aishell(凭据、会话历史等)。"
-    printf '卸载时是否一并删除? [y/N] '
+    echo "User data found at ~/.aishell (credentials, session history, etc.)."
+    printf 'Delete it as well? [y/N] '
     read -r answer < /dev/tty || answer=""
   fi
   case "$answer" in
     y|Y)
       confirm=""
-      echo "将永久删除:华为云凭据(AK/SK)、全部会话记录、插件配置。此操作不可恢复。"
-      printf '输入 yes 确认删除: '
+      echo "This will permanently delete: Huawei Cloud credentials (AK/SK), all session records, and plugin configuration. This cannot be undone."
+      printf 'Type yes to confirm deletion: '
       read -r confirm < /dev/tty || confirm=""
       if [ "$confirm" = "yes" ]; then
         PURGE_DATA=1
       else
-        echo "未确认,保留 ~/.aishell 数据。"
+        echo "Not confirmed — keeping ~/.aishell data."
       fi
       ;;
     *) : ;;

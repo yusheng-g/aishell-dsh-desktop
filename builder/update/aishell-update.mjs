@@ -222,7 +222,9 @@ async function runCheck(forceNetwork = false) {
 function noticeLine(newVersion) {
   // User-decision semantics (2026-10-16): the notice informs, the user
   // decides. No "auto-install" phrasing — nothing installs itself.
-  return `AI Shell ${newVersion} 可用 — 运行 aishell upgrade 升级 / update available: run aishell upgrade`
+  // English only (2026-10-21, user decision): a bilingual half-and-half
+  // line reads as neither language; the CLI surface is all-English.
+  return `new version ${newVersion} available, run: aishell upgrade`
 }
 
 // ---------- subcommands ----------
@@ -272,7 +274,7 @@ async function cmdCheck({ json = false, force = false } = {}) {
 async function cmdDownload({ progressFd } = {}) {
   const r = await runCheck(true)
   if (r.error !== undefined) { console.error(`aishell-update: ${r.error}`); return 1 }
-  if (r.update === undefined) { console.log('已是最新 / up to date'); return 0 }
+  if (r.update === undefined) { console.log('up to date'); return 0 }
   const entry = r.update.targetEntry
   const url = resolveTargetUrl(`${process.env.AISHELL_BUCKET_BASE?.replace(/\/+$/, '') || DEFAULT_BUCKET_BASE}/${channel()}/update.json`, entry.url)
   mkdirSync(stagingDir(), { recursive: true })
@@ -299,8 +301,8 @@ async function cmdDownload({ progressFd } = {}) {
     const free = Number(fs.bavail) * Number(fs.bsize)
     const needed = 600 * 1024 * 1024
     if (free < needed) {
-      console.error(`aishell-update: 磁盘空间不足 / insufficient disk space (need ~600MB, have ${(free / 1048576).toFixed(0)}MB)`)
-      console.error('可运行 aishell upgrade 手动升级 / run aishell upgrade manually')
+      console.error('insufficient disk space ' + `(need ~600MB, have ${(free / 1048576).toFixed(0)}MB)`)
+      console.error('run aishell upgrade manually')
       return 1
     }
   } catch { /* statfs unavailable — proceed; the download itself will fail loudly */ }
@@ -311,7 +313,7 @@ async function cmdDownload({ progressFd } = {}) {
     try { writeSync(progressFd, `${JSON.stringify(payload)}\n`) } catch { /* EPIPE etc: progress is advisory */ }
   }
 
-  console.log(`下载 / downloading ${entry.url} …`)
+  console.log(`downloading ${entry.url} …`)
   // No overall timeout ON PURPOSE for the body: a ~450MB artifact over a
   // slow intranet link legitimately takes minutes, and the desktop wrapper
   // runs this in the background. A HUNG server, though, must not pin a
@@ -367,7 +369,7 @@ async function cmdDownload({ progressFd } = {}) {
     }
     renameSync(partPath, artifactPath)
     writeFileSync(join(stagingDir(), 'ready.json'), JSON.stringify({ version: r.update.version, url: entry.url, sha256: entry.sha256, file: fileName, at: new Date().toISOString() }))
-    console.log(`就绪 / ready: ${fileName} (sha256 OK) — 退出桌面版时自动安装,或运行 aishell upgrade`)
+    console.log(`ready: ${fileName} (sha256 OK) — the desktop will offer to install it on quit, or run aishell upgrade`)
     return 0
   } catch (error) {
     cleanupPart()
@@ -409,7 +411,7 @@ async function cmdDarwinInstall(dmgPath, version, appPid) {
     try { appendFileSync(logPath, `${stamped}\n`) } catch { /* the log is best-effort */ }
   }
   const fail = (message) => {
-    const text = `${zh ? '升级失败,当前版本保持不变' : 'Upgrade failed — the current install is unchanged'} — ${message} (${zh ? '日志' : 'log'}: ${logPath})`
+    const text = `${zh ? '升级失败，当前版本保持不变' : 'Upgrade failed — the current install is unchanged'} — ${message} (${zh ? '日志' : 'log'}: ${logPath})`
     spawnSync('osascript', ['-e', `display dialog "${escapeAppleScript(text)}" with title "AI Shell" buttons {"OK"} default button "OK"`], { stdio: 'ignore' })
     process.exit(1)
   }

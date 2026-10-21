@@ -542,6 +542,18 @@ echo "Installed."
 # parent's environment — the PATH write above only reaches NEW terminals.
 # Say so plainly instead of implying "ready everywhere".
 if [ -z "${PATH_INHERITED:-}" ]; then
-  echo 'note: to use it in the current terminal right away: export PATH="$HOME/.local/bin:$PATH" (new terminals need nothing)'
+  # One blank line of separation, then a boxed notice: the export line is
+  # the ONE thing a first-time user must copy, and a plain `note:` line
+  # after a wall of installer output does not survive a first read-through
+  # (user feedback: some machines' users never found it).
+  echo
+  cat <<'PATH_NOTICE'
++==================================================+
+|                      NOTICE                      |
++==================================================+
+To use it right now:
+  export PATH="$HOME/.local/bin:$PATH"
+Or start a new terminal
+PATH_NOTICE
 fi
 print_usage
