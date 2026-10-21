@@ -1,8 +1,16 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index bfa3322a64..a4cebc37b2 100644
+index bfa3322a64..e485e69f76 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -762,6 +762,63 @@ async function main(): Promise<void> {
+@@ -36,6 +36,7 @@ import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLoc
+ import { claimDesktopSingleInstance } from './single-instance.ts'
+ import { desktopUpdateChannel } from './update-channel.ts'
+ import { DesktopUpdateCoordinator } from './update-coordinator.ts'
++import { AishellUpdateBridge, aishellPlatform } from './aishell-update-bridge.ts'
+ import { DesktopCommandManager } from './command-management.ts'
+ import { serveWebDocument, authenticateWebHost, forwardWebRequest } from './web-document.ts'
+ import { DesktopFatalRecovery } from './fatal-recovery.ts'
+@@ -762,6 +763,62 @@ async function main(): Promise<void> {
      return state
    }
  
@@ -14,11 +22,10 @@ index bfa3322a64..a4cebc37b2 100644
 +  // side, restores the ready phase from a persisted staging, and is
 +  // fail-open by construction (a bridge defect hides the button, never
 +  // kills the app). Win/mac keep the D14 menu flow; dev runs stay stock.
-+  let updateBridge: import('./aishell-update-bridge.ts').AishellUpdateBridge | undefined
++  let updateBridge: AishellUpdateBridge | undefined
 +  if (process.platform === 'linux' && app.isPackaged
 +    && existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))) {
 +    try {
-+      const { AishellUpdateBridge, aishellPlatform } = await import('./aishell-update-bridge.ts')
 +      updateBridge = new AishellUpdateBridge(publishUpdate, aishellPlatform(process.resourcesPath, process.execPath),
 +        true, 10 * 60_000)
 +      // Startup pass: a check immediately (fresh info for the button), then
@@ -126,7 +133,7 @@ index bfa3322a64..a4cebc37b2 100644
  // AI Shell distribution: claim a single-instance lock key distinct from the
 diff --git a/apps/desktop/src/aishell-update-bridge.ts b/apps/desktop/src/aishell-update-bridge.ts
 new file mode 100644
-index 0000000000..a738c426f0
+index 0000000000..0d2f75a251
 --- /dev/null
 +++ b/apps/desktop/src/aishell-update-bridge.ts
 @@ -0,0 +1,326 @@
@@ -145,7 +152,7 @@ index 0000000000..a738c426f0
 +}
 +
 +/** One NDJSON progress line from the download child's fd 3. */
-+interface AishellProgressLine {
++export interface AishellProgressLine {
 +  readonly received?: number
 +  readonly total?: number
 +  readonly percent?: number
