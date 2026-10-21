@@ -54,6 +54,9 @@ Subcommands:
                                  (version-identity-only change). Operator's assertion.
                         --full   full chain (~45 min) — the default, the safe lane.
                         --force  wipe an existing builder/out/<V> before rebuilding.
+                        --tag    create the release tag v<V> at HEAD (release-tag law:
+                                 a build without its tag is refused; this satisfies it
+                                 in the same command).
   battery <V>           Stand up the /tmp OBS-shaped stand-in, run verify.sh --update
                         PLUS the preserved-HOME upgrade leg (--previous auto-detected
                         from builder/out's prior version; base-upgrade-law §2).
@@ -106,6 +109,7 @@ FORCE=0
 YES=0
 SKIP_BATTERY=0
 SKIP_UPGRADE_LEG=0
+TAGOPT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -119,6 +123,7 @@ while [ $# -gt 0 ]; do
     --full) FAST=0; shift ;;
     --force) FORCE=1; shift ;;
     --yes) YES=1; shift ;;
+    --tag) TAGOPT=1; shift ;;
     --skip-battery) SKIP_BATTERY=1; shift ;;
     --skip-upgrade-leg) SKIP_UPGRADE_LEG=1; shift ;;
     -h|--help) usage; exit 2 ;;
@@ -143,6 +148,7 @@ esac
 if [ "$CMD" != build ] && [ "$CMD" != all ]; then
   [ "$FORCE" = 0 ] || { echo "error: --force only applies to build (and all, passed through)" >&2; usage; exit 2; }
   [ "$FAST" = 0 ] || { echo "error: --fast only applies to build (and all, passed through)" >&2; usage; exit 2; }
+  [ "$TAGOPT" = 0 ] || { echo "error: --tag only applies to build (and all, passed through)" >&2; usage; exit 2; }
 fi
 
 semver_shaped() {
@@ -474,6 +480,43 @@ cmd_build() {
   local tar_name out_dir
   tar_name="$(artifact_name "$TARGET")"
   out_dir="$DIST_REPO/builder/out/$V"
+
+  # Release tag gate (owner decision 2026-10-21): every built version MUST
+  # carry a dist tag on the repo HEAD that built it — the tag is the only
+  # durable record of WHICH commit produced the bytes on the channel
+  # (asked after the alpha.34 marathon: "which commit shipped?"). The gate
+  # runs at build entry, BEFORE any work: no tag, no build. Tag shape:
+  # v<V> (e.g. v0.0.1-alpha.34), annotated, on the CURRENT HEAD, and it
+  # must not point at some other commit (a stale tag from an aborted
+  # attempt). Pushing to the remotes stays the operator's explicit act —
+  # the gate only demands the local tag exists and is honest.
+  # --tag: create it right here (shorthand for the one-liner below), so a
+  # release session stays "one command" when the operator intends exactly
+  # this HEAD as the release commit.
+  local dist_tag="v$V"
+  if [ "$TAGOPT" = 1 ]; then
+    if git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1 \
+       && [ "$(git -C "$DIST_REPO" rev-parse "$dist_tag^{commit}")" != "$(git -C "$DIST_REPO" rev-parse HEAD)" ]; then
+      echo "error: tag $dist_tag exists but points at a different commit — inspect before re-tagging (git tag -d $dist_tag && git tag -a $dist_tag)" >&2
+      return 1
+    fi
+    if ! git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1; then
+      git -C "$DIST_REPO" tag -a "$dist_tag" -m "dist release $V (${TARGET})" \
+        || { echo "error: git tag -a $dist_tag failed" >&2; return 1; }
+      echo "build: tagged $dist_tag at HEAD $(git -C "$DIST_REPO" rev-parse --short HEAD)"
+    fi
+  fi
+  if ! git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1; then
+    echo "error: release tag $dist_tag does not exist — tag the commit you are building from FIRST:" >&2
+    echo "  git tag -a $dist_tag -m 'dist release $V'   # then: git push origin $dist_tag && git push upstream $dist_tag" >&2
+    echo "  (or pass --tag to create it at HEAD in this run)" >&2
+    return 1
+  fi
+  if [ "$(git -C "$DIST_REPO" rev-parse "$dist_tag^{commit}")" != "$(git -C "$DIST_REPO" rev-parse HEAD)" ]; then
+    echo "error: release tag $dist_tag points at $(git -C "$DIST_REPO" rev-parse --short "$dist_tag^{commit}") but HEAD is $(git -C "$DIST_REPO" rev-parse --short HEAD) — build from the tagged commit (checkout $dist_tag) or re-tag the current HEAD (git tag -d $dist_tag && git tag -a $dist_tag)" >&2
+    return 1
+  fi
+  echo "build: release tag $dist_tag @ $(git -C "$DIST_REPO" rev-parse --short HEAD) ✓"
 
   # Re-building the same version requires an explicit wipe.
   if [ -f "$out_dir/$tar_name" ]; then
@@ -1016,6 +1059,7 @@ cmd_all() {
   local build_args=(build "$V" --target "$TARGET")
   [ "$FORCE" = 1 ] && build_args+=(--force)
   [ "$FAST" = 1 ] && build_args+=(--fast)
+  [ "$TAGOPT" = 1 ] && build_args+=(--tag)
   local publish_args=(publish "$V" --target "$TARGET")
   [ "$YES" = 1 ] && publish_args+=(--yes)
 

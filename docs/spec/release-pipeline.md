@@ -82,6 +82,14 @@ release law; changing one is a release decision, not a refactor):
   cut baked the stale 0.0.5 plugin set because only origin was fetched
   while 0.0.6 sat on team/main — check item 10 turns this into a
   stop-the-line.
+- **Release tag law** (owner decision 2026-10-21): every built version
+  MUST carry an annotated tag `v<V>` on the repo HEAD that built it —
+  the tag is the durable record of which commit produced the channel's
+  bytes. The build entry refuses to run without it (stale/mispointed
+  tags are also refused); `--tag` creates it at HEAD in the same
+  command. Pushing the tag to origin + upstream stays the operator's
+  explicit act. Alpha.34 was retroactively tagged at ded78340 the day
+  after shipping — the law landed the day after that release.
 
 ## 4. Validation & Error Matrix
 
@@ -102,6 +110,7 @@ release law; changing one is a release decision, not a refactor):
 | pull-back HTTP ≠ 200 / size mismatch / gzip magic wrong / three-way sha mismatch | publish FAIL for that dir |
 | `refresh-feeds.sh` non-zero | publish FAIL (feed sweep incomplete) |
 | plugins repo missing / no `team` remote / `git fetch team` fails / local main behind team/main / any `in/` plugin tgz version ≠ team/main's declaration | check item 10 FAIL — NEVER build on a stale plugins checkout (the 0.0.6 incident); merge `--ff-only team/main` and re-pin per PAYLOAD-IN.md, then re-check |
+| tag `v<V>` missing, or points at a commit ≠ the build HEAD | build FAIL at entry — tag first (or pass `--tag`); checkout the tagged commit or re-tag (release-tag law) |
 | any OTHER target in the merged feed has no `latest/` sidecar, or its sidecar sha ≠ the feed entry's sha | publish FAIL (cross-target gate) — the channel advertises bytes it does not carry; fix by uploading that target's artifact from the machine that built it (the alpha.34 arm64 incident class) |
 | battery/publish for win-x64 | exit 1 (M1.5 pending, Windows release unscheduled) |
 | arm64 build/battery on x64 host | manual-mode print (build) / exit 1 (battery) — no cross-compilation, verify.sh's update scenario is x64-only today |
