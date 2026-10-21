@@ -72,6 +72,16 @@ release law; changing one is a release decision, not a refactor):
   bytes (the arm64 publisher merged the feed, was interrupted before
   uploading the x64 tar it did not own). Publish your own build; leave
   every other file you did not build alone.
+- **Plugins team-line pre-build sync** (owner decision 2026-10-21, the
+  0.0.6 incident): the plugins repo's merge authority is `team/main`
+  (yusheng-g), NOT the local fork's origin. Before every build: fetch
+  `team` and make local `main` contain team/main's HEAD, then confirm
+  every `builder/payload/in/` plugin tgz matches the version team/main
+  declares (re-pack + re-pin per PAYLOAD-IN.md when it drifts; the MCP
+  server tgz follows npm's latest formal release instead). The alpha.34
+  cut baked the stale 0.0.5 plugin set because only origin was fetched
+  while 0.0.6 sat on team/main — check item 10 turns this into a
+  stop-the-line.
 
 ## 4. Validation & Error Matrix
 
@@ -91,6 +101,7 @@ release law; changing one is a release decision, not a refactor):
 | any single `hcloud obs cp` fails | publish aborts, counts failures loudly (no silent half-upload) |
 | pull-back HTTP ≠ 200 / size mismatch / gzip magic wrong / three-way sha mismatch | publish FAIL for that dir |
 | `refresh-feeds.sh` non-zero | publish FAIL (feed sweep incomplete) |
+| plugins repo missing / no `team` remote / `git fetch team` fails / local main behind team/main / any `in/` plugin tgz version ≠ team/main's declaration | check item 10 FAIL — NEVER build on a stale plugins checkout (the 0.0.6 incident); merge `--ff-only team/main` and re-pin per PAYLOAD-IN.md, then re-check |
 | any OTHER target in the merged feed has no `latest/` sidecar, or its sidecar sha ≠ the feed entry's sha | publish FAIL (cross-target gate) — the channel advertises bytes it does not carry; fix by uploading that target's artifact from the machine that built it (the alpha.34 arm64 incident class) |
 | battery/publish for win-x64 | exit 1 (M1.5 pending, Windows release unscheduled) |
 | arm64 build/battery on x64 host | manual-mode print (build) / exit 1 (battery) — no cross-compilation, verify.sh's update scenario is x64-only today |

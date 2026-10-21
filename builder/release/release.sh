@@ -358,6 +358,70 @@ cmd_check() {
     fail "9. spec two-copy sync DRIFTED — run builder/release/spec-sync.sh for the exact files; fix BOTH copies in one commit (AGENTS.md sync law)"
   fi
 
+  # 10. Plugins-repo team-line sync + pin freshness (the 0.0.6 incident,
+  #     2026-10-20): the build machine's plugins checkout fetched only its
+  #     origin (Web-Ton fork) while three commits — including the 0.0.6 bump
+  #     — sat on team/main (yusheng-g), merged an hour before the build. The
+  #     alpha.34 cut silently baked the stale 0.0.5 plugin set, was caught by
+  #     the user, and forced a same-day re-cut. The law this gate enforces:
+  #     BEFORE building, the plugins repo's local main must contain
+  #     team/main's HEAD (fetch it right here — never trust the last fetch),
+  #     and every plugin tgz pinned in builder/payload/in/ must match the
+  #     version team/main declares for that package (a synced branch with a
+  #     stale pin is the same incident one layer deeper).
+  local plugins_repo="$DIST_REPO/../aishell-dsh-plugins"
+  if [ ! -d "$plugins_repo/.git" ]; then
+    fail "10. plugins repo missing at $plugins_repo — clone yusheng-g/aishell-dsh-plugins beside the dist repo (docs/arm64-build-guide.md layout)"
+  elif ! git -C "$plugins_repo" remote | grep -qx team; then
+    fail "10. plugins repo has no 'team' remote — add it: git remote add team https://github.com/yusheng-g/aishell-dsh-plugins.git (the merge authority is team/main, not the fork)"
+  else
+    local fetch_out
+    if ! fetch_out="$(git -C "$plugins_repo" -c http.proxy= -c https.proxy= fetch team 2>&1)"; then
+      fail "10. plugins repo: git fetch team failed — $fetch_out (network down? fix before building; NEVER build on a stale checkout)"
+    else
+      local team_head local_behind
+      team_head="$(git -C "$plugins_repo" rev-parse --short team/main)"
+      local_behind="$(git -C "$plugins_repo" rev-list --count main..team/main)"
+      if [ "$local_behind" != 0 ]; then
+        fail "10. plugins repo: local main is $local_behind commit(s) BEHIND team/main ($team_head) — run: cd $plugins_repo && git merge --ff-only team/main (then re-pack + re-pin per PAYLOAD-IN.md if versions changed); NEVER build on a stale checkout (the 0.0.6 incident baked 0.0.5 into alpha.34)"
+      else
+        pass "10. plugins repo: local main == team/main ($team_head)"
+        # Pin freshness: every pinned plugin tgz's version must equal what
+        # team/main declares for that package. The version lives in the tgz
+        # filename (the dist convention) AND inside package/package.json;
+        # read it from the archive (the bytes actually shipped).
+        local pin_bad=0 pin pkg_dir pkg_name declared pinned
+        for pin in "$DIST_REPO"/builder/payload/in/huaweidevtools-*.tgz; do
+          [ -e "$pin" ] || continue
+          pinned="$(basename "$pin" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-a-z0-9.]*\.tgz' | sed 's/\.tgz$//')"
+          # Skip the MCP server: it is pinned to npm's latest FORMAL release,
+          # not to the plugins repo's version line (PAYLOAD-IN.md policy).
+          case "$(basename "$pin")" in mcp-*) continue ;; esac
+          # Map the dist tgz name back to the plugins repo's package dir.
+          case "$(basename "$pin")" in
+            *aishell-dsh-base-*)                     pkg_dir=aishell-base ;;
+            *aishell-dsh-brand-*)                    pkg_dir=aishell-brand ;;
+            *aishell-dsh-client-credentials-*)       pkg_dir=aishell-credentials ;;
+            *aishell-dsh-credentials-store-*)        pkg_dir=credentials-store ;;
+            *aishell-dsh-huaweicloud-docs-*)         pkg_dir=aishell-huaweicloud-docs ;;
+            *aishell-dsh-llm-*)                      pkg_dir=aishell-llm ;;
+            *aishell-dsh-ops-deploy-*)               pkg_dir=aishell-ops-deploy ;;
+            *) continue ;;
+          esac
+          declared="$(git -C "$plugins_repo" show team/main:packages/$pkg_dir/package.json 2>/dev/null | grep -m1 '"version"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-.a-z0-9]*' | tr -d '"')"
+          if [ -z "$declared" ]; then
+            fail "10. plugins pin: $(basename "$pin") — package packages/$pkg_dir not found on team/main (repo layout changed? update this gate's name map)"
+            pin_bad=1
+          elif [ "$pinned" != "$declared" ]; then
+            fail "10. plugins pin STALE: $(basename "$pin") but team/main declares $declared for packages/$pkg_dir — re-pack from the plugins repo and re-pin per PAYLOAD-IN.md refresh procedure"
+            pin_bad=1
+          fi
+        done
+        [ "$pin_bad" = 0 ] && pass "10. plugins pins: every in/ tgz version == team/main declaration (MCP server follows npm, not the repo line)"
+      fi
+    fi
+  fi
+
   echo "== check summary: $CHECK_FAILS failed =="
   [ "$CHECK_FAILS" = 0 ] || return 1
   return 0
