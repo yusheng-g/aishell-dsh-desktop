@@ -142,6 +142,28 @@ git diff -- <paths> > new.patch                          # increment only
 **Why**: a git worktree's uncommitted diff is always vs HEAD (= the
 pinned tag), so two uncommitted states cannot be diffed directly.
 
+### The official asar packing is an explicit file list (D19, 2026-10-21)
+
+A dynamic `import()` in main-process code makes rollup emit a separate
+chunk beside `lib/main.js`; the official chain packs an explicit file
+set and the chunk never enters the archive — the packaged app dies at
+startup with ERR_MODULE_NOT_FOUND (unit tests and the battery cannot
+catch this: they never run the real rollup+asar assembly). New
+main-process modules are imported STATICALLY (rollup inlines them into
+main.js); a dynamic import needs a field-boot proof on a real build
+first.
+
+### Regenerated patches need a base-synchronized diff (D19 rev4, 2026-10-21)
+
+A patch regenerated from a stale base file passes nobody's check and
+FAILS the sequence apply — but on an EXISTING worktree the reuse path
+reads that failure as "already applied" and silently skips (the fresh
+path's loud abort never runs). Two hard rules: (a) regenerate diffs
+against the CURRENT post-merge patch-set state, never a /tmp copy from
+before a sibling session's merge; (b) the pristine-sequence validation
+(reset + full apply expecting N applied, 0 skipped) is the ONLY gate
+that catches the false skip — run it on every regen.
+
 ## 6. Tests required for any D-patch change
 
 - Fresh-apply audit (§3 row 2) + idempotent rerun.
