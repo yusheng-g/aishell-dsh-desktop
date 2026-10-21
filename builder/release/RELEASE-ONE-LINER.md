@@ -7,11 +7,13 @@
 > sha gate). This page exists so ANY session, ANY machine, ANY operator
 > can ship without archaeology.
 
-## The command (linux-x64) — build first, upload on your word
+## The command (linux-x64) — build, stage to the version dir, flip latest on your word
 
-> Upload discipline (owner decision 2026-10-21): BUILD AND BATTERY
-> first, hand-test, then publish on an explicit word ("upload /
-> 传"). The commands below stop before any byte reaches OBS.
+> Upload discipline (owner decision 2026-10-21, revised same day):
+> build + battery green → the version dir is uploaded IMMEDIATELY (it
+> is the hand-test staging area — pull from there). `pkg/latest/` and
+> the historical feeds stay untouched until the operator says
+> "上 latest / 正式发" after a passing hand-test.
 
 ```bash
 cd <dist-repo>            # aishell-dsh-desktop, branch twb
@@ -22,9 +24,10 @@ env -u ELECTRON_RUN_AS_NODE bash builder/release/release.sh check --target linux
 
 Example version: `0.0.1-alpha.36`.
 
-What they do, in order — any red step STOPS the line:
+What they do, in order — any red step STOPS the line (and a red build
+or battery means NOTHING gets uploaded, version dir included):
 
-1. **check** (10 items): env traps, mirrors, hcloud, base worktree,
+1. **check** (10+ items): env traps, mirrors, hcloud, base worktree,
    spec sync, **plugins repo synced to team/main** (fetches `team`
    right there), **payload pins fresh** (in/ tgz versions ==
    team/main declarations).
@@ -35,8 +38,21 @@ What they do, in order — any red step STOPS the line:
 3. **battery**: verify.sh 45+ checks incl. the update scenario (x64
    only), under xvfb.
 
-Green → report sha + artifact path → **your manual test** → then, on
-your word:
+Green → stage the version dir (the hand-test area):
+
+```bash
+out=builder/out/<VERSION>
+for f in ai-shell-linux-x64.tar.gz ai-shell-linux-x64.tar.gz.sha256 update.json; do
+  hcloud obs cp "$out/$f" "obs://aishell/pkg/<VERSION>/$f" -f -acl=public-read -threshold=419430400
+done
+# then pull the sidecar + tar head back from the public URL and verify
+# (sha match, gzip magic, byte size match) — never trust the upload
+# tool's own success; and confirm latest/ still points at the previous
+# version.
+```
+
+Hand-test from `pkg/<VERSION>/` → then, on your word ("上 latest /
+正式发"):
 
 ```bash
 env -u ELECTRON_RUN_AS_NODE bash builder/release/release.sh publish <VERSION> --target linux-x64 --yes
@@ -45,10 +61,10 @@ env -u ELECTRON_RUN_AS_NODE bash builder/release/release.sh publish <VERSION> --
 publish uploads ONLY this target's tar + sidecar + the merged feed to
 `pkg/<VERSION>/` AND `pkg/latest/` (one step — version dir + latest +
 historical-feed sweep + public pull-back verification + cross-target
-sha coherence gate). "传" is the one-time approval for all of it.
-For a staged release (version dir only, latest untouched — the
-alpha.34 pattern), copy the three files by hand with hcloud obs cp
-instead and say so.
+sha coherence gate; re-publishing over the staged version dir is
+idempotent and harmless). "上 latest" is the one-time approval that
+flips the whole channel — latest AND every historical feed — to the
+new version.
 
 ## Other targets (run ON that machine — no cross-compilation, ever)
 
