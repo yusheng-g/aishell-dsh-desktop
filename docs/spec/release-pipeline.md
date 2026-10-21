@@ -103,6 +103,11 @@ release law; changing one is a release decision, not a refactor):
   "latest stays untouched" freezes versioned ARTIFACTS, never the
   entry-point scripts. If you ever find an installer script under a
   version dir, delete it — the root copy is the only legitimate one.
+  ENFORCEMENT (owner decision, same day): `build` and `publish` each
+  run the full check gate before doing any work — the guard runs
+  because the entry points refuse to proceed without it, not because
+  anyone remembers to. Verified by red-item simulation (stale root
+  install.sh -> publish stops, nothing uploaded).
 
 ## 4. Validation & Error Matrix
 
