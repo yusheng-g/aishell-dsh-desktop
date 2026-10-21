@@ -52,6 +52,18 @@ update_module="$resources/aishell-update/aishell-update.mjs"
 state_dir="$install_root/.aishell-update"
 declined_file="$state_dir/declined.json"
 
+# Single-instance at the WRAPPER level (2026-10-21, field report: the user
+# clicked the icon while an earlier launch was still between its check and
+# its window; the second wrapper ran its own check, asked its own question,
+# and TWO wrappers coexisted). Desktop icon double-clicks and slow-launch
+# impatience clicks must be no-ops: when any wrapper instance is already
+# alive, exit 0 quietly — the running instance owns the ask and the window.
+# The pattern anchors on this install root so unrelated processes never
+# match; pgrep -f sees full command lines.
+if pgrep -f "aishell-launcher/aishell-desktop( |$)" | grep -vw $$ >/dev/null 2>&1; then
+  exit 0
+fi
+
 # The one ask. $1 = the new version string. Returns 0 (user chose upgrade),
 # 1 (declined), 2 (no asking surface — fell back to a notification).
 ask_upgrade() {

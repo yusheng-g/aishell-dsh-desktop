@@ -359,6 +359,16 @@ if [ "${1-}" = "upgrade" ]; then
         # "No such device or address" → 已取消, nothing installed). Skip the
         # ask and proceed; the CLI keeps its interactive flow unchanged.
         echo "AI Shell 正在运行,按授权直接关闭并升级 / closing the running app (pre-authorized)…"
+        # Orphan-dialog sweep (2026-10-21, field report): the app being killed
+        # may have a STARTUP-ASK zenity still waiting for an answer — its
+        # owning wrapper is about to die with the app, and no one will ever
+        # answer that dialog. The user already answered this question by
+        # clicking the button that started THIS chain; the orphan has no
+        # right to outlive the version it asked about. The [更] bracket
+        # breaks self-match: the chain bash -c cmdline itself contains the
+        # pattern text, and a bare 更新 there would make pkill kill the
+        # chain itself (found live on the field machine).
+        pkill -f "zenity.*AI Shell [更]新" 2>/dev/null || true
         pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
         sleep 1
       else
@@ -387,7 +397,7 @@ if [ "${1-}" = "upgrade" ]; then
           fi
         fi
         case "$answer" in
-          y|Y|yes|YES) pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
+          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更]新" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
           *) echo "已取消安装(未做任何改动)。"; exit 90 ;;
         esac
       fi
@@ -538,6 +548,16 @@ DESKTOP_ENTRY
         # "No such device or address" → 已取消, nothing installed). Skip the
         # ask and proceed; the CLI keeps its interactive flow unchanged.
         echo "AI Shell 正在运行,按授权直接关闭并升级 / closing the running app (pre-authorized)…"
+        # Orphan-dialog sweep (2026-10-21, field report): the app being killed
+        # may have a STARTUP-ASK zenity still waiting for an answer — its
+        # owning wrapper is about to die with the app, and no one will ever
+        # answer that dialog. The user already answered this question by
+        # clicking the button that started THIS chain; the orphan has no
+        # right to outlive the version it asked about. The [更] bracket
+        # breaks self-match: the chain bash -c cmdline itself contains the
+        # pattern text, and a bare 更新 there would make pkill kill the
+        # chain itself (found live on the field machine).
+        pkill -f "zenity.*AI Shell [更]新" 2>/dev/null || true
         pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
         sleep 1
       else
@@ -545,7 +565,7 @@ DESKTOP_ENTRY
         answer=""
         [ -r /dev/tty ] && { printf "是否关闭并继续安装? [y/N] "; read -r answer < /dev/tty || answer=""; }
         case "$answer" in
-          y|Y|yes|YES) pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
+          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更]新" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
           *) echo "已取消安装(未做任何改动)。"; exit 1 ;;
         esac
       fi
