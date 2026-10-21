@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index bfa3322a64..e485e69f76 100644
+index d1a949c493..bad6d9aeb5 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -36,6 +36,7 @@ import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLoc
+@@ -37,6 +37,7 @@ import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLoc
  import { claimDesktopSingleInstance } from './single-instance.ts'
  import { desktopUpdateChannel } from './update-channel.ts'
  import { DesktopUpdateCoordinator } from './update-coordinator.ts'
@@ -10,7 +10,7 @@ index bfa3322a64..e485e69f76 100644
  import { DesktopCommandManager } from './command-management.ts'
  import { serveWebDocument, authenticateWebHost, forwardWebRequest } from './web-document.ts'
  import { DesktopFatalRecovery } from './fatal-recovery.ts'
-@@ -762,6 +763,62 @@ async function main(): Promise<void> {
+@@ -877,6 +878,75 @@ async function main(): Promise<void> {
      return state
    }
  
@@ -27,7 +27,20 @@ index bfa3322a64..e485e69f76 100644
 +    && existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))) {
 +    try {
 +      updateBridge = new AishellUpdateBridge(publishUpdate, aishellPlatform(process.resourcesPath, process.execPath),
-+        true, 10 * 60_000)
++        true, 10 * 60_000, async (version: string) => {
++          // The official ready confirmation (official copy, official dialog):
++          // 安装并重启 is the ONLY acceptance; the cancelId is a nonexistent
++          // index, so X/Esc/replacement can never read as consent.
++          const ready = desktopUpdateReadyConfirmation(locale.messages, version, process.platform)
++          const parent = currentDialogWindow()
++          if (parent === undefined) return false
++          const result = await updateDialog.show(parent, {
++            type: 'info', title: locale.messages.updateTitle,
++            message: ready.message, detail: ready.detail,
++            buttons: [locale.messages.installAndRestart], defaultId: 1, cancelId: 1,
++          })
++          return result.response === 0
++        })
 +      // Startup pass: a check immediately (fresh info for the button), then
 +      // staging recovery against whatever the check learned.
 +      void updateBridge.backgroundCheck().then(async () => {
@@ -73,7 +86,7 @@ index bfa3322a64..e485e69f76 100644
    const readWelcomeState = async () => {
      if (backend.host === undefined || welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
      return welcomeBackend.read()
-@@ -972,7 +1029,10 @@ async function main(): Promise<void> {
+@@ -1087,7 +1157,10 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
      assertProductSender(event)
@@ -85,7 +98,7 @@ index bfa3322a64..e485e69f76 100644
    })
    ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
      assertProductSender(event)
-@@ -995,6 +1055,14 @@ async function main(): Promise<void> {
+@@ -1110,6 +1183,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -100,7 +113,7 @@ index bfa3322a64..e485e69f76 100644
      // AI Shell distribution (D14 rev3): route the renderer's update-prompt
      // surface to the first-party updater when the packaged module exists
      // (same law as the menu item: inform only, never install). Dev runs
-@@ -1129,10 +1197,16 @@ async function main(): Promise<void> {
+@@ -1244,10 +1325,16 @@ async function main(): Promise<void> {
  
    const automaticCheck = (): void => {
      if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
@@ -118,7 +131,7 @@ index bfa3322a64..e485e69f76 100644
      updateSchedule.dispose()
      powerMonitor.off('resume', automaticCheck)
      updates.dispose()
-@@ -1571,7 +1645,11 @@ async function main(): Promise<void> {
+@@ -1696,7 +1783,11 @@ async function main(): Promise<void> {
    if (window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
      window.webContents.openDevTools({ mode: 'detach' })
    }
@@ -133,10 +146,10 @@ index bfa3322a64..e485e69f76 100644
  // AI Shell distribution: claim a single-instance lock key distinct from the
 diff --git a/apps/desktop/src/aishell-update-bridge.ts b/apps/desktop/src/aishell-update-bridge.ts
 new file mode 100644
-index 0000000000..05c18fdd9b
+index 0000000000..996b539f97
 --- /dev/null
 +++ b/apps/desktop/src/aishell-update-bridge.ts
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,347 @@
 +/** AI Shell distribution (settings-update-button): the first-party updater drives the official update indicator. */
 +
 +import { spawn } from 'node:child_process'
@@ -273,12 +286,14 @@ index 0000000000..05c18fdd9b
 +   * @param platform - Process operations; inject fakes in tests.
 +   * @param enabled - Whether this install carries the first-party updater.
 +   * @param checkIntervalMs - Background cadence; the first check runs immediately (startup), later ones ride the module's cache TTL.
++   * @param confirmInstall - The ready confirmation surface (the official updateDialog with the official ready copy); resolves true only on the explicit install choice. X/Esc/replacement resolve false (the nonexistent-cancelId law) — no install, state stays ready, a later click re-asks.
 +   */
 +  constructor(
 +    private readonly publish: (state: DesktopUpdateState) => void,
 +    private readonly platform: AishellUpdatePlatform,
 +    private readonly enabled: boolean,
 +    checkIntervalMs: number,
++    private readonly confirm: (version: string) => Promise<boolean> = async () => true,
 +  ) {
 +    if (enabled) {
 +      this.timer = setInterval(() => { void this.backgroundCheck().catch(() => { /* fail-open */ }) }, checkIntervalMs)
@@ -406,10 +421,14 @@ index 0000000000..05c18fdd9b
 +  }
 +
 +  /**
-+   * The ready confirmation's install action: spawn the packaged launcher's
-+   * upgrade chain once. The chain closes this app (ACK pre-authorized) and
-+   * relaunches it; if the chain exits while this app still lives (lock
-+   * contention, early failure), a check re-runs and the state self-heals.
++   * The ready confirmation: ask through the injected surface (the official
++   * updateDialog, official ready copy, 「安装并重启」), and only an explicit
++   * install choice spawns the packaged launcher's upgrade chain — once.
++   * X/Esc/replacement declines: no install, the phase returns to ready
++   * (the button stays 安装并重启; a later click re-asks, no state damage).
++   * The chain closes this app (ACK pre-authorized) and relaunches it; if
++   * the chain exits while this app still lives (lock contention, early
++   * failure), a check re-runs and the state self-heals.
 +   */
 +  private async confirmInstall(): Promise<void> {
 +    if (this.installSpawned) return
@@ -418,9 +437,19 @@ index 0000000000..05c18fdd9b
 +    if (version === undefined) { this.installSpawned = false; return }
 +    this.setState({ phase: 'installing', version })
 +    try {
++      const agreed = await this.confirm(version)
++      if (!agreed) {
++        this.installSpawned = false
++        this.setState({ phase: 'ready', version })
++        return
++      }
 +      const launcher = join(this.platform.resourcesPath, 'aishell-launcher', 'aishell')
 +      this.platform.spawnLauncher(launcher)
-+    } catch { /* fail-open: the next check cycle heals the state */ }
++    } catch {
++      this.installSpawned = false
++      this.setState({ phase: 'ready', version })
++      /* fail-open: the next check cycle heals the state */
++    }
 +  }
 +
 +  private cancelDownload(): void {
@@ -470,10 +499,10 @@ index 0000000000..05c18fdd9b
 +}
 diff --git a/apps/desktop/tests/aishell-update-bridge.spec.ts b/apps/desktop/tests/aishell-update-bridge.spec.ts
 new file mode 100644
-index 0000000000..88d922944f
+index 0000000000..652acaa742
 --- /dev/null
 +++ b/apps/desktop/tests/aishell-update-bridge.spec.ts
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,234 @@
 +/** Bridge unit tests: phase machine, concurrency guards, staging recovery, fail-open. */
 +
 +import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -666,6 +695,29 @@ index 0000000000..88d922944f
 +    bridge.dispose()
 +  })
 +
++  it('AC4: a declined confirmation returns to ready — no install, state intact, a later click re-asks', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.checkResult = { version: '0.0.1-alpha.1', update: { version: '0.0.1-alpha.2' }, error: null }
++    platform.downloadProgress = [{ done: true }]
++    let askCount = 0
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000, async () => {
++      askCount++
++      return askCount === 1 ? false : true // X first, install on the re-ask
++    })
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
++    bridge.open() // download → ready → auto-confirm → DECLINED (X)
++    await vi.waitFor(() => expect(rec.phases().filter(phase => phase === 'ready')).toHaveLength(2))
++    expect(platform.launches).toEqual([]) // no chain spawned on decline
++    expect(rec.last.phase).toBe('ready') // the button stays 安装并重启
++    bridge.open() // the user clicks the button again
++    await vi.waitFor(() => expect(rec.last.phase).toBe('installing'))
++    expect(platform.launches).toEqual(['/fake/resources/aishell-launcher/aishell']) // the re-ask accepted
++    expect(askCount).toBe(2)
++    bridge.dispose()
++  })
++
 +  it('a platform that throws never breaks the bridge (fail-open)', async () => {
 +    const rec = new Recorder()
 +    const platform = new FakePlatform()
@@ -676,9 +728,12 @@ index 0000000000..88d922944f
 +    expect(() => bridge.open()).not.toThrow()
 +    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
 +    bridge.open()
-+    await vi.waitFor(() => expect(rec.last.phase).toBe('installing'))
++    // The confirming install throws inside (default confirm agrees, then the
++    // launcher spawn throws) — the catch resets to ready: state self-heals,
++    // the bridge survives, and the button stays usable.
++    await vi.waitFor(() => expect(rec.phases()).toContain('installing'))
++    await vi.waitFor(() => expect(rec.last.phase).toBe('ready'))
 +    expect(() => bridge.open()).not.toThrow()
-+    expect(rec.last.phase).toBe('installing')
 +    bridge.dispose()
 +  })
 +})
