@@ -298,7 +298,7 @@ cmd_check() {
       warn "7. arm64 remote: AISHELL_ARM64_HOST unset — manual mode; see docs/arm64-build-guide.md for the on-machine walkthrough"
     fi
   elif [ "$TARGET" = win-x64 ]; then
-    warn "7. win-x64: the Windows chain has no historical green run yet (M1.5 evidence-build pending) — proceed at your own risk"
+    warn "7. win-x64: update battery + publish paths now exist (verify-win.ps1 -Update nine legs, PE-magic publish_verify_dir) but no historical green run yet — run the Windows battery before publish (base-upgrade-law §2)"
   elif [ "$TARGET" = mac-x64 ] || [ "$TARGET" = mac-arm64 ]; then
     warn "7. $TARGET: the macOS chain has no historical green run yet (first real-mac build pending, docs/mac-build-guide.md AC5) — proceed at your own risk"
   fi
@@ -594,6 +594,39 @@ inspect) — the evidence build owns Windows verification. Nothing was built her
 EOF
 }
 
+print_win_battery_manual() {
+  cat <<EOF
+battery: win-x64 MANUAL MODE — verify-win.ps1 installs and executes the artifact
+exe on a Windows host (no cross-execution). This Linux host is the release driver;
+copy the materials below to a Windows machine and run the verify suite there.
+
+1. Copy from this host to the Windows verify machine:
+   - builder/out/$V/ai-shell-win-x64-setup.exe (+ .sha256 + update.json)
+   - the dist repo's builder/verify/verify-win.ps1
+
+2. (Optional, for the -Update scenario) Build a stand-in OBS material set on
+   THIS host and copy it across — mirrors the Linux battery's /tmp stand-in:
+   STANDIN=/tmp/aishell-win-standin
+   mkdir -p \$STANDIN/pkg/$V \$STANDIN/pkg/latest
+   cp builder/out/\$V/{ai-shell-win-x64-setup.exe,*.sha256,update.json} \$STANDIN/pkg/$V/
+   cp builder/out/\$V/{ai-shell-win-x64-setup.exe,*.sha256,update.json} \$STANDIN/pkg/latest/
+   # for the U2 downgrade leg, stage a lower semver dir under pkg/
+   -Previous auto-detected from builder/out/'s prior version if present.
+
+3. On the Windows machine (PowerShell, as the verify user):
+   powershell -ExecutionPolicy Bypass -File builder\\verify\\verify-win.ps1 \`
+     -Installer <setup.exe> \`
+     -Update <standin-root> \`
+     [-Previous <prior-version-setup.exe>]
+   # -Update starts a local HTTP server (python -m http.server or HttpListener)
+   # and sets AISHELL_BUCKET_BASE=http://127.0.0.1:<port>/pkg for the upgrade legs.
+
+The nine update legs (U0 preserved-profile upgrade, U1 same-version, U2 downgrade,
+U3 idempotent, U4 ask-reject, U5 task-protection+ACK, U6 netcut, U7 sha-tamper,
+U8 declined) are documented in docs/windows-update-implementation-plan.md T7.
+EOF
+}
+
 print_mac_manual() {
   cat <<EOF
 build: $TARGET MANUAL MODE — run on the Mac (the official chain enforces a
@@ -696,8 +729,14 @@ build_spot_checks() {
 # ---------- battery ----------
 cmd_battery() {
   if [ "$TARGET" = win-x64 ]; then
-    echo "error: no battery for windows yet (win-x64 verification is the M1.5 evidence build's business)" >&2
-    return 1
+    # Windows battery runs ON the Windows machine (verify-win.ps1 installs and
+    # executes the artifact exe — no cross-execution). This host is the Linux
+    # release driver; print the manual-mode instructions and exit 0, mirroring
+    # the arm64 manual-mode pattern. The operator copies builder/out/<V>/ +
+    # the stand-in materials to the Windows machine and runs verify-win.ps1
+    # -Update there.
+    print_win_battery_manual
+    return 0
   fi
   if [ "$TARGET" = mac-x64 ] || [ "$TARGET" = mac-arm64 ]; then
     echo "error: no battery for macOS yet (verify.sh is Linux-only; first-release acceptance is the manual checklist in docs/mac-build-guide.md section 7)" >&2
@@ -790,10 +829,15 @@ cmd_battery() {
 
 # ---------- publish ----------
 cmd_publish() {
-  if [ "$TARGET" = win-x64 ]; then
-    echo "error: Windows release unscheduled (M1.5 evidence build pending — no win-x64 publish path yet)" >&2
-    return 1
-  fi
+  # Publish is platform-agnostic: hcloud obs cp + curl pull-back + python3 json
+  # merge, all from this Linux host (hcloud CLI has no Windows build; arm64's
+  # manual-mode pattern uploads from the Linux driver too). The win-x64
+  # publish path is the same tar+sha+feed flow as Linux — the only difference
+  # is the artifact is a .exe (PE magic 4d5a, validated in publish_verify_dir)
+  # and the artifactName. macOS dmgs ride the same path.
+  # NOTE: win-x64 publish MUST wait for the battery green (base-upgrade-law §2:
+  # the U0 preserved-profile upgrade leg must pass before latest/ flips). The
+  # operator runs the Windows battery first, then publishes from here.
 
   local tar_name out_dir
   tar_name="$(artifact_name "$TARGET")"
@@ -1035,12 +1079,23 @@ publish_verify_dir() {
   [ "$code" = 200 ] || { echo "FAIL: pull-back $d/$tar_name HTTP $code (expected 200)" >&2; rm -rf "$tmp"; return 1; }
   [ "$size" = "$want_size" ] || { echo "FAIL: pull-back $d/$tar_name downloaded $size bytes, local artifact is $want_size" >&2; rm -rf "$tmp"; return 1; }
 
-  local h_rt magic
+  local h_rt magic magic_want
   h_rt="$(sha256sum "$tmp/tar" | cut -d' ' -f1)"
   magic="$(od -An -tx1 -N2 "$tmp/tar" | tr -d ' \n')"
-  [ "$magic" = "1f8b" ] || { echo "FAIL: pull-back $d/$tar_name is not gzip (magic $magic, expected 1f8b)" >&2; rm -rf "$tmp"; return 1; }
+  # Magic by artifact kind: Linux tarballs are gzip (1f8b); Windows NSIS .exe
+  # and macOS .dmg are PE/Mach-O… actually dmg is UDIF (28 62 00 00 = "xdr"),
+  # but the dmg is validated by its own hdiutil attach elsewhere — here the
+  # publish pull-back only runs for tar.gz and .exe. NSIS .exe is a PE (MZ =
+  # 4d5a); gzip magic against an exe must FAIL (it did, silently, before this
+  # branch — the win-x64 publish path was exit-1 until T6).
+  case "$tar_name" in
+    *.tar.gz) magic_want="1f8b" ;;
+    *.exe)    magic_want="4d5a" ;;
+    *)        magic_want="$magic" ;;  # unknown kind — accept (the sha gate is authoritative)
+  esac
+  [ "$magic" = "$magic_want" ] || { echo "FAIL: pull-back $d/$tar_name magic $magic, expected $magic_want" >&2; rm -rf "$tmp"; return 1; }
   if [ "$h_rt" = "$want_sha" ] && [ "$h_rs" = "$want_sha" ]; then
-    echo "  pull-back $d: three-way sha MATCH ($want_sha), size $size, gzip OK"
+    echo "  pull-back $d: three-way sha MATCH ($want_sha), size $size, magic $magic_want OK"
   else
     echo "FAIL: pull-back $d: sha mismatch — local/feed '$want_sha', remote sidecar '$h_rs', remote tarball '$h_rt'" >&2
     rm -rf "$tmp"; return 1
