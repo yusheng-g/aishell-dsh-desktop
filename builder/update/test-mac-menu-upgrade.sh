@@ -86,16 +86,16 @@ kill -0 "$SERVER_PID" 2>/dev/null || { echo "server failed to start" >&2; exit 1
 
 echo
 echo "=================================================================="
-echo " fake OBS is LIVE: http://127.0.0.1:$PORT/pkg  (workdir: $WORK)"
+echo " fake OBS is LIVE: http://127.0.0.1:$PORT  (workdir: $WORK — the server root IS pkg/, do NOT add /pkg to the base)"
 echo "=================================================================="
 echo
 echo "Manual acceptance steps (real GUI, real chain):"
-echo "  1. Install the REAL $V app first if not already:"
-echo "     hdiutil attach '$DMG' && cp -R '<mounted>/AI Shell.app' /Applications/ && hdiutil detach '<mounted>'"
-echo "  2. Launch it pointed at the fake bucket:"
-echo "     AISHELL_BUCKET_BASE=http://127.0.0.1:$PORT/pkg open -a 'AI Shell'"
-echo "     (export it in the shell that runs open, or use:"
-echo "      env AISHELL_BUCKET_BASE=http://127.0.0.1:$PORT/pkg open -a 'AI Shell')"
+echo "  1. Install the REAL $V app first if not already (rm first: cp -R into an"
+echo "     existing destination nests the bundle):"
+echo "     hdiutil attach '$DMG' && rm -rf '/Applications/AI Shell.app' && ditto '<mounted>/AI Shell.app' '/Applications/AI Shell.app' && hdiutil detach '<mounted>'"
+echo "  2. Launch it pointed at the fake bucket (direct exec — env inheritance"
+echo "     is guaranteed; open -a may skip env on an already-running app):"
+echo "     AISHELL_BUCKET_BASE=http://127.0.0.1:$PORT '/Applications/AI Shell.app/Contents/MacOS/AI Shell' &"
 echo "  3. Menu: Application → Check for Updates…"
 echo "     expect: 发现新版本 $FAKE_NEW dialog → click 下载更新"
 echo "  4. Watch: notification (background download) → app stays usable →"
