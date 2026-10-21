@@ -7,17 +7,18 @@
 > sha gate). This page exists so ANY session, ANY machine, ANY operator
 > can ship without archaeology.
 
-## The command (linux-x64) — build, stage + tag automatically, flip latest on your word
+## The command (linux-x64) — build, stage + tag automatically, "传latest" flips the whole channel
 
-> Upload discipline (owner decision 2026-10-21, final): build + battery
+> Upload discipline (owner decision 2026-10-21, v2): build + battery
 > green → the version dir uploads immediately (it is the hand-test
 > staging area) AND the release tag pushes to origin + upstream in the
 > same breath (a build-time act, no separate instruction). `pkg/latest/`
 > and the historical feeds wait for the operator's word after a passing
-> hand-test. The word "传" (upload) does exactly ONE thing: this
+> hand-test. The word "传latest" IS the formal release, one step: this
 > target's artifacts to latest/ + the latest feed's update.json merged
-> with this target's entry — other platforms' entries preserved, no
-> historical-feed sweep (that is "正式发 / full channel switch").
+> with this target's entry (other platforms' entries preserved) + the
+> historical-feed sweep (every old version dir flips to the new
+> version — refresh-feeds.sh).
 
 ```bash
 cd <dist-repo>            # aishell-dsh-desktop, branch twb
@@ -60,25 +61,28 @@ git push origin v<VERSION>
 git push git@github.com:yusheng-g/aishell-dsh-desktop.git v<VERSION>   # upstream via SSH (HTTPS times out)
 ```
 
-Hand-test from `pkg/<VERSION>/` → then, on your word ("传"):
+Hand-test from `pkg/<VERSION>/` → then, on the word ("传latest") — this
+IS the formal release, all three parts in one step:
 
 ```bash
-# exactly ONE thing: this target's artifacts to latest/ + the merged feed
+# a) this target's artifacts to latest/ (own-target law: never touch
+#    another platform's files)
 hcloud obs cp "$out/ai-shell-linux-x64.tar.gz" "obs://aishell/pkg/latest/ai-shell-linux-x64.tar.gz" -f -acl=public-read -threshold=419430400
 hcloud obs cp "$out/ai-shell-linux-x64.tar.gz.sha256" "obs://aishell/pkg/latest/ai-shell-linux-x64.tar.gz.sha256" -f -acl=public-read
-# merge latest/update.json: pull the remote feed, swap THIS target's
-# entry (sha from this build), keep every other platform's entry as-is,
-# set version/channel to <VERSION>, update releasedAt, push back.
-# (own-target law: never touch another platform's files.)
-# Then verify from the public URL: latest feed's this-target sha ==
-# sidecar == this build's sha, and latest advertises <VERSION>.
+# b) merge latest/update.json: pull the remote feed, swap THIS target's
+#    entry (sha from this build), keep every other platform's entry as-is,
+#    set version/channel to <VERSION>, update releasedAt, push back.
+# c) historical-feed sweep: every old version dir flips to <VERSION>
+bash builder/release/refresh-feeds.sh <VERSION>
+# d) verify from the public URL: latest feed's this-target sha ==
+#    sidecar == this build's sha; latest AND every historical dir
+#    advertise <VERSION>.
 ```
 
-The full channel switch — latest AND every historical version dir's
-feed — is a SEPARATE word ("正式发 / full channel switch"):
-`bash builder/release/refresh-feeds.sh <VERSION>`, or
-`release.sh publish <V> --target X --yes` which does version dir +
-latest + full sweep in one idempotent step.
+Shortcut equivalent (also re-uploads the version dir idempotently and
+runs the cross-target sha coherence gate):
+`release.sh publish <V> --target X --yes` — version dir + latest +
+full sweep in one step.
 
 ## Other targets (run ON that machine — no cross-compilation, ever)
 
