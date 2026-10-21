@@ -1419,7 +1419,11 @@ STUB
       timeout 60 "$LOCK_HOME/.local/bin/aishell" upgrade >"$LOCK_LOG_B" 2>&1 || LOCK_B_RC=$?
     wait "$LOCK_A_PID" || true
     LOCK_A_VER="$(cat "$LOCK_APP/resources/aishell-version" 2>/dev/null || true)"
-    if [ "$LOCK_B_RC" = 75 ] && grep -q "升级已在进行" "$LOCK_LOG_B"; then
+    # Message assert follows the 9ee0467a i18n flip (all-English CLI output):
+    # the lock refusal line is now 'an upgrade is already running, try again
+    # later' — the old bilingual form carried '升级已在进行'. rc=75 is the
+    # contract; the message grep guards against a silent rc-only regression.
+    if [ "$LOCK_B_RC" = 75 ] && grep -q "an upgrade is already running" "$LOCK_LOG_B"; then
       ok "update: lock — second concurrent chain deferred (rc=75, message shown)"
     else
       bad "update: lock — second chain did not defer (rc=$LOCK_B_RC: $(tail -1 "$LOCK_LOG_B" | head -c 120))"
