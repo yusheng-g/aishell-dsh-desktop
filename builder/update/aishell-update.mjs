@@ -9,7 +9,10 @@
  *      guard: one-line notice, never blocks, any failure = silence;
  *   2. builder/install/aishell-desktop wrapper — `check`/`download` for the
  *      apply-on-quit desktop semantics;
- *   3. humans/verify — `status`.
+ *   3. the desktop app's update menu (D15) — `check --json` on every
+ *      platform, and on macOS `darwin-install` as the post-quit install
+ *      half of the menu upgrade (the app hands off the verified dmg);
+ *   4. humans/verify — `status`.
  *
  * Invocation form follows the preinstall module: the Electron binary in
  * Node mode (ELECTRON_RUN_AS_NODE) or any node — this file uses only
@@ -21,7 +24,8 @@
  *       background path; `aishell upgrade` surfaces it to the user)
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync, writeSync } from 'node:fs'
+import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync, writeSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseFeed, isUpdateNewer, resolveTargetUrl, isCacheFresh } from './update-lib.mjs'
@@ -47,6 +51,11 @@ function resourcesDir() {
  * (c) Windows NSIS layout differs (resources/ sits directly under the
  * install dir), which the launcher-equivalent per-layout walk below mirrors
  * — same approach as the launcher's own self-resolution.
+ *
+ * macOS: meaningless — the .app bundle IS the install (no owned root around
+ * it), and the bundle is sealed (ad-hoc signature) and wholesale-replaced by
+ * every upgrade, so NOTHING here may resolve into it. darwin callers use
+ * stateDir() instead (the user domain), and channel() pins 'latest'.
  */
 function installRoot() {
   let dir = dirname(fileURLToPath(import.meta.url)) // …/resources/aishell-update
@@ -56,6 +65,31 @@ function installRoot() {
   // Linux tarball: resources under <root>/linux-unpacked/resources → root is
   // one more level. Windows NSIS: <root>/resources directly → root is `dir`.
   return basename(dir) === 'linux-unpacked' ? parent : dir
+}
+
+/**
+ * Installer-owned state (cache, staging, upgrade logs). Linux: the install
+ * root's .aishell-update (install.sh's domain, survives upgrades because the
+ * root is not the replaced directory). Windows (2026-10-20): externalized to
+ * %USERPROFILE%\.aishell\update-state — NSIS /S reinstall triggers the old
+ * uninstaller's install-dir cleanup, which would wipe a cache/staging left
+ * inside the install dir (the same-incident class documented at
+ * installRoot()); Windows has no installed-user-base yet (publish not live),
+ * so the one-shot relocation carries no migration burden. macOS: the app
+ * bundle is sealed and wholesale-replaced — state written inside it both
+ * breaks the ad-hoc signature AND dies with every upgrade, so it lives in
+ * the user domain instead (AI Shell data stays in ~/.aishell; this is
+ * INSTALLER state, not user data). AISHELL_STATE_DIR overrides for verify
+ * scenarios.
+ */
+function stateDir() {
+  if (process.env.AISHELL_STATE_DIR !== undefined && process.env.AISHELL_STATE_DIR !== '') return process.env.AISHELL_STATE_DIR
+  if (process.platform === 'darwin') {
+    const home = process.env.HOME ?? userInfo().homedir()
+    return join(home, 'Library', 'Application Support', 'AI Shell')
+  }
+  if (process.platform === 'win32') return join(process.env.USERPROFILE, '.aishell', 'update-state')
+  return join(installRoot(), '.aishell-update')
 }
 
 /** @returns {string} authoritative dist version written by cli.mjs at build time. */
@@ -73,26 +107,10 @@ function localVersion() {
 }
 
 /**
- * Externalized state directory (Windows, 2026-10-20): NSIS /S reinstall
- * triggers the old uninstaller's install-dir cleanup, which would wipe a
- * cache/staging/.release-channel left inside the install dir — exactly the
- * Linux same-incident class documented at installRoot() above (a staged
- * apply-on-quit package wiped by the very upgrade about to install it).
- * Windows has no installed-user-base yet (publish not live), so one-shot
- * relocation to %USERPROFILE%\.aishell\update-state\ carries no migration
- * burden. Linux keeps its installRoot()-anchored layout unchanged — the
- * tarball-replace upgrade model never cleans the install dir.
- */
-function stateDir() {
-  return process.platform === 'win32'
-    ? join(process.env.USERPROFILE, '.aishell', 'update-state')
-    : join(installRoot(), '.aishell-update')
-}
-
-/**
  * The channel file location. Linux: .release-channel sits at the install
  * root (install.sh's contract, unchanged). Windows: externalized to stateDir
- * (NSIS cleans the install dir on upgrade).
+ * (NSIS cleans the install dir on upgrade). macOS never reaches here —
+ * channel() pins 'latest' before the file question can arise.
  */
 function channelFile() {
   return process.platform === 'win32'
@@ -100,8 +118,14 @@ function channelFile() {
     : join(installRoot(), '.release-channel')
 }
 
-/** @returns {string} channel this install tracks (install.sh's .release-channel). */
+/**
+ * @returns {string} channel this install tracks (install.sh's .release-channel).
+ * macOS pins 'latest': the dmg contract writes no channel file (the bundle is
+ * sealed and replaced whole), so there is nothing to read — and reading at
+ * the bundle's Contents/ level must never become a thing.
+ */
 function channel() {
+  if (process.platform === 'darwin') return 'latest'
   const f = channelFile()
   return existsSync(f) ? readFileSync(f, 'utf8').trim() || 'latest' : 'latest'
 }
@@ -213,8 +237,14 @@ function noticeLine(newVersion) {
 async function cmdCheck({ json = false, force = false } = {}) {
   const r = await runCheck(force)
   if (json) {
+    // artifactUrl: the ABSOLUTE download URL (feed-relative url resolved
+    // against the feed location) — the desktop's macOS download step
+    // (D15 rev13) curls exactly this; the raw relative url stays for
+    // backwards-compatible readers.
+    const feedBase = `${process.env.AISHELL_BUCKET_BASE?.replace(/\/+$/, '') || DEFAULT_BUCKET_BASE}/${channel()}/update.json`
     console.log(JSON.stringify({ version: localVersion(), target: r.target,
-      update: r.update === undefined ? null : { version: r.update.version, url: r.update.targetEntry?.url, sha256: r.update.targetEntry?.sha256 },
+      update: r.update === undefined ? null : { version: r.update.version, url: r.update.targetEntry?.url,
+        artifactUrl: resolveTargetUrl(feedBase, r.update.targetEntry?.url ?? ''), sha256: r.update.targetEntry?.sha256 },
       fromCache: r.fromCache, error: r.error ?? null }))
     return force && r.error !== undefined ? 1 : 0
   }
@@ -346,6 +376,115 @@ async function cmdDownload({ progressFd } = {}) {
   }
 }
 
+// ---------- macOS install (menu upgrade handoff, D15 rev13) ----------
+
+/** AppleScript string literal escape (dialog/notification texts). */
+function escapeAppleScript(text) {
+  return text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
+}
+
+/**
+ * `darwin-install` — the post-quit half of the macOS menu upgrade. The app's
+ * main process downloads and verifies the pinned dmg itself (the 下载更新
+ * click is the consent), then spawns this module detached with the artifact
+ * path and its own PID, quits, and this subcommand finishes the job:
+ * wait for exit → mount → replace → relaunch. The mount/copy/relaunch core
+ * mirrors install.sh's field-tested darwin branch — keep the two in step.
+ *
+ * Stdout goes to a log under stateDir(); failures surface as an osascript
+ * dialog naming that log (the app that spawned us is gone by then).
+ * AISHELL_UPGRADE_LOCALE (zh|anything) picks the dialog language; the app
+ * sets it from its own persisted locale preference. AISHELL_MAC_DEST_DIR
+ * and AISHELL_MAC_RELAUNCH=0 pin the destination / skip the relaunch for
+ * verify scenarios.
+ */
+async function cmdDarwinInstall(dmgPath, version, appPid) {
+  const { spawnSync } = await import('node:child_process')
+  const zh = process.env.AISHELL_UPGRADE_LOCALE === 'zh'
+  mkdirSync(stateDir(), { recursive: true })
+  const logPath = join(stateDir(), `upgrade-${new Date().toISOString().replace(/[:.]/g, '')}.log`)
+  const log = (line) => {
+    const stamped = `${new Date().toISOString()} ${line}`
+    console.log(stamped)
+    try { appendFileSync(logPath, `${stamped}\n`) } catch { /* the log is best-effort */ }
+  }
+  const fail = (message) => {
+    const text = `${zh ? '升级失败,当前版本保持不变' : 'Upgrade failed — the current install is unchanged'} — ${message} (${zh ? '日志' : 'log'}: ${logPath})`
+    spawnSync('osascript', ['-e', `display dialog "${escapeAppleScript(text)}" with title "AI Shell" buttons {"OK"} default button "OK"`], { stdio: 'ignore' })
+    process.exit(1)
+  }
+  const run = (file, args) => spawnSync(file, args, { encoding: 'utf8' })
+  const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+
+  // 1. wait for the app to quit itself (clean quit: backend teardown takes
+  //    seconds). We never kill it: our own command line runs under the same
+  //    bundle binary, so a pkill pattern would match us too.
+  const pid = Number(appPid)
+  const alive = (p) => { try { process.kill(p, 0); return true } catch { return false } }
+  if (!Number.isInteger(pid) || pid <= 0) fail(`bad app pid: ${appPid}`)
+  const deadline = Date.now() + 30_000
+  while (alive(pid) && Date.now() < deadline) await sleep(500)
+  if (alive(pid)) fail(`the running app (pid ${pid}) did not exit within 30s — close it and check for updates again`)
+
+  // 2. mount read-only, no Finder noise; the mount point is the LAST
+  //    non-empty tab field of the last output line (volume names carry
+  //    spaces and versions).
+  const attach = run('hdiutil', ['attach', '-nobrowse', '-readonly', dmgPath])
+  if (attach.status !== 0) fail(`hdiutil attach exited ${attach.status ?? 'signal'}`)
+  let mountPoint = ''
+  for (const field of ((attach.stdout ?? '').trimEnd().split('\n').pop() ?? '').split('\t')) {
+    if (field.trim() !== '') mountPoint = field.trim()
+  }
+  if (mountPoint === '' || !existsSync(mountPoint)) fail('failed to parse the dmg mount point')
+  const bundle = join(mountPoint, 'AI Shell.app')
+  if (!existsSync(bundle)) {
+    run('hdiutil', ['detach', mountPoint])
+    fail(`dmg does not contain AI Shell.app (dmg kept at ${dmgPath})`)
+  }
+
+  // 3. replace the installed bundle: /Applications when writable, otherwise
+  //    ~/Applications (install.sh's contract). A failed copy leaves the dmg
+  //    in place for manual recovery — name it in the failure text.
+  let destDir = process.env.AISHELL_MAC_DEST_DIR ?? ''
+  if (destDir === '') {
+    destDir = '/Applications'
+    try { accessSync(destDir, constants.W_OK) } catch {
+      destDir = join(process.env.HOME ?? userInfo().homedir(), 'Applications')
+      mkdirSync(destDir, { recursive: true })
+    }
+  } else {
+    mkdirSync(destDir, { recursive: true })
+  }
+  log(`replacing ${join(destDir, 'AI Shell.app')}`)
+  rmSync(join(destDir, 'AI Shell.app'), { recursive: true, force: true })
+  const copy = run('cp', ['-R', bundle, `${destDir}/`])
+  if (copy.status !== 0) {
+    run('hdiutil', ['detach', mountPoint])
+    fail(`cp -R exited ${copy.status ?? 'signal'} — the old app was removed; the dmg is kept at ${dmgPath} for manual install`)
+  }
+  run('xattr', ['-dr', 'com.apple.quarantine', join(destDir, 'AI Shell.app')])
+  run('hdiutil', ['detach', mountPoint])
+  rmSync(dmgPath, { force: true })
+
+  // 4. relaunch: `open` hands off to LaunchServices, but the dying
+  //    instance's single-instance lock can silently eat the launch (the
+  //    Linux chain's retry law) — verify via lsappinfo (GUI apps register
+  //    there; this RUN_AS_NODE module never does) and retry.
+  if (process.env.AISHELL_MAC_RELAUNCH !== '0') {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      run('open', [join(destDir, 'AI Shell.app')])
+      await sleep(3000)
+      if (/PID=\d+/.test(run('lsappinfo', ['info', '-only', 'PID', 'AI Shell']).stdout ?? '')) break
+      if (attempt < 3) await sleep(2000)
+      else log('relaunch not confirmed — the user can open the app manually')
+    }
+  }
+  log(`installed: ${version}`)
+  spawnSync('osascript', ['-e',
+    `display notification "${escapeAppleScript(zh ? `已升级到 ${version},正在重新打开` : `Upgraded to ${version} — reopening`)}" with title "AI Shell"`], { stdio: 'ignore' })
+  return 0
+}
+
 async function cmdStatus() {
   const r = await runCheck()
   const staged = join(stagingDir(), 'ready.json')
@@ -380,9 +519,28 @@ switch (sub) {
     const progressFd = i >= 0 && /^\d+$/.test(rest[i + 1] ?? '') ? Number(rest[i + 1]) : undefined
     process.exit(await cmdDownload({ progressFd }))
   }
+  case 'darwin-install': {
+    const [dmgPath, version, appPid] = rest
+    if (process.platform !== 'darwin') { console.error('aishell-update: darwin-install is macOS-only'); process.exit(2) }
+    if (dmgPath === undefined || version === undefined || appPid === undefined || !existsSync(dmgPath)) {
+      console.error('usage: aishell-update.mjs darwin-install <dmg> <version> <app-pid>')
+      process.exit(2)
+    }
+    try {
+      process.exit(await cmdDarwinInstall(dmgPath, version, appPid))
+    } catch (error) {
+      // The app that spawned us is gone and stdio is ignored — an unhandled
+      // throw here would be total silence. One generic dialog, best-effort.
+      const message = error instanceof Error ? error.message : String(error)
+      const { spawnSync } = await import('node:child_process')
+      spawnSync('osascript', ['-e',
+        `display dialog "${message.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}" with title "AI Shell" buttons {"OK"} default button "OK"`], { stdio: 'ignore' })
+      process.exit(1)
+    }
+  }
   case 'status':
     process.exit(await cmdStatus())
   default:
-    console.error('usage: aishell-update.mjs check [--json] [--force] | download [--progress-fd <fd>] | status')
+    console.error('usage: aishell-update.mjs check [--json] [--force] | download [--progress-fd <fd>] | darwin-install <dmg> <version> <app-pid> | status')
     process.exit(2)
 }

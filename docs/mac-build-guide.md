@@ -75,7 +75,7 @@ windows-build-design.md §0 的同款对比表)。
 | 3 | cli.mjs 不认 mac 目标 | cli.mjs SUPPORTED / CHAIN_FOR_TARGET / findUnpackedApp / renameArtifact / writeFeed | **已完成**——SUPPORTED 加 mac 两值;CHAIN 走 `package:mac:<arch> -- --unsigned`(dmg);`findMacArtifacts`(目录发现式,不拼版本号)定位 unsigned-artifacts 下 dmg + `AI Shell.app`;renameArtifact 落位 `ai-shell-mac-<arch>.dmg` + sidecar;writeFeed 加两行;预链注入门放宽为 `isSealedTarget`(win + mac);injectBrandAssets 对 mac 加 icon-macos.png 源级替换;swapIcons/swapAsarBrand 对 mac 排除(签名墙) |
 | 4 | release.sh target 校验 | release.sh usage / target 校验 / artifact_name | **已完成**——三处加 mac;`print_mac_manual`(对标 arm64 提示块);battery 对 mac exit 1(无 mac 电池);check 第 7 项 mac WARN;publish 走现有 OBS 三件套流程 |
 | 5 | verify.sh 是 Linux 专属 | verify.sh 头部契约即 linux-unpacked 目录;xvfb、pgrep、Linux 二进制路径假设遍布 | **独立任务**(§7),不在本指南内设计 |
-| 6 | install.sh 是 Linux 专属 | install.sh:29-32 `uname -m` → linux-x64/arm64 | **darwin 分支已加(2026-10-20)**——同脚本内 darwin 早退分支:dmg 下载(fetch 断点续传)+ `shasum -a 256` 校验 + hdiutil 挂载(输出解析取挂载点,卷名带空格/版本号)+ 拷入 /Applications(不可写则 ~/Applications)+ xattr 清 quarantine;端到端实测通过(本地假桶 + OBS sha 对表)。不写 bundle 内任何文件(A3 的 channel() 缺省退 latest)、不注入 launcher(首发 mac 无 CLI)、无 XDG 菜单。**剩余**:A3 自更新在 mac 的落地(§8/§9)仍是独立设计题;首发版菜单"下载更新"降级为手动下载提示(D15 的 existsSync 守卫 + locale 文案) |
+| 6 | install.sh 是 Linux 专属 | install.sh:29-32 `uname -m` → linux-x64/arm64 | **darwin 分支已加(2026-10-20)**——同脚本内 darwin 早退分支:dmg 下载(fetch 断点续传)+ `shasum -a 256` 校验 + hdiutil 挂载(输出解析取挂载点,卷名带空格/版本号)+ 拷入 /Applications(不可写则 ~/Applications)+ xattr 清 quarantine;端到端实测通过(本地假桶 + OBS sha 对表)。不写 bundle 内任何文件(A3 的 channel() 缺省退 latest)、不注入 launcher(首发 mac 无 CLI)、无 XDG 菜单。**剩余**:~~A3 自更新在 mac 的落地(§8/§9)仍是独立设计题;首发版菜单"下载更新"降级为手动下载提示(D15 的 existsSync 守卫 + locale 文案)~~ **已落地(2026-10-21,D15 rev13 + builder/update 模块)**——mac 升级链:菜单「下载更新」在应用内钉版复查 + 断点续传下载 + 流式 sha256 校验(osascript 通知),随后 detached 拉起模块新 `darwin-install` 子命令,app 经 shellInstallerOwnsQuit 干净自退,模块完成等退出/hdiutil 挂载/替换 /Applications/清 quarantine/open 重启(锁重试),日志与失败对话框归模块(状态目录 `~/Library/Application Support/AI Shell`,顺带修掉缓存写进 bundle 污染 ad-hoc 签名的实证 bug);spec 4 新测试全绿、基线 10 整、tsc 双绿、模块级 hdiutil 实测(test-darwin-install.sh)PASS。**随下一版发布才生效**——老版本(alpha≤32)的首次升级仍需手动换包一次 |
 
 Linux 侧验证记录(2026-10-20,x64 宿主):17 补丁链 fresh 重放全绿
 (48 files / 787+ / 175-,MANIFEST 已同步);`node builder/cli.mjs
@@ -443,9 +443,10 @@ arm64 指南 §6 的三条实测教训(payload 同版本重切先 cmp、补丁�
    (launcher 头部注释:官方模板 exec 路径 macOS 写死在 Linux 是坏的,
    反之我们的启动器在 mac 上同样跑不起来),所以**不注入**。CLI 命令的
    PATH 落地是后续独立任务;
-4. 更新检查不炸:检查走 A3 的 darwin 分支(§1.3);菜单"下载更新"在
-   mac 上会弹"请手动下载"对话框(D15 的 existsSync 守卫——launcher
-   未注入时的降级路径,首发即此形态)。
+4. 更新检查不炸:检查走 A3 的 darwin 分支(§1.3);菜单"下载更新"
+   2026-10-21 起为完整应用内升级链(D15 rev13,§6 表格 #6 的落地记录)
+   ——下载/校验在 app 内,挂载/替换/重启由模块 darwin-install 在干净
+   退出后完成;"请手动下载"对话框仅在剥离产物(无更新模块)时降级出现。
 
 真机纪律:原生 UI 行为禁合成事件下结论(memory
 gui-diagnosis-needs-real-machine)——mac 上没有 WSLg 黑屏那类宿主风险,

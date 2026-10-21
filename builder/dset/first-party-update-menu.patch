@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 8006e14bca..8d3cdc5486 100644
+index 8006e14bca..2a16fd5367 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
-@@ -119,6 +119,10 @@ export const en = {
+@@ -119,6 +119,12 @@ export const en = {
    updateClose: 'Close',
    updateAcknowledge: 'OK',
    updateLater: 'Update later',
@@ -10,31 +10,38 @@ index 8006e14bca..8d3cdc5486 100644
 +  // launcher means the download action degrades to a manual instruction.
 +  updateManualDownloadTitle: 'Download the update manually',
 +  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
++  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
++  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
    updateDownloading: 'Downloading {percent}%…',
    updateVerifying: 'Verifying update files…',
    updateInstalling: 'Preparing to restart…',
-@@ -290,6 +294,8 @@ export const zh = {
+@@ -290,6 +296,10 @@ export const zh = {
    updateClose: '关闭',
    updateAcknowledge: '确定',
    updateLater: '稍后更新',
 +  updateManualDownloadTitle: '请手动下载更新',
 +  updateManualDownloadDetail: '此版本不支持自动安装更新。请到发布页下载新版本，并手动替换应用。',
++  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
++  updateBackgroundDownload: '正在后台下载更新，完成后将自动关闭并安装。',
    updateDownloading: '正在下载 {percent}%…',
    updateVerifying: '正在校验更新文件…',
    updateInstalling: '正在准备重启…',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index caeb344a78..945d0e10ea 100644
+index caeb344a78..55af881340 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -3,6 +3,7 @@ import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+@@ -2,7 +2,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
+ import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
  /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
  
- import { readFile, writeFile } from 'node:fs/promises'
-+import { existsSync, readFileSync } from 'node:fs'
+-import { readFile, writeFile } from 'node:fs/promises'
++import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
++import { createReadStream, existsSync, readFileSync, rmSync } from 'node:fs'
++import { tmpdir } from 'node:os'
  import { join } from 'node:path'
  import { fileURLToPath } from 'node:url'
  import {
-@@ -385,6 +386,10 @@ async function main(): Promise<void> {
+@@ -385,6 +387,10 @@ async function main(): Promise<void> {
      ordinaryDialogs.add(controller)
      try {
        const parent = currentDialogWindow()
@@ -45,7 +52,7 @@ index caeb344a78..945d0e10ea 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -393,10 +398,198 @@ async function main(): Promise<void> {
+@@ -393,10 +399,312 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -79,6 +86,110 @@ index caeb344a78..945d0e10ea 100644
 +      detail,
        buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
    }
++  // AI Shell distribution (D15 rev13, macOS upgrade chain — desktop half):
++  // the 下载更新 click on darwin runs IN the app — pinned re-check,
++  // resumable curl download, streamed sha256 verify — so the user keeps
++  // working while the artifact lands, with osascript notifications
++  // carrying the phases (the accepted notification-level UX; no percent
++  // surface). The verified dmg then hands off to the update module's
++  // darwin-install subcommand and the app quits itself cleanly
++  // (shellInstallerOwnsQuit: the click was the consent — the quit question
++  // must not ask twice). Linux/Windows keep the packaged-launcher chain
++  // inside checkAishellUpdates below.
++  type AishellCheckResult = { update: { version: string, artifactUrl?: string, sha256?: string } | null, version: string, error: string | null }
++  // One spawn handle per helper, passed (not re-imported): two concurrent
++  // dynamic imports of the same mocked builtin race in the module runner —
++  // the loser resolves the NATIVE module and escapes the test double
++  // (found while driving this chain in main-startup.spec).
++  const showMacNotification = (spawn: typeof import('node:child_process')['spawn'], body: string): void => {
++    const escaped = body.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
++    const child = spawn('osascript', ['-e', `display notification "${escaped}" with title "AI Shell"`], { stdio: 'ignore' })
++    child.on('error', () => undefined) // notifications are best-effort
++  }
++  const runAishellCheck = async (module: string): Promise<AishellCheckResult> => {
++    const { spawn } = await import('node:child_process')
++    const stdout = await new Promise<string>((resolve, reject) => {
++      const child = spawn(process.execPath, ['--expose-internals', module, 'check', '--json', '--force'], {
++        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
++      let out = ''
++      child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8') })
++      child.on('error', reject)
++      child.on('close', (code: number | null) => { code === 0 ? resolve(out) : reject(new Error(`exit ${code ?? 'signal'}`)) })
++    })
++    return JSON.parse(stdout) as AishellCheckResult
++  }
++  const runMacAishellUpgrade = async (module: string): Promise<void> => {
++    const fail = async (technical: string): Promise<void> => {
++      await ordinaryMessageBox({ type: 'warning', title: locale.messages.updateCheckTitle, message: locale.messages.updateCheckTitle,
++        detail: locale.messages.updateCheckFailed, technicalDetails: technical,
++        buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
++    }
++    // Pinned re-check at click time (the dialog that asked may have aged in
++    // a cache): the bytes installed must be the bytes the feed named when
++    // the user said yes — the same law as `aishell upgrade`'s pre-flight.
++    let pinned: AishellCheckResult
++    try { pinned = await runAishellCheck(module) } catch (error) { await fail(error instanceof Error ? error.message : String(error)); return }
++    if (pinned.update === null) {
++      if (pinned.error !== null) { await fail(pinned.error); return }
++      await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
++        message: locale.messages.updateCurrent,
++        detail: formatDesktopMessage(locale.messages.updateCurrentDetail, { version: pinned.version }),
++        buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
++      return
++    }
++    const update = pinned.update
++    if (update.artifactUrl === undefined || update.sha256 === undefined) {
++      await fail('feed entry lacks artifactUrl/sha256 — the packaged update module predates the macOS chain')
++      return
++    }
++    const artifactUrl = update.artifactUrl
++    const sha256 = update.sha256
++    const { spawn } = await import('node:child_process')
++    showMacNotification(spawn, formatDesktopMessage(locale.messages.updateBackgroundDownload, { }))
++    const workDir = await mkdtemp(join(tmpdir(), 'aishell-upgrade-'))
++    const dmgPath = join(workDir, 'update.dmg')
++    try {
++      // Resumable download, five attempts — install.sh's fetch contract
++      // (mid-body resets on long-haul links are not in curl's transient
++      // list; -C - resumes from the partial file).
++      for (let attempt = 1; ; attempt++) {
++        const ok = await new Promise<boolean>((resolve, reject) => {
++          const child = spawn('curl', ['-fL', '--retry', '3', '-C', '-', '-o', dmgPath, artifactUrl], { stdio: 'ignore' })
++          child.on('error', reject)
++          child.on('close', (code: number | null) => { resolve(code === 0) })
++        })
++        if (ok) break
++        if (attempt === 5) throw new Error(`curl download failed (attempt ${attempt})`)
++      }
++      // Streamed verify — a ~450MB dmg never buffers whole.
++      const { createHash } = await import('node:crypto')
++      const hash = createHash('sha256')
++      await new Promise<void>((resolve, reject) => {
++        createReadStream(dmgPath)
++          .on('data', (chunk: string | Buffer) => { hash.update(chunk) })
++          .on('error', reject)
++          .on('end', () => { resolve() })
++      })
++      const actual = hash.digest('hex')
++      if (actual !== sha256) throw new Error(`checksum mismatch (expected ${sha256.slice(0, 12)}…, got ${actual.slice(0, 12)}…)`)
++    } catch (error) {
++      rmSync(workDir, { recursive: true, force: true })
++      await fail(error instanceof Error ? error.message : String(error))
++      return
++    }
++    // Hand off: the detached module survives this app's exit, finishes the
++    // install (mount/replace/relaunch), and owns its log + failure dialogs
++    // (its darwin-install subcommand removes the dmg and its workdir).
++    // AISHELL_UPGRADE_LOCALE keeps the module's dialogs in the app language.
++    showMacNotification(spawn, formatDesktopMessage(locale.messages.updateInstalling, { }))
++    const child = spawn(process.execPath, ['--expose-internals', module, 'darwin-install', dmgPath, update.version, String(process.pid)], {
++      detached: true, stdio: 'ignore',
++      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1',
++        AISHELL_UPGRADE_LOCALE: locale.id === 'zh-CN' ? 'zh' : 'en' } })
++    child.unref()
++    shellInstallerOwnsQuit = true
++    app.quit()
++  }
 +  // AI Shell distribution (D14 first-party update check): the official
 +  // "Check for Updates…" menu item and the renderer's updatesOpen IPC both
 +  // used to drive the official electron-updater chain, which is inert in
@@ -104,16 +215,7 @@ index caeb344a78..945d0e10ea 100644
 +      const module = join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs')
 +      let result: { update: { version: string } | null, version: string, error: string | null }
 +      try {
-+        const { spawn } = await import('node:child_process')
-+        const stdout = await new Promise<string>((resolve, reject) => {
-+          const child = spawn(process.execPath, ['--expose-internals', module, 'check', '--json', '--force'], {
-+            env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
-+          let out = ''
-+          child.stdout.on('data', (chunk: Buffer) => { out += chunk.toString('utf8') })
-+          child.on('error', reject)
-+          child.on('close', (code: number | null) => { code === 0 ? resolve(out) : reject(new Error(`exit ${code ?? 'signal'}`)) })
-+        })
-+        result = JSON.parse(stdout)
++        result = await runAishellCheck(module)
 +      } catch (error: unknown) {
 +        result = { update: null, version: app.getVersion(), error: error instanceof Error ? error.message : String(error) }
 +      }
@@ -153,6 +255,15 @@ index caeb344a78..945d0e10ea 100644
 +        detail: formatDesktopMessage(locale.messages.updateDownloadedDetail, { }),
 +        buttons: [locale.messages.updateDownload, locale.messages.updateLater], cancelId: 1 })
 +      if (choice.response === 0) {
++        // AI Shell distribution (D15 rev13): macOS runs the in-app chain
++        // (download + verify here, install via the module's darwin-install
++        // after a clean quit). The packaged launcher below stays the
++        // Linux/Windows install chain, and its absence there (stripped
++        // artifact) still degrades to the manual-download instruction.
++        if (process.platform === 'darwin') {
++          await runMacAishellUpgrade(module)
++          return
++        }
 +        // AI Shell distribution (D15 win32 upgrade path, 2026-10-20):
 +        // the 下载更新 click must close the running app before the install
 +        // chain can replace the exe. On win32 the Host's task-protection
@@ -163,6 +274,18 @@ index caeb344a78..945d0e10ea 100644
 +        // residual Electron shell. Skipping task protection here would hard-
 +        // kill the Host and lose the user's running work (W-U15).
 +        if (process.platform === 'win32') {
++          // Stripped-artifact guard BEFORE task protection: a missing
++          // aishell.cmd degrades to the manual-download instruction (same
++          // law as the Linux launcher guard below) — checking first avoids
++          // locking the Host for an install that can never run.
++          const cmd = join(process.resourcesPath, 'runtime', 'cli', 'bin', 'aishell.cmd')
++          if (!existsSync(cmd)) {
++            await ordinaryMessageBox({ type: 'info', title: locale.messages.updateManualDownloadTitle,
++              message: locale.messages.updateManualDownloadTitle,
++              detail: locale.messages.updateManualDownloadDetail,
++              buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
++            return
++          }
 +          const host = backend.host
 +          if (host !== undefined) {
 +            // Inspect active tasks; if any, ask the user to stop them
@@ -196,7 +319,6 @@ index caeb344a78..945d0e10ea 100644
 +          // stripped so the chain relaunches the new version (same law as the
 +          // Linux path's strip — see the comment on the else branch).
 +          const { spawn } = await import('node:child_process')
-+          const cmd = join(process.resourcesPath, 'runtime', 'cli', 'bin', 'aishell.cmd')
 +          const child = spawn('cmd.exe', ['/d', '/s', '/c', `"${cmd}" upgrade`], {
 +            detached: true, stdio: ['ignore', 'ignore', 'ignore'],
 +            windowsVerbatimArguments: true,
@@ -211,10 +333,9 @@ index caeb344a78..945d0e10ea 100644
 +          // child (unref'd) outlives this process and relaunches the new version.
 +          app.quit()
 +        } else {
-+          // AI Shell distribution (D15 mac first release): the packaged launcher
-+          // is Linux-only in the first mac release (its exec path resolves the
-+          // Linux unpacked layout), so the download action degrades to a manual
-+          // instruction instead of an ENOENT spawn crash.
++          // AI Shell distribution (D15): the packaged launcher owns the
++          // Linux install chain; a stripped artifact (no launcher) degrades
++          // to the manual-download instruction instead of an ENOENT crash.
 +          const launcher = join(process.resourcesPath, 'aishell-launcher', 'aishell')
 +          if (!existsSync(launcher)) {
 +            await ordinaryMessageBox({ type: 'info', title: locale.messages.updateManualDownloadTitle,
@@ -245,7 +366,7 @@ index caeb344a78..945d0e10ea 100644
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -802,6 +995,14 @@ async function main(): Promise<void> {
+@@ -802,6 +1110,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -260,13 +381,15 @@ index caeb344a78..945d0e10ea 100644
      await openUpdatePrompt()
    })
  
-@@ -939,9 +1140,15 @@ async function main(): Promise<void> {
+@@ -939,9 +1255,17 @@ async function main(): Promise<void> {
  
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
      : join(process.resourcesPath, 'icon.png')
-+  // AI Shell distribution (D15 rev12, restored 2026-10-21): the macOS system
-+  // About panel must not report the base version either — read the A3
-+  // version file when packaged; dev runs keep app.getVersion().
++  // AI Shell distribution (D15 rev12): the macOS system About panel must not
++  // report the base version either — read the A3 version file when packaged;
++  // dev runs keep app.getVersion(). The menu's About item routes to the dist's
++  // two-line dialog on every platform (see applicationItems); this only aligns
++  // the panel for other trigger paths (app.showAboutPanel()).
 +  const aboutPanelVersion = existsSync(join(process.resourcesPath, 'aishell-version'))
 +    ? readFileSync(join(process.resourcesPath, 'aishell-version'), 'utf8').trim()
 +    : app.getVersion()
@@ -277,7 +400,7 @@ index caeb344a78..945d0e10ea 100644
      // The release has no separate build number; omit Electron's bundle version.
      version: '',
      copyright: '',
-@@ -960,12 +1167,13 @@ async function main(): Promise<void> {
+@@ -960,14 +1284,23 @@ async function main(): Promise<void> {
        { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
      : []
    const applicationItems = (): MenuItemConstructorOptions[] => [
@@ -287,21 +410,228 @@ index caeb344a78..945d0e10ea 100644
 -      ? { label: currentDesktopLocale().messages.aboutMenu,
 -        click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
 -      : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
-+    // AI Shell distribution (D15 rev12, restored 2026-10-21): the About item
-+    // routes to the dist own dialog on every platform — the macOS system
-+    // panel (role 'about') reports the asar base version, not the
-+    // distribution. macOS keeps its system panel aligned via
-+    // setAboutPanelOptions for other trigger paths.
++    // AI Shell distribution (D15 rev12): the About item routes to the dist's
++    // own dialog on every platform — the macOS system panel (role 'about')
++    // reports the asar's base version, not the distribution's. macOS keeps
++    // its system panel aligned via setAboutPanelOptions for other triggers.
 +    { label: currentDesktopLocale().messages.aboutMenu,
 +      click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } },
      { type: 'separator' },
-     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
+-    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
++    // AI Shell distribution (D14 rev5): the update check lives in the
++    // Application menu where it belongs — the menu opens fine on real
++    // desktops (the WSL "popup hang" was a synthetic-click artifact;
++    // field-tested on a real VM: Edit and Application both open and their
++    // items work). Packaged builds route the item to the first-party
++    // updater (async, off the click path — see the ASYNC LAW note on
++    // checkAishellUpdates); dev runs keep the official prompt, stock.
++    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))
++      ? checkAishellUpdates()
++      : openUpdatePrompt(true)) } },
      ...process.platform === 'darwin'
+       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
+     ...development ? [
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 13d8dfa92b..68bd766b32 100644
+index 13d8dfa92b..090b914f76 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -1064,8 +1064,10 @@ describe('desktop main startup', () => {
+@@ -2,8 +2,9 @@ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+ import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
+ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+ import type { IpcMainInvokeEvent } from 'electron'
+-import { join } from 'node:path'
++import { join, dirname } from 'node:path'
+ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
++import { createHash } from 'node:crypto'
+ import { tmpdir } from 'node:os'
+ import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
+ import { DESKTOP_IPC, type DesktopUpdateState } from '../src/ipc.ts'
+@@ -24,6 +25,44 @@ vi.mock('../src/crash-report.ts', async importOriginal => ({
+   writeCrashReport: vi.fn(async () => 'desktop-test-logs/crash-test.log'),
+   pruneCrashReports: vi.fn(async () => {}),
+ }))
++// AI Shell distribution (D15 rev13): the first-party update path spawns the
++// packaged module / curl / osascript. Un-armed tests delegate to the real
++// spawn (zero behavior change); armed tests script each child and never
++// reach the OS — an osascript leak would put real notifications on the
++// developer's screen.
++const aishellSpawn = vi.hoisted(() => ({
++  handler: undefined as ((file: string, args: string[]) => { stdout?: string, code?: number, write?: string } | undefined) | undefined,
++  calls: [] as Array<{ file: string, args: string[], options: unknown }>,
++}))
++vi.mock('node:child_process', async importOriginal => {
++  const actual = await importOriginal<typeof import('node:child_process')>()
++  const { EventEmitter } = await import('node:events')
++  const { writeFileSync } = await import('node:fs')
++  class FakeSpawnChild extends EventEmitter {
++    readonly stdout = new EventEmitter()
++    readonly stderr = new EventEmitter()
++    unref() {}
++  }
++  return { ...actual, spawn: vi.fn((file: string, args: string[], options?: object) => {
++    if (aishellSpawn.handler === undefined) return actual.spawn(file, args, options as never)
++    const scripted = aishellSpawn.handler(file, args)
++    if (scripted === undefined) {
++      const unexpected = new FakeSpawnChild()
++      void Promise.resolve().then(() => { unexpected.emit('close', 99) })
++      return unexpected
++    }
++    aishellSpawn.calls.push({ file, args, options })
++    const child = new FakeSpawnChild()
++    void Promise.resolve().then(() => {
++      if (scripted.write !== undefined && args.includes('-o')) {
++        writeFileSync(args[args.indexOf('-o') + 1]!, scripted.write)
++      }
++      if (scripted.stdout !== undefined) child.stdout.emit('data', Buffer.from(scripted.stdout))
++      child.emit('close', scripted.code ?? 0)
++    })
++    return child
++  }) }
++})
+ 
+ const harness = await vi.hoisted(async () => {
+   const { EventEmitter } = await import('node:events')
+@@ -407,6 +446,8 @@ beforeEach(() => {
+   testAuth.login.mockResolvedValue('cancelled')
+   vi.useFakeTimers()
+   harness.reset()
++  aishellSpawn.handler = undefined
++  aishellSpawn.calls = []
+   const userData = mkdtempSync(join(tmpdir(), 'dsh-main-user-data-'))
+   onTestFinished(() => { rmSync(userData, { recursive: true, force: true }) })
+   harness.app.getPath.mockImplementation(name => name === 'userData' ? userData : `desktop-test-${name}`)
+@@ -619,6 +660,130 @@ describe('desktop main startup', () => {
+       .not.toContain(en.policyLoginRequired)
+   })
+ 
++  // AI Shell distribution (D15 rev13): the macOS menu upgrade runs in the
++  // app — pinned re-check, resumable download, streamed verify, detached
++  // darwin-install handoff, consent-clean quit. The children are scripted
++  // (aishellSpawn); no curl/osascript ever reaches the OS.
++  const macFeed = (update: object | null) => JSON.stringify({ version: '0.0.1-alpha.1', target: 'mac-x64',
++    update, fromCache: false, error: null })
++  const bootAishellMenu = async (feed: string, platform = 'darwin'): Promise<string> => {
++    const resources = mkdtempSync(join(tmpdir(), 'dsh-aishell-mac-'))
++    onTestFinished(() => rmSync(resources, { recursive: true, force: true }))
++    mkdirSync(join(resources, 'aishell-update'), { recursive: true })
++    writeFileSync(join(resources, 'aishell-update', 'aishell-update.mjs'), '# packaged module stand-in\n')
++    vi.stubGlobal('process', { ...process, platform, resourcesPath: resources })
++    aishellSpawn.handler = (_file, args) => args.includes('check') ? { stdout: feed } : {}
++    await readyForUpdate()
++    return resources
++  }
++  const menuCheckClick = (): void => {
++    const checkUpdates = applicationMenuItems().find(item => item.label === en.checkUpdatesMenu)!.click as () => void
++    checkUpdates()
++  }
++
++  it('runs the macOS menu upgrade in-app: pinned re-check, download, verify, handoff, quit', async () => {
++    const artifact = 'fake-dmg-bytes'
++    const sha256 = createHash('sha256').update(artifact).digest('hex')
++    const feed = macFeed({ version: '0.0.1-alpha.9', url: 'ai-shell-mac-x64.dmg',
++      artifactUrl: 'http://standin.example/pkg/latest/ai-shell-mac-x64.dmg', sha256 })
++    const resources = await bootAishellMenu(feed)
++    let handedOff!: (installArgs: string[]) => void
++    const handoff = new Promise<string[]>(resolve => { handedOff = resolve })
++    aishellSpawn.handler = (file, args) => {
++      if (args.includes('darwin-install')) { handedOff(args); return {} }
++      if (args.includes('check')) return { stdout: feed }
++      if (file === 'curl') return { write: artifact }
++      return {}
++    }
++    harness.dialog.showMessageBox.mockResolvedValue({ response: 0 })
++    // Real timers for the click→handoff window: the download chain's fs
++    // streams settle on setImmediate, which the suite's fake timers pin.
++    vi.useRealTimers()
++    menuCheckClick()
++    const installArgs = await handoff
++    vi.useFakeTimers()
++    expect(installArgs).toEqual(['--expose-internals', join(resources, 'aishell-update', 'aishell-update.mjs'),
++      'darwin-install', expect.any(String), '0.0.1-alpha.9', String(process.pid)])
++    const dmgPath = installArgs[3]!
++    expect(readFileSync(dmgPath, 'utf8')).toBe(artifact)
++    expect(aishellSpawn.calls.find(call => call.file === 'curl')!.args).toEqual(
++      ['-fL', '--retry', '3', '-C', '-', '-o', dmgPath, 'http://standin.example/pkg/latest/ai-shell-mac-x64.dmg'])
++    expect(aishellSpawn.calls.filter(call => call.args.includes('check'))).toHaveLength(2)
++    expect(aishellSpawn.calls.some(call => call.file === 'osascript')).toBe(true)
++    const install = aishellSpawn.calls.find(call => call.args.includes('darwin-install'))!
++    expect(install.options).toMatchObject({ detached: true, stdio: 'ignore' })
++    expect((install.options as { env?: Record<string, string | undefined> }).env).toMatchObject(
++      { ELECTRON_RUN_AS_NODE: '1', AISHELL_UPGRADE_LOCALE: 'en' })
++    expect(harness.app.quit).toHaveBeenCalled()
++    rmSync(dirname(dmgPath), { recursive: true, force: true })
++  })
++
++  it('answers the macOS upgrade click with the up-to-date box when the pinned re-check finds nothing', async () => {
++    const updateFeed = macFeed({ version: '0.0.1-alpha.9', url: 'ai-shell-mac-x64.dmg',
++      artifactUrl: 'http://standin.example/pkg/latest/ai-shell-mac-x64.dmg', sha256: 'a'.repeat(64) })
++    await bootAishellMenu(updateFeed)
++    let checks = 0
++    aishellSpawn.handler = (_file, args) => {
++      if (!args.includes('check')) return {}
++      checks += 1
++      return { stdout: checks === 1 ? updateFeed : macFeed(null) }
++    }
++    harness.dialog.showMessageBox.mockResolvedValue({ response: 0 })
++    menuCheckClick()
++    await vi.advanceTimersByTimeAsync(10_000)
++    expect(harness.dialog.showMessageBox.mock.calls.map(call => (call.at(-1) as { message: string }).message))
++      .toContain(en.updateCurrent)
++    expect(aishellSpawn.calls.some(call => call.file === 'curl')).toBe(false)
++    expect(aishellSpawn.calls.some(call => call.args.includes('darwin-install'))).toBe(false)
++    expect(harness.app.quit).not.toHaveBeenCalled()
++  })
++
++  it('keeps the macOS upgrade app alive on checksum mismatch and shows the failure box', async () => {
++    const artifact = 'fake-dmg-bytes'
++    const wrongSha = createHash('sha256').update('other-bytes').digest('hex')
++    const feed = macFeed({ version: '0.0.1-alpha.9', url: 'ai-shell-mac-x64.dmg',
++      artifactUrl: 'http://standin.example/pkg/latest/ai-shell-mac-x64.dmg', sha256: wrongSha })
++    await bootAishellMenu(feed)
++    let failed!: (detail: unknown) => void
++    const failureShown = new Promise<unknown>(resolve => { failed = resolve })
++    harness.dialog.showMessageBox.mockImplementation((options: { type?: string, technicalDetails?: string }) => {
++      if (options.type === 'warning') failed(options.technicalDetails)
++      return Promise.resolve({ response: 0 })
++    })
++    aishellSpawn.handler = (file, args) => {
++      if (args.includes('check')) return { stdout: feed }
++      if (file === 'curl') return { write: artifact }
++      return {}
++    }
++    // Real timers for the click→failure window: the streamed sha256 verify
++    // settles on setImmediate, which the suite's fake timers pin.
++    vi.useRealTimers()
++    menuCheckClick()
++    const technical = await failureShown
++    vi.useFakeTimers()
++    expect(String(technical)).toContain('checksum mismatch')
++    expect(aishellSpawn.calls.some(call => call.args.includes('darwin-install'))).toBe(false)
++    expect(harness.app.quit).not.toHaveBeenCalled()
++  })
++
++  it('keeps the non-macOS manual-download fallback when the packaged launcher is absent', async () => {
++    const feed = macFeed({ version: '0.0.1-alpha.9', url: 'ai-shell-win-x64.tar.gz',
++      artifactUrl: 'http://standin.example/pkg/latest/ai-shell-win-x64.tar.gz', sha256: 'a'.repeat(64) })
++    await bootAishellMenu(feed, 'win32')
++    let shown!: () => void
++    const manualShown = new Promise<void>(resolve => { shown = () => resolve() })
++    harness.dialog.showMessageBox.mockImplementation((options: { message?: string }) => {
++      if (options.message === en.updateManualDownloadTitle) shown()
++      return Promise.resolve({ response: 0 })
++    })
++    menuCheckClick()
++    await manualShown
++    await vi.advanceTimersByTimeAsync(0)
++    expect(aishellSpawn.calls.some(call => call.file === 'curl')).toBe(false)
++    expect(aishellSpawn.calls.some(call => call.args.includes('darwin-install'))).toBe(false)
++    expect(harness.app.quit).not.toHaveBeenCalled()
++  })
++
+   it.each([false, true])('retains anonymous production checks with popup permission %s', async (allow) => {
+     configureTestAuthPopup(allow)
+     harness.embeddedPolicy = { origin: 'https://policy.example.com', authentication: 'anonymous',
+@@ -1064,8 +1229,10 @@ describe('desktop main startup', () => {
      if (template === undefined) throw new Error('application menu missing')
      expect(template.map(describeItem)).toEqual(['Desktop test', en.fileMenu, 'editMenu', 'windowMenu'])
      const application = template[0]!.submenu as MenuItemConstructorOptions[]
