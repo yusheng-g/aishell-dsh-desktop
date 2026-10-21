@@ -209,9 +209,21 @@ if [ "$ACTUAL" != "$EXPECTED" ]; then
 fi
 echo "Checksum OK ($EXPECTED)"
 
+# Atomic unpack (settings-update-button task, 2026-10-21 — same-class fix as
+# the launcher's embedded chains): the tarball's ROOT is linux-unpacked/, so
+# atomicity needs an intermediate extract dir: unpack into .new/, then swap
+# in one mv. install.sh is a FRESH install with no old tree to protect, but
+# a half-unpacked install dir is still a corpse (a re-run would rm it, yet a
+# user who inspects first sees a broken tree); the atomic form leaves either
+# nothing or a complete install. Kept in step with the launcher chains by
+# hand — the verify battery is the drift detector.
 echo "Unpacking to $INSTALL_DIR…"
+rm -rf "$INSTALL_DIR/linux-unpacked.new"
+mkdir -p "$INSTALL_DIR/linux-unpacked.new"
+tar -xzf "/tmp/${TARBALL}" -C "$INSTALL_DIR/linux-unpacked.new" || { rm -rf "$INSTALL_DIR/linux-unpacked.new"; exit 1; }
 rm -rf "$INSTALL_DIR/linux-unpacked"
-tar -xzf "/tmp/${TARBALL}" -C "$INSTALL_DIR"
+mv "$INSTALL_DIR/linux-unpacked.new/linux-unpacked" "$INSTALL_DIR/linux-unpacked"
+rm -rf "$INSTALL_DIR/linux-unpacked.new"
 rm -f "/tmp/${TARBALL}"
 
 APP="$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop"

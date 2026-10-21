@@ -151,6 +151,27 @@ fi
 # rc rewrite (first install already wrote it; the symlink refresh below
 # keeps the command current).
 if [ "${1-}" = "upgrade" ]; then
+  # Global upgrade lock (settings-update-button task, 2026-10-21): one
+  # upgrade chain at a time, across ALL entries — button, menu, CLI, and the
+  # wrapper's startup ask. Two concurrent chains both rm-and-replace the
+  # install dir; the loser's rm lands inside the winner's unpack and bricks
+  # the tree. flock -n: kernel-level, auto-released when the holder dies
+  # (crash, kill -9) — no stale-lock recovery to build. The losing entry
+  # exits with a clear message; the launcher's caller treats non-zero as
+  # silence-or-report per its own surface. The fd is CLOSED on the deferral
+  # path (a held fd with no process is harmless, but closing keeps the
+  # convention single-shape), and the chain's own spawns (relaunch, notify)
+  # redirect their fds so nothing inherits the lock — flock is fd-based and
+  # an inheriting child would hold the kernel lock for its whole lifetime
+  # (a relaunched app would then defer every future upgrade).
+  LOCK_DIR="$(CDPATH= cd -- "$resources/../.." && pwd -P)/.aishell-update"
+  mkdir -p "$LOCK_DIR"
+  exec 8>"$LOCK_DIR/upgrade.lock"
+  if ! flock -n 8; then
+    exec 8>&-
+    echo "aishell upgrade: 升级已在进行,稍后再试 / an upgrade is already running, try again later" >&2
+    exit 75
+  fi
   echo "aishell upgrade: checking for updates…"
   CHECK_JSON="$(ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
     "$resources/aishell-update/aishell-update.mjs" check --json --force 2>/dev/null || true)"
@@ -282,9 +303,13 @@ if [ "${1-}" = "upgrade" ]; then
     # --percentage=0: zenity 4.x (Ubuntu 24.04) initializes the bar from stdin
     # only when an initial percentage exists — without it the bar stays empty
     # regardless of pushed lines (field report 2026-10-17: dialogs rendered,
-    # Chinese text correct, bar never moved).
+    # Chinese text correct, bar never moved). 8>&-: the upgrade lock must
+    # NOT ride into the dialog (flock is fd-based; a surviving zenity would
+    # pin the lock long after the chain ends — found live 2026-10-21: a
+    # chain that died early left its progress dialog holding the lock and
+    # every later upgrade deferred).
     zenity --progress --no-cancel --percentage=0 --title "$T_TITLE" \
-      --text "$T_UPGRADING\n$T_UPGRADING_SUB" < "$UPGRADE_FIFO" 2>/dev/null &
+      --text "$T_UPGRADING\n$T_UPGRADING_SUB" < "$UPGRADE_FIFO" 8>&- 2>/dev/null &
     UPGRADE_PULSE_PID=$!
   fi
   UPGRADE_RC=0
@@ -297,6 +322,34 @@ if [ "${1-}" = "upgrade" ]; then
     TARBALL="ai-shell-${TARGET}.tar.gz"
     URL="${BUCKET%/}/${CHANNEL}/${TARBALL}"
     DIR="$HOME/.aishell-app"
+    # staging reuse (settings-update-button, 2026-10-21): the desktop button
+    # flow downloads into <installRoot>/.aishell-update/download with a
+    # verified ready.json — when it matches the version this chain is about
+    # to install, skip the ~400MB download entirely (verify + unpack from the
+    # staged file). Version mismatch → fall through to curl (which refreshes
+    # staging for the next round via the update module). sed anchors, no jq
+    # (the launcher carries no dependencies beyond POSIX tools).
+    STAGING_DIR="$DIR/.aishell-update/download"
+    STAGED_TARBALL=""
+    if [ -f "$STAGING_DIR/ready.json" ]; then
+      STAGED_VER="$(sed -n "s/.*\"version\":\"\([^\"]*\)\".*/\1/p" "$STAGING_DIR/ready.json" 2>/dev/null || true)"
+      STAGED_FILE="$(sed -n "s/.*\"file\":\"\([^\"]*\)\".*/\1/p" "$STAGING_DIR/ready.json" 2>/dev/null || true)"
+      if [ "$STAGED_VER" = "$CHANNEL" ] && [ -n "$STAGED_FILE" ] && [ -f "$STAGING_DIR/$STAGED_FILE" ]; then
+        STAGED_TARBALL="$STAGING_DIR/$STAGED_FILE"
+        echo "using staged download: $STAGED_FILE (verified by the button flow)"
+      fi
+    fi
+    # Disk pre-check BEFORE closing the app (failure-invariant law): the
+    # unpack needs the tarball (staged or downloaded, already on disk) plus
+    # the new tree beside the old one during the atomic swap — check BEFORE
+    # pkill so an exhausted disk never closes the app it cannot replace.
+    # ~1.5GB: unpacked tree + tarball + headroom.
+    mkdir -p "$DIR"
+    DF_KB="$(df -Pk "$DIR" 2>/dev/null | tail -1 | awk "{print \$4}")"
+    if [ -n "$DF_KB" ] && [ "$DF_KB" -lt 1572864 ] 2>/dev/null; then
+      echo "insufficient disk space: need ~1.5GB, have $((DF_KB / 1024))MB" >&2
+      exit 3
+    fi
     if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
@@ -327,7 +380,7 @@ if [ "${1-}" = "upgrade" ]; then
           # no explanation).
           if zenity --question --title "$T_TITLE" \
             --text "$T_ASK_HEAD\n$T_ASK_Q\n($T_ASK_NOTE)" \
-            --ok-label "$T_ASK_OK" --cancel-label "$T_ASK_CANCEL" 2>/dev/null; then
+            --ok-label "$T_ASK_OK" --cancel-label "$T_ASK_CANCEL" 8>&- 2>/dev/null; then
             answer="y"
           else
             answer="cancel"
@@ -339,47 +392,86 @@ if [ "${1-}" = "upgrade" ]; then
         esac
       fi
     fi
-    echo "downloading $URL …"
-    mkdir -p "$DIR"
-    if [ -n "${UPGRADE_FIFO:-}" ] && [ -p "${UPGRADE_FIFO:-}" ]; then
-      # Real percentage into the progress window. The curl progress meter is
-      # carriage-return-updated on stderr; tee it to a state file and let a
-      # feeder loop push the newest percent to the fifo once a second. The
-      # curl exit code is preserved (the feeder reads a file; curl is not
-      # piped).
-      rm -f /tmp/aishell-curl-progress.$$
-      curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" 2> /tmp/aishell-curl-progress.$$ &
-      CURL_PID=$!
-      while kill -0 "$CURL_PID" 2>/dev/null; do
-        # The curl meter rows are " 38  100M  38 38.1M ..." — the percent is a BARE
-        # number in column 1, NO percent sign (the sign only appears in the header
-        # row). The old grep looked for a percent-sign pattern and matched nothing on real curl
-        # output — the bar never moved because the parser never matched (the stub
-        # emitted "33 %" with a sign and masked the bug). Parse instead: first
-        # integer on each line, keep only 0-100.
-        PCT=$(tr "\r" "\n" < /tmp/aishell-curl-progress.$$ 2>/dev/null | grep -oE "^ *[0-9]+" | tail -1 | tr -d " ")
-        # pct echo goes to >&1 (the chain inherited stdout = the log) — NOT a path
-        # append: the parent redirected this whole chain into the log with its own
-        # fd/offset; a separate >> open appends at EOF and the parent next
-        # sequential write at its lower offset CLOBBERS the appended lines
-        # (classic dual-fd offset clobber — found by side-channel debug: the
-        # feeder parsed 58/100 yet zero pct lines survived in the log).
-        if [ -n "$PCT" ]; then printf "%s\n" "$PCT" >&9 2>/dev/null && echo "pct $PCT" >&1; fi
-        sleep 1
-      done
-      wait "$CURL_PID" || { rm -f /tmp/aishell-curl-progress.$$; exit 1; }
-      printf "100\n" >&9 2>/dev/null
-      rm -f /tmp/aishell-curl-progress.$$
+    TARBALL_PATH=""
+    if [ -n "$STAGED_TARBALL" ]; then
+      # Staged: the button flow verified the artifact against the feed sha256
+      # and recorded that digest in ready.json (it only lands after the
+      # verdict). Re-verify against THE RECORDED digest, not the sidecar —
+      # trust, then check: the recorded sha is bound to the very bytes on
+      # disk (a sidecar fetched fresh from the channel can legitimately
+      # differ when the channel re-published between staging and upgrade).
+      TARBALL_PATH="$STAGED_TARBALL"
+      echo "staged artifact ready: $STAGED_FILE"
     else
-      curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
+      echo "downloading $URL …"
+      if [ -n "${UPGRADE_FIFO:-}" ] && [ -p "${UPGRADE_FIFO:-}" ]; then
+        # Real percentage into the progress window. The curl progress meter is
+        # carriage-return-updated on stderr; tee it to a state file and let a
+        # feeder loop push the newest percent to the fifo once a second. The
+        # curl exit code is preserved (the feeder reads a file; curl is not
+        # piped).
+        rm -f /tmp/aishell-curl-progress.$$
+        curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" 2> /tmp/aishell-curl-progress.$$ &
+        CURL_PID=$!
+        while kill -0 "$CURL_PID" 2>/dev/null; do
+          # The curl meter rows are " 38  100M  38 38.1M ..." — the percent is a BARE
+          # number in column 1, NO percent sign (the sign only appears in the header
+          # row). The old grep looked for a percent-sign pattern and matched nothing on real curl
+          # output — the bar never moved because the parser never matched (the stub
+          # emitted "33 %" with a sign and masked the bug). Parse instead: first
+          # integer on each line, keep only 0-100.
+          PCT=$(tr "\r" "\n" < /tmp/aishell-curl-progress.$$ 2>/dev/null | grep -oE "^ *[0-9]+" | tail -1 | tr -d " ")
+          # pct echo goes to >&1 (the chain inherited stdout = the log) — NOT a path
+          # append: the parent redirected this whole chain into the log with its own
+          # fd/offset; a separate >> open appends at EOF and the parent next
+          # sequential write at its lower offset CLOBBERS the appended lines
+          # (classic dual-fd offset clobber — found by side-channel debug: the
+          # feeder parsed 58/100 yet zero pct lines survived in the log).
+          if [ -n "$PCT" ]; then printf "%s\n" "$PCT" >&9 2>/dev/null && echo "pct $PCT" >&1; fi
+          sleep 1
+        done
+        wait "$CURL_PID" || { rm -f /tmp/aishell-curl-progress.$$; exit 1; }
+        printf "100\n" >&9 2>/dev/null
+        rm -f /tmp/aishell-curl-progress.$$
+      else
+        curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
+      fi
+      TARBALL_PATH="/tmp/${TARBALL}"
     fi
-    curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
-    EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
-    ACTUAL="$(sha256sum "/tmp/${TARBALL}" | cut -d" " -f1)"
-    [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch" >&2; exit 1; }
-    rm -rf "$DIR/linux-unpacked"
-    tar -xzf "/tmp/${TARBALL}" -C "$DIR" || exit 1
-    rm -f "/tmp/${TARBALL}" "/tmp/${TARBALL}.sha256"
+    # Verify: staged → the digest ready.json recorded (bound to these bytes);
+    # downloaded → the sidecar beside it. Sidecar fetch only on the download
+    # path (the staged path needs no network at all — an offline install
+    # from staging is a feature, not an accident).
+    if [ -n "$STAGED_TARBALL" ]; then
+      EXPECTED="$(sed -n "s/.*\"sha256\": *\"\([^\"]*\)\".*/\1/p" "$STAGING_DIR/ready.json" 2>/dev/null | head -1)"
+    else
+      curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
+      EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
+    fi
+    ACTUAL="$(sha256sum "$TARBALL_PATH" | cut -d" " -f1)"
+    [ -n "$EXPECTED" ] && [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch (expected ${EXPECTED:-none})" >&2; exit 1; }
+    # Atomic swap (failure-invariant law, 2026-10-21): unpack to .new FIRST,
+    # replace the old tree only after the new one is complete. The old form
+    # was rm-then-tar — a disk-full or corrupt tarball mid-unpack left NO
+    # working install (the app was already killed; the user had a corpse).
+    # Now: failure at any point leaves the old tree intact, and the parent
+    # relaunches it (see the UPGRADE_RC != 0 tail). The tarball ROOT is
+    # linux-unpacked/, so the atomic form unpacks into .new/ and moves the
+    # inner tree up — a bare tar -C would write INTO the live dir.
+    rm -rf "$DIR/linux-unpacked.new"
+    mkdir -p "$DIR/linux-unpacked.new"
+    if ! tar -xzf "$TARBALL_PATH" -C "$DIR/linux-unpacked.new"; then
+      rm -rf "$DIR/linux-unpacked.new"
+      exit 1
+    fi
+    mv "$DIR/linux-unpacked" "$DIR/linux-unpacked.old.$$" 2>/dev/null || true
+    if ! mv "$DIR/linux-unpacked.new/linux-unpacked" "$DIR/linux-unpacked"; then
+      mv "$DIR/linux-unpacked.old.$$" "$DIR/linux-unpacked" 2>/dev/null
+      rm -rf "$DIR/linux-unpacked.new"
+      exit 1
+    fi
+    rm -rf "$DIR/linux-unpacked.old.$$" "$DIR/linux-unpacked.new"
+    [ -n "$STAGED_TARBALL" ] || rm -f "/tmp/${TARBALL}" "/tmp/${TARBALL}.sha256"
     APP="$DIR/linux-unpacked/@deepseek-aidsh-desktop"
     chmod +x "$APP" 2>/dev/null || true
     LAUNCHER_SRC="$DIR/linux-unpacked/resources/aishell-launcher/aishell"
@@ -418,6 +510,25 @@ DESKTOP_ENTRY
     TARBALL="ai-shell-${TARGET}.tar.gz"
     URL="${BUCKET%/}/${CHANNEL}/${TARBALL}"
     DIR="$HOME/.aishell-app"
+    # staging reuse + disk pre-check + atomic swap: same laws as the UI
+    # branch above (settings-update-button task, 2026-10-21) — kept in step
+    # by hand; the verify battery is the drift detector.
+    STAGING_DIR="$DIR/.aishell-update/download"
+    STAGED_TARBALL=""
+    if [ -f "$STAGING_DIR/ready.json" ]; then
+      STAGED_VER="$(sed -n "s/.*\"version\":\"\([^\"]*\)\".*/\1/p" "$STAGING_DIR/ready.json" 2>/dev/null || true)"
+      STAGED_FILE="$(sed -n "s/.*\"file\":\"\([^\"]*\)\".*/\1/p" "$STAGING_DIR/ready.json" 2>/dev/null || true)"
+      if [ "$STAGED_VER" = "$CHANNEL" ] && [ -n "$STAGED_FILE" ] && [ -f "$STAGING_DIR/$STAGED_FILE" ]; then
+        STAGED_TARBALL="$STAGING_DIR/$STAGED_FILE"
+        echo "using staged download: $STAGED_FILE (verified by the button flow)"
+      fi
+    fi
+    mkdir -p "$DIR"
+    DF_KB="$(df -Pk "$DIR" 2>/dev/null | tail -1 | awk "{print \$4}")"
+    if [ -n "$DF_KB" ] && [ "$DF_KB" -lt 1572864 ] 2>/dev/null; then
+      echo "insufficient disk space: need ~1.5GB, have $((DF_KB / 1024))MB" >&2
+      exit 3
+    fi
     if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
@@ -439,48 +550,39 @@ DESKTOP_ENTRY
         esac
       fi
     fi
-    echo "downloading $URL …"
-    mkdir -p "$DIR"
-    if [ -n "${UPGRADE_FIFO:-}" ] && [ -p "${UPGRADE_FIFO:-}" ]; then
-      # Real percentage into the progress window. The curl progress meter is
-      # carriage-return-updated on stderr; tee it to a state file and let a
-      # feeder loop push the newest percent to the fifo once a second. The
-      # curl exit code is preserved (the feeder reads a file; curl is not
-      # piped).
-      rm -f /tmp/aishell-curl-progress.$$
-      curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" 2> /tmp/aishell-curl-progress.$$ &
-      CURL_PID=$!
-      while kill -0 "$CURL_PID" 2>/dev/null; do
-        # The curl meter rows are " 38  100M  38 38.1M ..." — the percent is a BARE
-        # number in column 1, NO percent sign (the sign only appears in the header
-        # row). The old grep looked for a percent-sign pattern and matched nothing on real curl
-        # output — the bar never moved because the parser never matched (the stub
-        # emitted "33 %" with a sign and masked the bug). Parse instead: first
-        # integer on each line, keep only 0-100.
-        PCT=$(tr "\r" "\n" < /tmp/aishell-curl-progress.$$ 2>/dev/null | grep -oE "^ *[0-9]+" | tail -1 | tr -d " ")
-        echo "feeder: PCT=[$PCT] fifo=[$UPGRADE_FIFO]" >> /tmp/aishell-feeder-debug.log 2>/dev/null
-        # pct echo goes to >&1 (the chain inherited stdout = the log) — NOT a path
-        # append: the parent redirected this whole chain into the log with its own
-        # fd/offset; a separate >> open appends at EOF and the parent next
-        # sequential write at its lower offset CLOBBERS the appended lines
-        # (classic dual-fd offset clobber — found by side-channel debug: the
-        # feeder parsed 58/100 yet zero pct lines survived in the log).
-        if [ -n "$PCT" ]; then printf "%s\n" "$PCT" >&9 2>/dev/null && echo "pct $PCT" >&1; fi
-        sleep 1
-      done
-      wait "$CURL_PID" || { rm -f /tmp/aishell-curl-progress.$$; exit 1; }
-      printf "100\n" >&9 2>/dev/null
-      rm -f /tmp/aishell-curl-progress.$$
+    TARBALL_PATH=""
+    if [ -n "$STAGED_TARBALL" ]; then
+      TARBALL_PATH="$STAGED_TARBALL"
+      echo "staged artifact ready: $STAGED_FILE"
     else
+      echo "downloading $URL …"
       curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
+      TARBALL_PATH="/tmp/${TARBALL}"
     fi
-    curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
-    EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
-    ACTUAL="$(sha256sum "/tmp/${TARBALL}" | cut -d" " -f1)"
-    [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch" >&2; exit 1; }
-    rm -rf "$DIR/linux-unpacked"
-    tar -xzf "/tmp/${TARBALL}" -C "$DIR" || exit 1
-    rm -f "/tmp/${TARBALL}" "/tmp/${TARBALL}.sha256"
+    # Verify: staged → the digest ready.json recorded (bound to these bytes);
+    # downloaded → the sidecar beside it. Kept in step with the UI branch.
+    if [ -n "$STAGED_TARBALL" ]; then
+      EXPECTED="$(sed -n "s/.*\"sha256\": *\"\([^\"]*\)\".*/\1/p" "$STAGING_DIR/ready.json" 2>/dev/null | head -1)"
+    else
+      curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
+      EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
+    fi
+    ACTUAL="$(sha256sum "$TARBALL_PATH" | cut -d" " -f1)"
+    [ -n "$EXPECTED" ] && [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch (expected ${EXPECTED:-none})" >&2; exit 1; }
+    rm -rf "$DIR/linux-unpacked.new"
+    mkdir -p "$DIR/linux-unpacked.new"
+    if ! tar -xzf "$TARBALL_PATH" -C "$DIR/linux-unpacked.new"; then
+      rm -rf "$DIR/linux-unpacked.new"
+      exit 1
+    fi
+    mv "$DIR/linux-unpacked" "$DIR/linux-unpacked.old.$$" 2>/dev/null || true
+    if ! mv "$DIR/linux-unpacked.new/linux-unpacked" "$DIR/linux-unpacked"; then
+      mv "$DIR/linux-unpacked.old.$$" "$DIR/linux-unpacked" 2>/dev/null
+      rm -rf "$DIR/linux-unpacked.new"
+      exit 1
+    fi
+    rm -rf "$DIR/linux-unpacked.old.$$"
+    [ -n "$STAGED_TARBALL" ] || rm -f "/tmp/${TARBALL}" "/tmp/${TARBALL}.sha256"
     APP="$DIR/linux-unpacked/@deepseek-aidsh-desktop"
     chmod +x "$APP" 2>/dev/null || true
     LAUNCHER_SRC="$DIR/linux-unpacked/resources/aishell-launcher/aishell"
@@ -519,21 +621,62 @@ DESKTOP_ENTRY
       kill "$UPGRADE_PULSE_PID" 2>/dev/null || true
       [ -n "$UPGRADE_FIFO" ] && { exec 9>&- 2>/dev/null; rm -f "$UPGRADE_FIFO" 2>/dev/null; }
       [ "$UPGRADE_UI" = 1 ] && zenity --info --title "$T_TITLE" --timeout=6 \
-        --text "$T_CANCELLED" 2>/dev/null || true
+        --text "$T_CANCELLED" 8>&- 2>/dev/null || true
     fi
     echo "$T_CANCELLED" >&2
     exit 0
   fi
-  if [ "$UPGRADE_RC" != 0 ]; then
+  if [ "$UPGRADE_RC" != 0 ] && [ "$UPGRADE_RC" != 75 ]; then
+    # Failure-invariant law (settings-update-button, 2026-10-21): the chain
+    # killed the app (ACK path) or closed the progress window — the old tree
+    # is intact (atomic swap), so bring the app BACK. 「当前版本保持不变」
+    # must be true on screen, not just on disk: the user gets the old app
+    # running plus a clear failure message. Non-ACK failures (terminal CLI)
+    # keep the old no-relaunch behavior — the user is in a terminal, the app
+    # was not ours to close.
+    if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ] && [ "${AISHELL_FROM_WRAPPER:-}" != 1 ]; then
+      WRAPPER="$resources/aishell-launcher/aishell-desktop"
+      RELAUNCH_CMD="$WRAPPER"
+      [ -x "$WRAPPER" ] || RELAUNCH_CMD="$binary --no-sandbox"
+      n=0
+      while [ "$n" -lt 3 ]; do
+        # 8>&- keeps the upgrade lock OUT of the relaunched app (flock is
+        # fd-based; an inherited fd would pin the lock for the app lifetime).
+        nohup $RELAUNCH_CMD 8>&- >/dev/null 2>&1 &
+        RPID=$!
+        sleep 2
+        if kill -0 "$RPID" 2>/dev/null; then break; fi
+        n=$((n+1)); sleep 4
+      done
+    fi
     if [ -n "$UPGRADE_PULSE_PID" ]; then
       kill "$UPGRADE_PULSE_PID" 2>/dev/null || true
       [ -n "$UPGRADE_FIFO" ] && { exec 9>&- 2>/dev/null; rm -f "$UPGRADE_FIFO" 2>/dev/null; }
       [ "$UPGRADE_UI" = 1 ] && zenity --error --title "$T_TITLE" --width=440 \
-        --text "$T_FAILED\n\n$T_LOG_AT: $UPGRADE_LOG" 2>/dev/null || true
+        --text "$T_FAILED\n\n$T_LOG_AT: $UPGRADE_LOG" 8>&- 2>/dev/null || true
+    fi
+    # No zenity at all (minimal desktops): notify-send best-effort — the app
+    # the message would have appeared in is gone; the chain is the only one
+    # left to tell the user what happened.
+    if [ -z "$UPGRADE_PULSE_PID" ] || [ "$UPGRADE_UI" != 1 ]; then
+      command -v notify-send >/dev/null 2>&1 && notify-send -a "AI Shell" -t 30000 \
+        "$T_FAILED" "$T_LOG_AT: $UPGRADE_LOG" 8>&- 2>/dev/null || true
     fi
     echo "$T_FAILED" >&2
     [ "$UPGRADE_UI" = 1 ] && echo "  ($T_LOG_AT: $UPGRADE_LOG)" >&2
     exit 1
+  fi
+  if [ "$UPGRADE_RC" = 75 ]; then
+    echo "升级已在进行 / an upgrade is already running" >&2
+    exit 75
+  fi
+  # Staging hygiene (settings-update-button, 2026-10-21): the upgrade just
+  # succeeded — anything still in staging is for a version now installed (or
+  # older), pure dead weight (~400MB). Unconditional, whether this run
+  # consumed the staged file or downloaded fresh.
+  STAGING_CLEANUP_DIR="$LOCK_DIR/download"
+  if [ -d "$STAGING_CLEANUP_DIR" ]; then
+    rm -f "$STAGING_CLEANUP_DIR"/* 2>/dev/null || true
   fi
   # E1, belt and braces: the embedded chain never writes .release-channel,
   # so the user's choice survives by omission — but if a future chain
@@ -547,7 +690,7 @@ DESKTOP_ENTRY
     kill "$UPGRADE_PULSE_PID" 2>/dev/null || true
     [ -n "$UPGRADE_FIFO" ] && rm -f "$UPGRADE_FIFO" 2>/dev/null
     zenity --info --title "$T_TITLE" --timeout=8 \
-      --text "$T_DONE_1\n$T_DONE_2\n$T_DONE_3" 2>/dev/null || true
+      --text "$T_DONE_1\n$T_DONE_2\n$T_DONE_3" 8>&- 2>/dev/null || true
   fi
   # Relaunch (2026-10-17, field report #3: silent end — the success dialog
   # auto-dismissed and NOTHING reopened; the user had to find the icon again).
@@ -566,7 +709,9 @@ DESKTOP_ENTRY
     [ -x "$WRAPPER" ] || RELAUNCH_CMD="$binary --no-sandbox"
     n=0
     while [ "$n" -lt 3 ]; do
-      nohup $RELAUNCH_CMD >/dev/null 2>&1 &
+      # 8>&- keeps the upgrade lock OUT of the relaunched app (flock is
+      # fd-based; an inherited fd would pin the lock for the app lifetime).
+      nohup $RELAUNCH_CMD 8>&- >/dev/null 2>&1 &
       RPID=$!
       sleep 2
       if kill -0 "$RPID" 2>/dev/null; then break; fi

@@ -991,11 +991,18 @@ else:
   # the first run cloned into a dir that predated A3 (real alpha.12), the
   # [ ! -d ] cache test skipped the re-stamp, and every downstream
   # assertion failed vacuously (found live; do not trust dir presence).
+  # The feed-sha consistency check (settings-update-button, 2026-10-21)
+  # rides the same gate: a dir re-stamped BEFORE the feed rewrite existed
+  # carries a stale NEW-artifact sha in its feed — the module download leg
+  # aborts on mismatch. Treat feed/tarball sha divergence as NOT OK; the
+  # re-stamp below rewrites both consistently.
   OLD_TARBALL="$OLD_DIR/$UPD_TARBALL"
   OLD_STAMP_OK=0
   if [ -f "$OLD_TARBALL" ]; then
     STAMPED="$(tar -xzOf "$OLD_TARBALL" linux-unpacked/resources/aishell-version 2>/dev/null | tr -d '\n')"
-    [ "$STAMPED" = "$OLD_CHANNEL" ] && OLD_STAMP_OK=1
+    TARBALL_SUM="$(sha256sum "$OLD_TARBALL" 2>/dev/null | cut -d' ' -f1)"
+    FEED_SUM="$(sed -n 's/.*"sha256": "\([a-f0-9]*\)".*/\1/p' "$OLD_DIR/update.json" 2>/dev/null | head -1)"
+    [ "$STAMPED" = "$OLD_CHANNEL" ] && [ -n "$TARBALL_SUM" ] && [ "$TARBALL_SUM" = "$FEED_SUM" ] && OLD_STAMP_OK=1
   fi
   if [ "$OLD_STAMP_OK" = 0 ]; then
     rm -rf "$OLD_DIR"
@@ -1014,9 +1021,16 @@ else:
     cp "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$OLD_DIR/update.json" 2>/dev/null \
       || cp "$UPDATE_DIR/pkg/latest/update.json" "$OLD_DIR/update.json"
     # re-stamp the version inside the tarball: full extract, overwrite the
-    # one-line version file, re-tar, recompute the sidecar (the sha256 in
-    # the feed still describes the NEW tarball — the fake-old one is only
-    # fetched through its own sidecar, never through the feed's entry).
+    # one-line version file, re-tar, recompute the sidecar. The feed sha256
+    # must ALSO be rewritten to the re-stamped tarball real digest
+    # (settings-update-button, 2026-10-21): the module resolves the feed
+    # RELATIVE target URL against the feed own directory — a pinned
+    # channel module download fetches THIS dir re-stamped tarball, and a
+    # feed still carrying the NEW artifact sha aborts on mismatch (the
+    # launcher legs never saw it: the chain verifies against the sidecar
+    # file, which is rewritten correctly below). Real OBS never has this
+    # skew — every dir bytes match its feed — so the fake-old dir must be
+    # made self-consistent the same way.
     TARBALL="$OLD_DIR/$UPD_TARBALL"
     STAGE="$(mktemp -d /tmp/aishell-verify-restamp-XXXXXX)"
     tar -xzf "$TARBALL" -C "$STAGE"
@@ -1024,6 +1038,7 @@ else:
     ( cd "$STAGE" && tar -czf "$TARBALL" linux-unpacked )
     NEW_SUM="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
     printf '%s  %s\n' "$NEW_SUM" "$UPD_TARBALL" > "$OLD_DIR/$UPD_TARBALL.sha256"
+    sed -i "s/\"sha256\": *\"[a-f0-9]*\"/\"sha256\": \"$NEW_SUM\"/" "$OLD_DIR/update.json"
     rm -rf "$STAGE"
   fi
   UPDATE_HOME="$(mktemp -d /tmp/aishell-verify-upd-XXXXXX)"
@@ -1215,9 +1230,14 @@ STUB
     cleanup_standin
     exit 1
   fi
-  # 2s after the module's download STARTS gives it time to resolve the feed
-  # then die mid-transfer of the ~400MB artifact (loopback takes seconds).
-  ( sleep 2; kill "$STANDIN_PID" 2>/dev/null; sleep 5; exit 0 ) &
+  # 0.5s after the module's download STARTS: the feed resolves in
+  # milliseconds and loopback transfers the ~400MB artifact in ~2s — a 2s
+  # kill (the old value) raced the COMPLETION on fast hosts and the leg
+  # asserted "failure" while the module had already landed ready.json
+  # (found live 2026-10-21 after the feed-sha consistency fix made the
+  # pinned download fast and clean). Half a second lands reliably
+  # mid-body; the sidecar fetch never happens.
+  ( sleep 0.5; kill "$STANDIN_PID" 2>/dev/null; sleep 5; exit 0 ) &
   NETCUT_LOG="$(mktemp /tmp/aishell-verify-netcut-log-XXXXXX)"
   # rc capture under set -e: `cmd || true` then $? reads TRUE's zero (v9/v10
   # both "failed" this way while the launcher was in fact exiting 1 — manual
@@ -1251,6 +1271,248 @@ STUB
     bad "update: netcut — launcher upgrade against dead server left wrong state (ver=$(cat "$NETCUT_APP/resources/aishell-version" 2>/dev/null) rc=$NETCUT_UPG_RC)"
   fi
   rm -f "$NETCUT_LOG" "$NETCUT_UPG_LOG"
+
+  # The netcut leg killed the stand-in mid-download by design; every leg
+  # below needs a live server again. Restart it on the same port (the
+  # bind-collision guard at scenario start proved it free then; the killed
+  # server's socket is released by the kernel on exit — a short wait makes
+  # the rebind deterministic).
+  sleep 1
+  python3 -m http.server --directory "$UPDATE_DIR" --bind 127.0.0.1 "$STANDIN_PORT" >>"$STANDIN_LOG" 2>&1 &
+  STANDIN_PID=$!
+  sleep 1
+  if ! kill -0 "$STANDIN_PID" 2>/dev/null; then
+    bad "update: stand-in failed to restart after netcut (see $STANDIN_LOG)"
+    rm -rf "$NETCUT_HOME" "$UPDATE_HOME"
+    cleanup_standin
+    exit 1
+  fi
+
+  # V-update-staging (settings-update-button, 2026-10-21): a verified
+  # staging (what the desktop button's download leaves behind) must be
+  # REUSED by the launcher's upgrade chain — no second artifact download.
+  # Fresh old-version install (the netcut home's channel state is reused:
+  # same stand-in, same feed).
+  # TARGET OF UNDER TEST (2026-10-21): the launcher legs below drive the
+  # WORKTREE launcher (builder/launcher/aishell), NOT the tarball's copy —
+  # the installed artifact's launcher is frozen at build time, so testing
+  # in-flight launcher changes through the tarball tests yesterday's code
+  # (found live: every new-chain assertion read the old chain). The stand-in
+  # still serves the tarball AS THE DOWNLOAD PAYLOAD; the launcher script
+  # itself is overlaid from the worktree after install.
+  STG_HOME="$(mktemp -d /tmp/aishell-verify-stg-XXXXXX)"
+  env -u ELECTRON_RUN_AS_NODE HOME="$STG_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+    AISHELL_CHANNEL="$OLD_CHANNEL" \
+    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  STG_APP="$STG_HOME/.aishell-app/linux-unpacked"
+  cp "$HERE/../launcher/aishell" "$STG_APP/resources/aishell-launcher/aishell"
+  cp "$HERE/../launcher/aishell-desktop" "$STG_APP/resources/aishell-launcher/aishell-desktop" 2>/dev/null || true
+  cp "$HERE/../update/aishell-update.mjs" "$STG_APP/resources/aishell-update/aishell-update.mjs"
+  cp "$HERE/../update/update-lib.mjs" "$STG_APP/resources/aishell-update/update-lib.mjs" 2>/dev/null || true
+  STG_OLD_VER="$(cat "$STG_APP/resources/aishell-version" 2>/dev/null || true)" || true
+  if [ -n "$STG_OLD_VER" ]; then
+    # Seed staging the way the button flow does: run the update module's
+    # download (the progress channel has its own dedicated unit coverage in
+    # builder/update/download.test.mjs; this leg targets ready.json staging).
+    STG_DL_LOG="$(mktemp /tmp/aishell-verify-stg-dl-XXXXXX)"
+    STG_DL_RC=0
+    env -u ELECTRON_RUN_AS_NODE HOME="$STG_HOME" \
+      AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+      timeout 300 env ELECTRON_RUN_AS_NODE=1 "$STG_APP/@deepseek-aidsh-desktop" \
+      --expose-internals "$STG_APP/resources/aishell-update/aishell-update.mjs" \
+      download >"$STG_DL_LOG" 2>&1 || STG_DL_RC=$?
+    if [ "$STG_DL_RC" = 0 ] && [ -f "$STG_HOME/.aishell-app/.aishell-update/download/ready.json" ]; then
+      ok "update: staging — module download landed ready.json (rc=0)"
+      # Scenario-shape correction: the pinned dir's feed-relative URL served
+      # the FAKE-OLD bytes (re-stamped tarball), but a real button flow
+      # stages the FEED-VERSION bytes. Swap the staged tarball for the real
+      # new-version artifact and rewrite ready.json's digest to match —
+      # exactly the state a real OBS + real button leaves behind.
+      STG_DIR="$STG_HOME/.aishell-app/.aishell-update/download"
+      cp "$UPDATE_DIR/pkg/$FEED_VERSION/$UPD_TARBALL" "$STG_DIR/$UPD_TARBALL"
+      STG_REAL_SUM="$(sha256sum "$STG_DIR/$UPD_TARBALL" | cut -d' ' -f1)"
+      # Replacement keeps the module compact-JSON shape (no space) — the
+      # launcher extraction tolerates both, but the file should look exactly
+      # like a real module write.
+      sed -i "s/\"sha256\": *\"[a-f0-9]*\"/\"sha256\":\"$STG_REAL_SUM\"/" "$STG_DIR/ready.json"
+      # Now upgrade THROUGH the launcher with the staging present: the
+      # chain must consume it (log: "using staged download") and flip the
+      # version WITHOUT any curl of the tarball (log must NOT contain a
+      # second "downloading" line for the artifact). DISPLAY is stripped on
+      # purpose: the launcher's zenity branch hides chain output in its own
+      # log file — the deterministic headless branch prints to THIS capture.
+      STG_UPG_LOG="$(mktemp /tmp/aishell-verify-stg-upg-XXXXXX)"
+      STG_UPG_RC=0
+      env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$STG_HOME" \
+        AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+        timeout 300 "$STG_HOME/.local/bin/aishell" upgrade >"$STG_UPG_LOG" 2>&1 || STG_UPG_RC=$?
+      STG_NEW_VER="$(cat "$STG_APP/resources/aishell-version" 2>/dev/null || true)"
+      if [ "$STG_NEW_VER" != "$STG_OLD_VER" ] && grep -q "using staged download" "$STG_UPG_LOG" \
+         && ! grep -q "downloading .*ai-shell-linux" "$STG_UPG_LOG"; then
+        ok "update: staging — upgrade reused the staged artifact (no second download, $STG_OLD_VER → $STG_NEW_VER)"
+      else
+        bad "update: staging — reuse failed (ver=$STG_NEW_VER staged-line=$(grep -c "using staged" "$STG_UPG_LOG") dl-line=$(grep -c "downloading .*ai-shell-linux" "$STG_UPG_LOG") rc=$STG_UPG_RC)"
+      fi
+      # Staging hygiene: after a successful upgrade, staging must be empty.
+      if [ -z "$(ls -A "$STG_HOME/.aishell-app/.aishell-update/download" 2>/dev/null)" ]; then
+        ok "update: staging — cleaned after successful upgrade"
+      else
+        bad "update: staging — leftovers after upgrade ($(ls "$STG_HOME/.aishell-app/.aishell-update/download" | head -2 | tr '\n' ' '))"
+      fi
+      rm -f "$STG_UPG_LOG"
+    else
+      bad "update: staging — module download failed (rc=$STG_DL_RC, $(tail -2 "$STG_DL_LOG" | head -1))"
+    fi
+    rm -f "$STG_DL_LOG"
+  else
+    bad "update: staging leg — pinned install did not complete"
+  fi
+  rm -rf "$STG_HOME"
+
+  # V-update-lock (settings-update-button, 2026-10-21): two concurrent
+  # upgrade chains — one wins the flock, the loser exits 75 with the
+  # already-running message, install tree intact.
+  LOCK_HOME="$(mktemp -d /tmp/aishell-verify-lock-XXXXXX)"
+  env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$LOCK_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+    AISHELL_CHANNEL="$OLD_CHANNEL" \
+    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  LOCK_APP="$LOCK_HOME/.aishell-app/linux-unpacked"
+  # Worktree launcher overlay (same law as the staging leg above).
+  cp "$HERE/../launcher/aishell" "$LOCK_APP/resources/aishell-launcher/aishell"
+  cp "$HERE/../update/aishell-update.mjs" "$LOCK_APP/resources/aishell-update/aishell-update.mjs"
+  cp "$HERE/../update/update-lib.mjs" "$LOCK_APP/resources/aishell-update/update-lib.mjs" 2>/dev/null || true
+  LOCK_OLD_VER="$(cat "$LOCK_APP/resources/aishell-version" 2>/dev/null || true)"
+  if [ -n "$LOCK_OLD_VER" ]; then
+    LOCK_LOG_A="$(mktemp /tmp/aishell-verify-lock-a-XXXXXX)"
+    LOCK_LOG_B="$(mktemp /tmp/aishell-verify-lock-b-XXXXXX)"
+    # Chain A in the background (no tty → it must not block on the ask;
+    # nothing is running, so no ask fires anyway). Wait until A PROVABLY
+    # holds the lock before starting B — a bare sleep raced the launcher
+    # prologue once (B won the lock, A deferred, both legs misread; found
+    # live 2026-10-21). The probe: flock -n on the same lock file fails
+    # exactly while a holder exists.
+    env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$LOCK_HOME" \
+      AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+      timeout 420 "$LOCK_HOME/.local/bin/aishell" upgrade >"$LOCK_LOG_A" 2>&1 &
+    LOCK_A_PID=$!
+    LOCK_FILE="$LOCK_HOME/.aishell-app/.aishell-update/upgrade.lock"
+    LOCK_HELD=0
+    for _ in $(seq 1 40); do
+      if [ -f "$LOCK_FILE" ] && ! flock -n 9 9>"$LOCK_FILE"; then
+        LOCK_HELD=1
+        break
+      fi
+      sleep 0.5
+    done
+    exec 9>&- 2>/dev/null || true
+    if [ "$LOCK_HELD" != 1 ]; then
+      bad "update: lock — chain A never took the lock within 20s (log: $(tail -1 "$LOCK_LOG_A" | head -c 100))"
+      rm -f "$LOCK_LOG_A" "$LOCK_LOG_B"
+    else
+    # Chain B immediately after: must hit the lock (A holds it for the
+    # whole check+download+install span).
+    LOCK_B_RC=0
+    env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$LOCK_HOME" \
+      AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+      timeout 60 "$LOCK_HOME/.local/bin/aishell" upgrade >"$LOCK_LOG_B" 2>&1 || LOCK_B_RC=$?
+    wait "$LOCK_A_PID" || true
+    LOCK_A_VER="$(cat "$LOCK_APP/resources/aishell-version" 2>/dev/null || true)"
+    if [ "$LOCK_B_RC" = 75 ] && grep -q "升级已在进行" "$LOCK_LOG_B"; then
+      ok "update: lock — second concurrent chain deferred (rc=75, message shown)"
+    else
+      bad "update: lock — second chain did not defer (rc=$LOCK_B_RC: $(tail -1 "$LOCK_LOG_B" | head -c 120))"
+    fi
+    if [ "$LOCK_A_VER" != "$LOCK_OLD_VER" ]; then
+      ok "update: lock — first chain completed the upgrade ($LOCK_OLD_VER → $LOCK_A_VER)"
+    else
+      bad "update: lock — first chain did not complete (ver=$LOCK_A_VER, log: $(tail -2 "$LOCK_LOG_A" | head -1 | head -c 120))"
+    fi
+    fi
+    rm -f "$LOCK_LOG_A" "$LOCK_LOG_B"
+  else
+    bad "update: lock leg — pinned install did not complete"
+  fi
+  rm -rf "$LOCK_HOME"
+
+  # V-update-atomic (settings-update-button, 2026-10-21): a corrupt tarball
+  # mid-upgrade must leave the old tree INTACT (atomic swap: unpack-to-.new
+  # first, swap only on success). The stand-in serves a REAL tarball; we
+  # corrupt the staging after the button-flow download so the upgrade's
+  # unpack reads garbage.
+  ATOM_HOME="$(mktemp -d /tmp/aishell-verify-atom-XXXXXX)"
+  env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$ATOM_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+    AISHELL_CHANNEL="$OLD_CHANNEL" \
+    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  ATOM_APP="$ATOM_HOME/.aishell-app/linux-unpacked"
+  # Worktree launcher overlay (same law as the staging leg above).
+  cp "$HERE/../launcher/aishell" "$ATOM_APP/resources/aishell-launcher/aishell"
+  cp "$HERE/../update/aishell-update.mjs" "$ATOM_APP/resources/aishell-update/aishell-update.mjs"
+  cp "$HERE/../update/update-lib.mjs" "$ATOM_APP/resources/aishell-update/update-lib.mjs" 2>/dev/null || true
+  ATOM_OLD_VER="$(cat "$ATOM_APP/resources/aishell-version" 2>/dev/null || true)"
+  if [ -n "$ATOM_OLD_VER" ]; then
+    ATOM_DL_RC=0
+    env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$ATOM_HOME" \
+      AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+      timeout 300 env ELECTRON_RUN_AS_NODE=1 "$ATOM_APP/@deepseek-aidsh-desktop" \
+      --expose-internals "$ATOM_APP/resources/aishell-update/aishell-update.mjs" \
+      download >/dev/null 2>&1 || ATOM_DL_RC=$?
+    if [ "$ATOM_DL_RC" = 0 ]; then
+      # Corrupt the staged artifact AND poison the sidecar fetch so the
+      # chain's re-verify cannot save it: swap the staged tarball bytes.
+      # The chain re-verifies sha256 against the sidecar and aborts BEFORE
+      # unpack — to exercise the unpack-failure path itself, corrupt the
+      # tarball's STRUCTURE after faking the sidecar match is not possible
+      # without a lying server; instead corrupt the tar.gz header so tar
+      # fails, and patch ready.json's sha256+sidecar is left honest — the
+      # sha256 check fires first. Both paths are wins for this leg's
+      # assertion (old tree intact); the honest one exercises check-gate,
+      # so ALSO run a direct unpack-failure injection: replace tar with a
+      # wrapper that fails mid-extract via PATH.
+      ATOM_UPG_LOG="$(mktemp /tmp/aishell-verify-atom-XXXXXX)"
+      mkdir -p "$ATOM_HOME/fakebin"
+      # Fake tar: argv is `tar -xzf <path> -C <dir>` — the -C target is $4.
+      # The launcher's atomic form calls `tar ... -C "$DIR/linux-unpacked.new"`,
+      # so $4 is the .new dir itself; mkdir -p "$4" mimics the partial state a
+      # mid-unpack failure leaves. Quoted heredoc ('FAKE_TAR') keeps $4 for the
+      # fake script — the outer battery never expands it.
+      cat > "$ATOM_HOME/fakebin/tar" <<'FAKE_TAR'
+#!/bin/sh
+# Simulated mid-unpack failure (disk-full/corruption): create the target
+# dir the way a partial real tar would, then die before completion.
+mkdir -p "$4" 2>/dev/null
+echo "fake-tar: simulated mid-unpack failure" >&2
+exit 1
+FAKE_TAR
+      chmod +x "$ATOM_HOME/fakebin/tar"
+      ATOM_UPG_RC=0
+      env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$ATOM_HOME" \
+        PATH="$ATOM_HOME/fakebin:$PATH" \
+        AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+        timeout 300 "$ATOM_HOME/.local/bin/aishell" upgrade >"$ATOM_UPG_LOG" 2>&1 || ATOM_UPG_RC=$?
+      ATOM_VER_NOW="$(cat "$ATOM_APP/resources/aishell-version" 2>/dev/null || true)"
+      if [ "$ATOM_VER_NOW" = "$ATOM_OLD_VER" ] && [ "$ATOM_UPG_RC" != 0 ] \
+         && [ -x "$ATOM_APP/@deepseek-aidsh-desktop" ]; then
+        ok "update: atomic — mid-unpack failure left the old tree intact (rc=$ATOM_UPG_RC)"
+      else
+        bad "update: atomic — old tree damaged (ver=$ATOM_VER_NOW exe=$([ -x "$ATOM_APP/@deepseek-aidsh-desktop" ] && echo yes || echo no) rc=$ATOM_UPG_RC)"
+      fi
+      if [ ! -d "$ATOM_HOME/.aishell-app/linux-unpacked.new" ]; then
+        ok "update: atomic — no .new residue after failed unpack"
+      else
+        bad "update: atomic — .new residue left behind"
+      fi
+      rm -f "$ATOM_UPG_LOG"
+      rm -rf "$ATOM_HOME/fakebin"
+    else
+      bad "update: atomic leg — module download failed (rc=$ATOM_DL_RC)"
+    fi
+  else
+    bad "update: atomic leg — pinned install did not complete"
+  fi
+  rm -rf "$ATOM_HOME"
 
   rm -rf "$NETCUT_HOME" "$UPDATE_HOME"
   cleanup_standin
