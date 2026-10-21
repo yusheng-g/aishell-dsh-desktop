@@ -133,10 +133,10 @@ index bfa3322a64..e485e69f76 100644
  // AI Shell distribution: claim a single-instance lock key distinct from the
 diff --git a/apps/desktop/src/aishell-update-bridge.ts b/apps/desktop/src/aishell-update-bridge.ts
 new file mode 100644
-index 0000000000..0d2f75a251
+index 0000000000..05c18fdd9b
 --- /dev/null
 +++ b/apps/desktop/src/aishell-update-bridge.ts
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,331 @@
 +/** AI Shell distribution (settings-update-button): the first-party updater drives the official update indicator. */
 +
 +import { spawn } from 'node:child_process'
@@ -392,8 +392,13 @@ index 0000000000..0d2f75a251
 +      const { code } = await handle.promise
 +      this.downloadKill = undefined
 +      if (this.disposed) return
-+      if (code === 0) this.setState({ phase: 'ready', version })
-+      else this.setState(this.failure(new Error(`update module exited ${code ?? 'by signal'}`), 'download'))
++      if (code === 0) {
++        this.setState({ phase: 'ready', version })
++        // Official rhythm: the confirmation opens itself when the download
++        // lands (the official chain's downloadUpdate ends in install()'s
++        // prompt) — the user is already looking at the button they clicked.
++        await this.confirmInstall()
++      } else this.setState(this.failure(new Error(`update module exited ${code ?? 'by signal'}`), 'download'))
 +    } catch (error) {
 +      this.downloadKill = undefined
 +      this.setState(this.failure(error, 'download'))
@@ -465,10 +470,10 @@ index 0000000000..0d2f75a251
 +}
 diff --git a/apps/desktop/tests/aishell-update-bridge.spec.ts b/apps/desktop/tests/aishell-update-bridge.spec.ts
 new file mode 100644
-index 0000000000..4cec49dd03
+index 0000000000..88d922944f
 --- /dev/null
 +++ b/apps/desktop/tests/aishell-update-bridge.spec.ts
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,208 @@
 +/** Bridge unit tests: phase machine, concurrency guards, staging recovery, fail-open. */
 +
 +import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -556,9 +561,13 @@ index 0000000000..4cec49dd03
 +    bridge.open()
 +    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
 +    bridge.open()
-+    await vi.waitFor(() => expect(rec.last.phase).toBe('ready'))
-+    expect(rec.last.version).toBe('0.0.1-alpha.2')
-+    expect(rec.phases()).toEqual(['checking', 'available', 'downloading', 'downloading', 'downloading', 'verifying', 'ready'])
++    // Auto-confirm walks ready → installing; ready must have been observed.
++    await vi.waitFor(() => expect(rec.last.phase).toBe('installing'))
++    expect(rec.phases()).toContain('ready')
++    expect(rec.states[rec.phases().lastIndexOf('ready')]?.version).toBe('0.0.1-alpha.2')
++    // The auto-confirm (official rhythm: the confirmation opens itself
++    // when the download lands) walks on into installing after ready.
++    expect(rec.phases()).toEqual(['checking', 'available', 'downloading', 'downloading', 'downloading', 'verifying', 'ready', 'installing'])
 +    expect(rec.states.find(state => state.phase === 'downloading' && state.percent === 50)).toBeDefined()
 +    bridge.dispose()
 +  })
@@ -611,10 +620,11 @@ index 0000000000..4cec49dd03
 +    bridge.open()
 +    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
 +    bridge.open()
-+    await vi.waitFor(() => expect(rec.last.phase).toBe('ready'))
-+    bridge.open()
++    // Auto-confirm installs on landing; the once-guard must hold against
++    // further clicks (the ready label would re-trigger confirmInstall).
 +    await vi.waitFor(() => expect(rec.last.phase).toBe('installing'))
-+    bridge.open()
++    bridge.open() // second click while installing: swallowed
++    bridge.open() // third click: still swallowed (installSpawned)
 +    expect(platform.launches).toEqual(['/fake/resources/aishell-launcher/aishell'])
 +    expect(rec.phases().filter(phase => phase === 'installing')).toHaveLength(1)
 +    bridge.dispose()
@@ -666,7 +676,7 @@ index 0000000000..4cec49dd03
 +    expect(() => bridge.open()).not.toThrow()
 +    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
 +    bridge.open()
-+    await vi.waitFor(() => expect(rec.last.phase).toBe('ready'))
++    await vi.waitFor(() => expect(rec.last.phase).toBe('installing'))
 +    expect(() => bridge.open()).not.toThrow()
 +    expect(rec.last.phase).toBe('installing')
 +    bridge.dispose()
