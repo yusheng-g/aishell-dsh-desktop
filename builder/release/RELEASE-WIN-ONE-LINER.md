@@ -14,7 +14,11 @@
   obs://aishell/pkg/` must list), Claude Code (Windows native).
 - Three repos side by side under e.g. `C:\Users\<you>\project\`:
   `aishell-dsh-desktop` (branch twb), `aishell-dsh-plugins` (main +
-  `team` remote), `deepseek-harness` (tags fetched).
+  `team` remote), `deepseek-harness` (clone shallow: `git clone --depth
+  1 --branch master ...`; the `dsh-v*` tags live ONLY on the official
+  `deepseek-ai/deepseek-harness` — the Web-Ton fork carries none — so
+  add `upstream` and fetch the pinned tag from there:
+  `git fetch --depth 1 upstream tag dsh-v0.2.1-rc.2`).
 - Global git config done: `core.autocrlf false`, `core.longpaths true`.
 
 ## Prefetch (first build only — China network)
