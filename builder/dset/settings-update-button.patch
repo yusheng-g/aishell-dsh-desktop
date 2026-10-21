@@ -145,7 +145,7 @@ index 0000000000..a738c426f0
 +}
 +
 +/** One NDJSON progress line from the download child's fd 3. */
-+interface AishellProgressLine {
++export interface AishellProgressLine {
 +  readonly received?: number
 +  readonly total?: number
 +  readonly percent?: number
