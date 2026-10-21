@@ -112,6 +112,21 @@ function ensurePayload(args) {
   const preinstallOut = join(HERE, 'payload', 'out', 'aishell-preinstall.mjs')
   let stale = existsSync(manifest) && (!existsSync(preinstallOut)
     || readFileSync(preinstallSrc, 'utf8') !== readFileSync(preinstallOut, 'utf8'))
+  // Target gate: the closure is target-shaped (PLATFORM_FOR_TARGET trims the
+  // keyring native variants per arch), so a manifest generated for another
+  // target must never ride this build — found while wiring the mac-arm64
+  // line: out/ held the mac-x64 closure (darwin-x64 keyring tgz) and this
+  // gate's absence would have shipped an x64 binary inside an arm64 dmg,
+  // detonating at the first keyring call on an M-series machine.
+  if (!stale && existsSync(manifest)) {
+    try {
+      const recordedTarget = JSON.parse(readFileSync(manifest, 'utf8')).target
+      if (recordedTarget !== args.target) {
+        record(`[2/5] payload: closure target ${recordedTarget} ≠ build target ${args.target} — regenerating closure`)
+        stale = true
+      }
+    } catch { /* unreadable manifest → the generic stale regeneration below is the safe path */ }
+  }
   // Pin drift gate: the manifest records every plugin pin's sha256 at
   // generation time (closure.mjs pluginEntries), so comparing each
   // builder/payload/in/*.tgz against it catches a re-pinned input with NO
@@ -340,6 +355,13 @@ function runOfficialChain(args) {
     ELECTRON_MIRROR: process.env.ELECTRON_MIRROR ?? 'https://npmmirror.com/mirrors/electron/',
     COREPACK_NPM_REGISTRY: process.env.COREPACK_NPM_REGISTRY ?? 'https://registry.npmmirror.com',
     DSH_DESKTOP_NPM_REGISTRY: process.env.DSH_DESKTOP_NPM_REGISTRY ?? 'https://registry.npmmirror.com',
+    // D18 cross-build gate: an Intel Mac cutting the mac-arm64 dmg opts the
+    // official chain into the cross mode (host gate + host-node pnpm driver +
+    // target-arch linking + smoke skips — see builder/dset/mac-cross-build.patch).
+    // Explicitly exported by the operator it still wins; on any other host or
+    // target the variable is absent and the official gate fails closed.
+    ...(args.target === 'mac-arm64' && process.platform === 'darwin' && process.arch === 'x64'
+      ? { AISHELL_CROSS_MAC_ARM64: process.env.AISHELL_CROSS_MAC_ARM64 ?? '1' } : {}),
   }
   const result = spawnSync('pnpm', cmd, { cwd: desktop, env, stdio: 'inherit', shell: true })
   if (result.status !== 0) throw new Error(`official chain failed with exit ${result.status}`)
@@ -567,6 +589,152 @@ function swapAsarBrand(args, appDir) {
   // Planned patches, spliced in later at their original offsets.
   const patches = []
 
+  // Rule-driven brand surgery (plan: web CLI branding, 2026-10-20). The
+  // dsh-runtime tree's own CLI surfaces leak the official brand — the web
+  // app's help (`aishell web -h` printed "Usage: dsh --profile web" and
+  // "Serve the DeepSeek Harness browser UI."), the headless app's help, the
+  // outer launcher help (`aishell --help`), and the runtime URL line
+  // (`dsh web: http://…`). The runtime copy IS the asar copy (verified:
+  // `-h` output shows the D13-only --proxy-auth flag; profiles/official-tree
+  // carry no second dsh-web-app). Rules are EXACT-STRING replacements with
+  // per-rule expected counts — never word-boundary regexes: `dsh` inside
+  // package names (@deepseek-ai/dsh-cmdline), import paths, and env-domain
+  // identifiers (DSH_HOME, DSH_WEB_URL — the shell variable the web app
+  // registers into agent bash sessions and the tool catalog documents) is a
+  // functional contract, not brand, and must survive untouched.
+  // `hard: true` rules THROW on 0 occurrences (the leak's main surface —
+  // a silently skipped hard rule is a regression); soft rules log a skip so
+  // --resume-post re-runs over a patched asar stay idempotent, matching the
+  // lib/main.js branch below.
+  const readAsarText = relPath => {
+    const entry = filesystem.getFile(relPath)
+    if (entry === null || entry.unpacked) throw new Error(`brand swap: ${relPath} missing or unpacked`)
+    const offset = parseInt(entry.offset, 10) + base
+    return buf.subarray(offset, offset + entry.size).toString('utf8')
+  }
+  const brandRules = [
+    // dsh-web-app/lib/startup.js — `aishell web -h` surface.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'dsh --profile web', replace: 'aishell web', expect: 8, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'Serve the DeepSeek Harness browser UI.', replace: 'Serve the AI Shell browser UI.', expect: 1, hard: true },
+    // Wildcard-host rejection guidance (plan B, 2026-10-20): '0.0.0.0' is the
+    // first thing a headless user tries; the official error says what NOT to
+    // do but not how to find the address it demands. Append the one-liner
+    // that answers it (same guidance the README pair and the installer's
+    // usage block carry). Append-once: the find-string targets the UNGUIDED
+    // form and the replace adds the guidance, so a re-run over an already
+    // guided file finds 0 and skips (the generic soft-rule skip) — never
+    // appending twice.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'bind one concrete IPv4 or IPv6 address instead`)', replace: 'bind one concrete IPv4 or IPv6 address instead (find this machine\'s: hostname -I, or ip addr)`)', expect: 1, soft: true },
+    // dsh-web-app/lib/index.js — runtime URL line, browser-handoff notice,
+    // plain-HTTP warning, shell-env description, startup-audit label ("dsh web"
+    // is a diagnostics prefix, not a storage key — verified in dsh-app-boot).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'dsh web: ', replace: 'aishell web: ', expect: 3, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'use the dsh web URL printed at startup', replace: 'use the aishell web URL printed at startup', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'Advertised URL of the DeepSeek Harness Web GUI serving this session.', replace: 'Advertised URL of the AI Shell Web GUI serving this session.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'auditStartupEntries(connectionCtx.root, "dsh web"', replace: 'auditStartupEntries(connectionCtx.root, "aishell web"', expect: 1, soft: true },
+    // dsh-headless/lib/startup.js — `aishell headless -h` surface (the outer
+    // help example documents the command, so it is reachable in this dist).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js', find: 'dsh --profile headless', replace: 'aishell headless', expect: 7, hard: true },
+    // dsh/lib/bin.js — outer `aishell --help` + Usage + error prefixes.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'program.name("dsh")', replace: 'program.name("aishell")', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh plugin --profile <name> <pnpm-args...', replace: 'aishell plugin --profile <name> <pnpm-args...', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'description("dsh: boot a DeepSeek Harness profile', replace: 'description("aishell: boot an AI Shell profile', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '(see: dsh --profile <name> --help)', replace: '(see: aishell --profile <name> --help)', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'throw new Error("dsh: no invocation resolved")', replace: 'throw new Error("aishell: no invocation resolved")', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '\\ndsh: warning: could not write startup diagnostics', replace: '\\naishell: warning: could not write startup diagnostics', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'throw new Error(`dsh: unhandled invocation mode', replace: 'throw new Error(`aishell: unhandled invocation mode', expect: 1, soft: true },
+    // HELP_EXAMPLES command prefixes (help "after" text, user-visible).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh web ', replace: 'aishell web ', expect: 2, hard: true },
+    // L41's parenthetical second reference: 'boot the web profile (same as:
+    // dsh --profile web)' — the chain above consumed the leading command.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '(same as: dsh --profile web)', replace: '(same as: aishell web)', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh rescue ', replace: 'aishell rescue ', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh headless ', replace: 'aishell headless ', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh tui ', replace: 'aishell tui ', expect: 2, soft: true },
+    // Count 1, not 2: the Usage template's 'dsh plugin --profile <name>…' is
+    // consumed by the earlier longer rule, so by chain position only the
+    // HELP_EXAMPLES line matches here.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh plugin ', replace: 'aishell plugin ', expect: 1, soft: true },
+    // bin.js doc comments that quote the command line (kept in step with the
+    // strings they describe so future edits don't copy dsh back into user copy).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh --profile tui --resume abc`', replace: '`aishell --profile tui --resume abc`', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh --profile web -h`', replace: '`aishell --profile web -h`', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh <name>` abbreviates `dsh --profile <name>`', replace: '`aishell <name>` abbreviates `aishell --profile <name>`', expect: 1, soft: true },
+  ]
+  const appliedCounts = new Map()
+  // Working text per file: every rule for a file applies to the output of the
+  // previous one (the loop reads the ORIGINAL buffer each time via
+  // readAsarText, so rules must chain on this map, not re-read).
+  const workText = new Map()
+  let brandedAnything = false
+  for (const rule of brandRules) {
+    const before = workText.get(rule.path) ?? readAsarText(rule.path)
+    const occurrences = countOccurrences(before, rule.find)
+    if (occurrences === 0) {
+      // Idempotent re-run (--resume-post over an asar this function already
+      // branded): the find-string is gone. A hard rule at 0 is a SKIP only
+      // when the replacement is present (proof the surgery ran); with the
+      // replacement ALSO absent the base changed the string — that drift
+      // must fail the build, not pass silently.
+      const branded = countOccurrences(before, rule.replace) > 0 || countOccurrences(before, 'aishell web') > 0 || countOccurrences(before, 'program.name("aishell")') > 0
+      if (!rule.hard || !branded) {
+        if (!rule.hard) {
+          record(`  brand: ${rule.path.split('/').pop()} skip (already clean): ${rule.find.slice(0, 50)}`)
+          continue
+        }
+        throw new Error(`brand swap: ${rule.path}: expected ${rule.expect} x ${JSON.stringify(rule.find.slice(0, 60))}, found 0, and the replacement is absent — base string drift, inspect and update the rule table`)
+      }
+      record(`  brand: ${rule.path.split('/').pop()} skip (already branded): ${rule.find.slice(0, 50)}`)
+      continue
+    }
+    if (occurrences !== rule.expect) {
+      // Exact-count contract: a drift in EITHER direction means the base
+      // changed the string — fail the build rather than half-branding.
+      throw new Error(`brand swap: ${rule.path}: expected ${rule.expect} x ${JSON.stringify(rule.find.slice(0, 60))}, found ${occurrences}`)
+    }
+    const after = before.split(rule.find).join(rule.replace)
+    workText.set(rule.path, after)
+    appliedCounts.set(rule.path, (appliedCounts.get(rule.path) ?? 0) + occurrences)
+    brandedAnything = true
+  }
+  // One patch entry per file, built from the fully-chained working text.
+  for (const [path, text] of workText) {
+    const entry = filesystem.getFile(path)
+    patches.push({ path, origOffset: parseInt(entry.offset, 10), origSize: entry.size, content: Buffer.from(text, 'utf8') })
+  }
+  for (const [path, count] of appliedCounts) {
+    record(`  brand: ${path.split('/').pop()} — ${count} strings`)
+  }
+
+  // desktop-runtime.json (design §2.2b): the runtime descriptor records
+  // sha256+bytes of EVERY file in the dsh tree. Production main.js only
+  // reads its structure (no hash verification — verified in the shipped
+  // bundle), but the patched files must stay self-consistent so a future
+  // base that turns verification on, or an upgrade-qualification script,
+  // never sees a stale hash. Refresh each patched dsh-tree entry, then
+  // patch the descriptor itself through the same splice chain.
+  const runtimeDescPath = 'dsh/desktop-runtime.json'
+  const runtimeDescEntry = filesystem.getFile(runtimeDescPath)
+  if (runtimeDescEntry !== null && !runtimeDescEntry.unpacked && appliedCounts.size > 0) {
+    const descriptor = JSON.parse(readAsarText(runtimeDescPath))
+    let refreshed = 0
+    for (const file of descriptor.files ?? []) {
+      const patch = patches.find(p => p.path === `dsh/${file.path}`)
+      if (patch === undefined) continue
+      file.sha256 = createHash('sha256').update(patch.content).digest('hex')
+      file.bytes = patch.content.length
+      refreshed++
+    }
+    const descContent = Buffer.from(`${JSON.stringify(descriptor, undefined, 2)}\n`, 'utf8')
+    // The original descriptor ends with a newline (writeDesktopRuntime uses
+    // the same template); preserve byte shape by matching the original's
+    // trailing-newline convention.
+    const origDesc = readAsarText(runtimeDescPath)
+    const normalized = origDesc.endsWith('\n') ? descContent : Buffer.from(JSON.stringify(descriptor, undefined, 2), 'utf8')
+    patches.push({ path: runtimeDescPath, origOffset: parseInt(runtimeDescEntry.offset, 10), origSize: runtimeDescEntry.size, content: normalized })
+    record(`  brand: desktop-runtime.json — ${refreshed} file hashes refreshed`)
+  }
+
   // 1. Locale brand strings (en + zh tables plus code comments) in lib/main.js.
   // Idempotent: --resume-post can run over an asar this function already
   // patched (0 occurrences left) — skip instead of erroring, so the post-build
@@ -614,6 +782,24 @@ function swapAsarBrand(args, appDir) {
     entry.integrity.hash = blocks.length === 1 && content.length <= BLOCK ? blocks[0] : createHash('sha256').update(content).digest('hex')
     entry.integrity.blocks = blocks
   }
+  // Snapshot every entry's ORIGINAL offset BEFORE the first patch is applied.
+  // The shift loop must compare the snapshotted original — not the entry's
+  // live offset, which earlier iterations of this very loop have already
+  // moved (0.0.1-alpha.34 full build: patches at mixed +/- deltas left
+  // lib/main.js recorded 40 bytes early — its live offset had drifted past a
+  // later patch's origOffset and got shifted twice; the main process died
+  // with a SyntaxError mid-regex at a truncated file head. Proven by
+  // /tmp/asar-splice-repro.mjs: live-offset comparison corrupts a synthetic
+  // 5-file archive, snapshotted comparison reads back clean).
+  const origOffsetOf = new Map()
+  const snapshotOffsets = n => {
+    if (!n.files) return
+    for (const child of Object.values(n.files)) {
+      if (child.offset !== undefined) origOffsetOf.set(child, parseInt(child.offset, 10))
+      snapshotOffsets(child)
+    }
+  }
+  snapshotOffsets(headerObj)
   for (const p of patches) {
     const delta = p.content.length - p.origSize
     setEntrySize(p.path, p.content.length)
@@ -621,7 +807,7 @@ function swapAsarBrand(args, appDir) {
     const walk = n => {
       if (!n.files) return
       for (const child of Object.values(n.files)) {
-        if (child.offset !== undefined && parseInt(child.offset, 10) > p.origOffset) {
+        if (child.offset !== undefined && origOffsetOf.get(child) > p.origOffset) {
           child.offset = String(parseInt(child.offset, 10) + delta)
         }
         walk(child)
@@ -649,7 +835,56 @@ function swapAsarBrand(args, appDir) {
   chunks.push(buf.subarray(lastEnd))
   writeFileSync(asarPath, Buffer.concat(chunks))
   const afterSize = statSync(asarPath).size
-  record(`  brand: asar patched in place (${(beforeSize / 1048576).toFixed(1)} → ${(afterSize / 1048576).toFixed(1)} MB, ${countOccurrences(after, 'AI Shell')} AI Shell strings)`)
+
+  // Post-splice read-back gate (the alpha.34 lesson): counting replacement
+  // hits can NEVER catch an offset bookkeeping error — the brand rule counts
+  // matched, the file sizes matched, yet the directory pointed 40 bytes into
+  // the wrong file. Re-read the patched archive with @electron/asar's own
+  // reader and verify EVERY integrity-carrying entry's bytes at its RECORDED
+  // offset. Files the surgery intentionally rewrote (desktop-runtime.json
+  // keeps a stale integrity by design — its content is refreshed but the
+  // entry's integrity record dates from electron-builder's original stamp)
+  // are exempted; their content correctness is covered by the JSON parse +
+  // hash refresh above.
+  {
+    const reread = readFilesystemSync(asarPath)
+    const rereadBase = 8 + reread.headerSize
+    const rereadBuf = readFileSync(asarPath)
+    const exempt = new Set([runtimeDescPath])
+    const mismatches = []
+    const verifyWalk = (n, prefix) => {
+      if (!n.files) return
+      for (const [name, child] of Object.entries(n.files)) {
+        const path = prefix === '' ? name : `${prefix}/${name}`
+        if (child.offset !== undefined && !child.unpacked && child.integrity !== undefined && !exempt.has(path)) {
+          const off = parseInt(child.offset, 10) + rereadBase
+          const got = createHash('sha256').update(rereadBuf.subarray(off, off + child.size)).digest('hex')
+          if (got !== child.integrity.hash) mismatches.push(path)
+        }
+        verifyWalk(child, path)
+      }
+    }
+    verifyWalk(reread.header, '')
+    if (mismatches.length > 0) {
+      throw new Error(`brand swap: asar read-back gate FAILED — ${mismatches.length} entry(ies) fail their integrity hash at the RECORDED offset (${mismatches.slice(0, 5).join(', ')}${mismatches.length > 5 ? ', …' : ''}); the archive on disk is corrupt, do NOT ship — this is a splice bookkeeping defect, not a packaging flake`)
+    }
+    record(`  brand: asar read-back gate — every integrity-carrying entry verified at its recorded offset (${filesWithIntegrity(reread.header)} entries)`)
+  }
+  record(`  brand: asar patched in place (${(beforeSize / 1048576).toFixed(1)} → ${(afterSize / 1048576).toFixed(1)} MB, ${[...appliedCounts.values()].reduce((a, b) => a + b, 0) + countOccurrences(after, 'AI Shell')} AI Shell strings)`)
+}
+
+/** Count integrity-carrying, non-unpacked entries (read-back gate log line). */
+function filesWithIntegrity(headerNode) {
+  let count = 0
+  const walk = n => {
+    if (!n.files) return
+    for (const child of Object.values(n.files)) {
+      if (child.offset !== undefined && !child.unpacked && child.integrity !== undefined) count++
+      walk(child)
+    }
+  }
+  walk(headerNode)
+  return count
 }
 
 function countOccurrences(haystack, needle) {

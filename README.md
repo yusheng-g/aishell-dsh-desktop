@@ -185,6 +185,12 @@ curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/install.sh | bas
 curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/uninstall.sh | bash
 ```
 
+Headless servers: the installer detects missing Electron runtime libraries
+(the GTK/NSS/ALSA chain a no-desktop image lacks) against the unpacked
+binary and installs them via the host's package manager (apt / dnf / yum).
+With root it just does it; without usable sudo it prints the exact manual
+command instead — the install itself still completes.
+
 ## The `aishell` command (CLI form)
 
 The `aishell` command on PATH is the **CLI entry** (plan §1.5, route A5) —
@@ -205,6 +211,64 @@ Port behavior: `aishell web` serves on an OS-assigned free port by default
 uses — so it never collides with a native dsh sandbox or anything else on
 the official 3080 default; the actual URL is printed on startup). An
 explicit `--port N` is always respected.
+
+### Headless and remote use (servers, ECS, SSH)
+
+`aishell web` needs no desktop — it is a plain HTTP server. The flags
+below are the official web profile's own startup flags, passed through
+by the launcher unchanged (see `aishell web -h` for the full list):
+
+- `--no-open` — never try to launch a browser (the sensible default on a
+  headless box; over SSH the web app already skips the browser on its own)
+- `--host <ip>` — bind one concrete local interface address instead of
+  127.0.0.1. `0.0.0.0` is **rejected on purpose** upstream (it would
+  expose remote code execution to the whole network) — always name a
+  specific address (find yours: `hostname -I`, or `ip addr`)
+- `--port <n>` — fixed port instead of the OS-assigned one
+- `--trusted-host <authority>` — admit a non-loopback authority (host or
+  host:port, repeatable) at the `/api` browser-trust fence; needed when
+  you reach the server through anything other than its bind IP/loopback
+- `--tls-cert <file>` + `--tls-key <file>` — serve HTTPS with your own
+  certificate chain and (unencrypted) private key; both must be given
+  together
+- `--public-url <url>` — advertise a different root (e.g. behind a
+  prefix-stripping HTTPS reverse proxy)
+
+**Option 1 — SSH port forward (recommended).** Zero new flags, zero extra
+exposure: the server keeps binding loopback, and you tunnel it home.
+
+```bash
+# on your laptop:
+ssh -L 8080:127.0.0.1:8080 root@<server>
+# on the server:
+aishell web --no-open --port 8080
+# then open, on the laptop, the URL the server printed:
+#   http://127.0.0.1:8080/?token=…
+```
+
+**Option 2 — direct bind on a server interface.** For LAN/VM access where
+an SSH tunnel is impractical. The `--host` value is the machine's own LAN
+address — one line finds it: `hostname -I` (or `ip addr`). On a cloud
+server that is the internal address the public IP maps to: bind the LAN
+address, and hand the public one to `--public-url` / `--trusted-host` —
+the printed URL is then the public, directly-openable one. The startup URL
+carries the token; the plain-HTTP warning the app prints on non-loopback
+binds is real — prefer TLS whenever the network is not fully trusted.
+
+```bash
+# LAN (hostname -I printed 10.0.0.7):
+aishell web --no-open --host 10.0.0.7 --port 8080 --trusted-host 10.0.0.7:8080
+# cloud server, public IP, no proxy (hostname -I printed 192.168.0.151;
+# the app prints http://120.46.149.9:8080/?token=… — paste-ready):
+aishell web --no-open --host 192.168.0.151 --port 8080 \
+  --public-url http://120.46.149.9:8080/ --trusted-host 120.46.149.9
+# HTTPS variant (your own certificate; behind a proxy or domain):
+aishell web --no-open --host 10.0.0.7 --port 8080 \
+  --public-url https://app.example/ui/ --trusted-host app.example \
+  --tls-cert ./server-chain.pem --tls-key ./server-key.pem
+```
+
+The same flags serve the proxy-auth scenario described next.
 
 ### Proxy environments (optional)
 

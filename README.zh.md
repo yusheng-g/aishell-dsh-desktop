@@ -165,6 +165,11 @@ curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/install.sh | bas
 curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/uninstall.sh | bash
 ```
 
+无桌面服务器:安装器会对照解压后的二进制检测缺失的 Electron 运行库
+(无桌面镜像普遍缺的 GTK/NSS/ALSA 链),并用系统包管理器(apt / dnf /
+yum)自动补装。有 root 直接装;没有可用 sudo 时打印精确的手工安装命令,
+安装本身照常完成。
+
 ## `aishell` 命令(CLI 形态)
 
 PATH 上的 `aishell` 命令是 **CLI 入口**(方案 §1.5,路线 A5)——与官方
@@ -181,6 +186,60 @@ aishell plugin --profile web add <包名>   # 官方 plugin 子命令(转发给 
 端口行为:`aishell web` 默认用系统随机空闲端口(启动器注入 `--port 0`——
 与桌面形态同款机制——因此不会与同机的 dsh 沙箱或官方默认 3080 端口上的
 任何服务相撞;实际地址在启动时打印)。用户显式传 `--port N` 时始终尊重。
+
+### 无桌面与远程使用(服务器、ECS、SSH)
+
+`aishell web` 不需要桌面环境——它就是个普通 HTTP 服务。下面这些是官方
+web profile 自己的启动参数,启动器原样透传(完整列表看 `aishell web -h`):
+
+- `--no-open` —— 不尝试打开浏览器(无桌面机器上的合理默认;SSH 下
+  web 应用本来也会自动跳过浏览器)
+- `--host <ip>` —— 绑定本机某块网卡的地址,而不是默认的 127.0.0.1。
+  `0.0.0.0` 会被**上游故意拒绝**(等于把远程代码执行暴露给整个网络)——
+  永远写具体地址(查本机地址一行命令:`hostname -I`,或 `ip addr`)
+- `--port <n>` —— 固定端口,不用系统随机分配的
+- `--trusted-host <权威>` —— 在 /api 浏览器信任围栏里放行一个非回环
+  authority(写 host 或 host:port,可重复);通过绑定 IP/回环以外的
+  途径访问服务时需要
+- `--tls-cert <文件>` + `--tls-key <文件>` —— 用自己的证书链和(未加密
+  的)私钥起 HTTPS;两个必须成对给出
+- `--public-url <url>` —— 对外通告另一个根地址(比如在前缀剥离的
+  HTTPS 反向代理后面)
+
+**方式一 —— SSH 端口转发(推荐)。** 零新参数、零额外暴露:服务端
+仍然只绑回环,你把它隧道回本地。
+
+```bash
+# 在你的笔记本上:
+ssh -L 8080:127.0.0.1:8080 root@<服务器>
+# 在服务器上:
+aishell web --no-open --port 8080
+# 然后在笔记本浏览器打开服务器打印的 URL:
+#   http://127.0.0.1:8080/?token=…
+```
+
+**方式二 —— 服务器网卡直绑。** 适用于 SSH 隧道不便的局域网/虚拟机
+场景。`--host` 填机器自己的内网地址——一行命令可查:`hostname -I`
+(或 `ip addr`)。云服务器上,这个内网地址就是公网 IP 背后映射到的
+那个地址:**绑内网地址,把公网地址交给 `--public-url` /
+`--trusted-host`**——这样程序打印出来的 URL 就是公网、可直接打开的
+形态。启动 URL 里带 token;非回环绑定时应用打印的明文 HTTP 警告是
+认真的——网络不完全可信时务必上 TLS。
+
+```bash
+# 局域网(hostname -I 查到 10.0.0.7):
+aishell web --no-open --host 10.0.0.7 --port 8080 --trusted-host 10.0.0.7:8080
+# 云服务器公网直连,无代理(hostname -I 查到 192.168.0.151;
+# 程序打印 http://120.46.149.9:8080/?token=…,直接复制可用):
+aishell web --no-open --host 192.168.0.151 --port 8080 \
+  --public-url http://120.46.149.9:8080/ --trusted-host 120.46.149.9
+# HTTPS 变体(自有证书;经代理或域名):
+aishell web --no-open --host 10.0.0.7 --port 8080 \
+  --public-url https://app.example/ui/ --trusted-host app.example \
+  --tls-cert ./server-chain.pem --tls-key ./server-key.pem
+```
+
+同样的这组参数也服务于下面描述的 proxy-auth 场景。
 
 ### 代理环境(可选)
 

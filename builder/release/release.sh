@@ -54,6 +54,9 @@ Subcommands:
                                  (version-identity-only change). Operator's assertion.
                         --full   full chain (~45 min) — the default, the safe lane.
                         --force  wipe an existing builder/out/<V> before rebuilding.
+                        --tag    create the release tag v<V> at HEAD (release-tag law:
+                                 a build without its tag is refused; this satisfies it
+                                 in the same command).
   battery <V>           Stand up the /tmp OBS-shaped stand-in, run verify.sh --update
                         PLUS the preserved-HOME upgrade leg (--previous auto-detected
                         from builder/out's prior version; base-upgrade-law §2).
@@ -106,6 +109,7 @@ FORCE=0
 YES=0
 SKIP_BATTERY=0
 SKIP_UPGRADE_LEG=0
+TAGOPT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -119,6 +123,7 @@ while [ $# -gt 0 ]; do
     --full) FAST=0; shift ;;
     --force) FORCE=1; shift ;;
     --yes) YES=1; shift ;;
+    --tag) TAGOPT=1; shift ;;
     --skip-battery) SKIP_BATTERY=1; shift ;;
     --skip-upgrade-leg) SKIP_UPGRADE_LEG=1; shift ;;
     -h|--help) usage; exit 2 ;;
@@ -143,6 +148,7 @@ esac
 if [ "$CMD" != build ] && [ "$CMD" != all ]; then
   [ "$FORCE" = 0 ] || { echo "error: --force only applies to build (and all, passed through)" >&2; usage; exit 2; }
   [ "$FAST" = 0 ] || { echo "error: --fast only applies to build (and all, passed through)" >&2; usage; exit 2; }
+  [ "$TAGOPT" = 0 ] || { echo "error: --tag only applies to build (and all, passed through)" >&2; usage; exit 2; }
 fi
 
 semver_shaped() {
@@ -358,6 +364,70 @@ cmd_check() {
     fail "9. spec two-copy sync DRIFTED — run builder/release/spec-sync.sh for the exact files; fix BOTH copies in one commit (AGENTS.md sync law)"
   fi
 
+  # 10. Plugins-repo team-line sync + pin freshness (the 0.0.6 incident,
+  #     2026-10-20): the build machine's plugins checkout fetched only its
+  #     origin (Web-Ton fork) while three commits — including the 0.0.6 bump
+  #     — sat on team/main (yusheng-g), merged an hour before the build. The
+  #     alpha.34 cut silently baked the stale 0.0.5 plugin set, was caught by
+  #     the user, and forced a same-day re-cut. The law this gate enforces:
+  #     BEFORE building, the plugins repo's local main must contain
+  #     team/main's HEAD (fetch it right here — never trust the last fetch),
+  #     and every plugin tgz pinned in builder/payload/in/ must match the
+  #     version team/main declares for that package (a synced branch with a
+  #     stale pin is the same incident one layer deeper).
+  local plugins_repo="$DIST_REPO/../aishell-dsh-plugins"
+  if [ ! -d "$plugins_repo/.git" ]; then
+    fail "10. plugins repo missing at $plugins_repo — clone yusheng-g/aishell-dsh-plugins beside the dist repo (docs/arm64-build-guide.md layout)"
+  elif ! git -C "$plugins_repo" remote | grep -qx team; then
+    fail "10. plugins repo has no 'team' remote — add it: git remote add team https://github.com/yusheng-g/aishell-dsh-plugins.git (the merge authority is team/main, not the fork)"
+  else
+    local fetch_out
+    if ! fetch_out="$(git -C "$plugins_repo" -c http.proxy= -c https.proxy= fetch team 2>&1)"; then
+      fail "10. plugins repo: git fetch team failed — $fetch_out (network down? fix before building; NEVER build on a stale checkout)"
+    else
+      local team_head local_behind
+      team_head="$(git -C "$plugins_repo" rev-parse --short team/main)"
+      local_behind="$(git -C "$plugins_repo" rev-list --count main..team/main)"
+      if [ "$local_behind" != 0 ]; then
+        fail "10. plugins repo: local main is $local_behind commit(s) BEHIND team/main ($team_head) — run: cd $plugins_repo && git merge --ff-only team/main (then re-pack + re-pin per PAYLOAD-IN.md if versions changed); NEVER build on a stale checkout (the 0.0.6 incident baked 0.0.5 into alpha.34)"
+      else
+        pass "10. plugins repo: local main == team/main ($team_head)"
+        # Pin freshness: every pinned plugin tgz's version must equal what
+        # team/main declares for that package. The version lives in the tgz
+        # filename (the dist convention) AND inside package/package.json;
+        # read it from the archive (the bytes actually shipped).
+        local pin_bad=0 pin pkg_dir pkg_name declared pinned
+        for pin in "$DIST_REPO"/builder/payload/in/huaweidevtools-*.tgz; do
+          [ -e "$pin" ] || continue
+          pinned="$(basename "$pin" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-a-z0-9.]*\.tgz' | sed 's/\.tgz$//')"
+          # Skip the MCP server: it is pinned to npm's latest FORMAL release,
+          # not to the plugins repo's version line (PAYLOAD-IN.md policy).
+          case "$(basename "$pin")" in mcp-*) continue ;; esac
+          # Map the dist tgz name back to the plugins repo's package dir.
+          case "$(basename "$pin")" in
+            *aishell-dsh-base-*)                     pkg_dir=aishell-base ;;
+            *aishell-dsh-brand-*)                    pkg_dir=aishell-brand ;;
+            *aishell-dsh-client-credentials-*)       pkg_dir=aishell-credentials ;;
+            *aishell-dsh-credentials-store-*)        pkg_dir=credentials-store ;;
+            *aishell-dsh-huaweicloud-docs-*)         pkg_dir=aishell-huaweicloud-docs ;;
+            *aishell-dsh-llm-*)                      pkg_dir=aishell-llm ;;
+            *aishell-dsh-ops-deploy-*)               pkg_dir=aishell-ops-deploy ;;
+            *) continue ;;
+          esac
+          declared="$(git -C "$plugins_repo" show team/main:packages/$pkg_dir/package.json 2>/dev/null | grep -m1 '"version"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-.a-z0-9]*' | tr -d '"')"
+          if [ -z "$declared" ]; then
+            fail "10. plugins pin: $(basename "$pin") — package packages/$pkg_dir not found on team/main (repo layout changed? update this gate's name map)"
+            pin_bad=1
+          elif [ "$pinned" != "$declared" ]; then
+            fail "10. plugins pin STALE: $(basename "$pin") but team/main declares $declared for packages/$pkg_dir — re-pack from the plugins repo and re-pin per PAYLOAD-IN.md refresh procedure"
+            pin_bad=1
+          fi
+        done
+        [ "$pin_bad" = 0 ] && pass "10. plugins pins: every in/ tgz version == team/main declaration (MCP server follows npm, not the repo line)"
+      fi
+    fi
+  fi
+
   echo "== check summary: $CHECK_FAILS failed =="
   [ "$CHECK_FAILS" = 0 ] || return 1
   return 0
@@ -410,6 +480,43 @@ cmd_build() {
   local tar_name out_dir
   tar_name="$(artifact_name "$TARGET")"
   out_dir="$DIST_REPO/builder/out/$V"
+
+  # Release tag gate (owner decision 2026-10-21): every built version MUST
+  # carry a dist tag on the repo HEAD that built it — the tag is the only
+  # durable record of WHICH commit produced the bytes on the channel
+  # (asked after the alpha.34 marathon: "which commit shipped?"). The gate
+  # runs at build entry, BEFORE any work: no tag, no build. Tag shape:
+  # v<V> (e.g. v0.0.1-alpha.34), annotated, on the CURRENT HEAD, and it
+  # must not point at some other commit (a stale tag from an aborted
+  # attempt). Pushing to the remotes stays the operator's explicit act —
+  # the gate only demands the local tag exists and is honest.
+  # --tag: create it right here (shorthand for the one-liner below), so a
+  # release session stays "one command" when the operator intends exactly
+  # this HEAD as the release commit.
+  local dist_tag="v$V"
+  if [ "$TAGOPT" = 1 ]; then
+    if git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1 \
+       && [ "$(git -C "$DIST_REPO" rev-parse "$dist_tag^{commit}")" != "$(git -C "$DIST_REPO" rev-parse HEAD)" ]; then
+      echo "error: tag $dist_tag exists but points at a different commit — inspect before re-tagging (git tag -d $dist_tag && git tag -a $dist_tag)" >&2
+      return 1
+    fi
+    if ! git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1; then
+      git -C "$DIST_REPO" tag -a "$dist_tag" -m "dist release $V (${TARGET})" \
+        || { echo "error: git tag -a $dist_tag failed" >&2; return 1; }
+      echo "build: tagged $dist_tag at HEAD $(git -C "$DIST_REPO" rev-parse --short HEAD)"
+    fi
+  fi
+  if ! git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1; then
+    echo "error: release tag $dist_tag does not exist — tag the commit you are building from FIRST:" >&2
+    echo "  git tag -a $dist_tag -m 'dist release $V'   # then: git push origin $dist_tag && git push upstream $dist_tag" >&2
+    echo "  (or pass --tag to create it at HEAD in this run)" >&2
+    return 1
+  fi
+  if [ "$(git -C "$DIST_REPO" rev-parse "$dist_tag^{commit}")" != "$(git -C "$DIST_REPO" rev-parse HEAD)" ]; then
+    echo "error: release tag $dist_tag points at $(git -C "$DIST_REPO" rev-parse --short "$dist_tag^{commit}") but HEAD is $(git -C "$DIST_REPO" rev-parse --short HEAD) — build from the tagged commit (checkout $dist_tag) or re-tag the current HEAD (git tag -d $dist_tag && git tag -a $dist_tag)" >&2
+    return 1
+  fi
+  echo "build: release tag $dist_tag @ $(git -C "$DIST_REPO" rev-parse --short HEAD) ✓"
 
   # Re-building the same version requires an explicit wipe.
   if [ -f "$out_dir/$tar_name" ]; then
@@ -808,10 +915,12 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
   # the exact version number.
   if [ "$YES" != 1 ]; then
     if [ -t 0 ]; then
-      echo "publish: will upload to $OBS_BUCKET (public-read):"
-      local f d
-      for f in "$tar_name" "$tar_name.sha256" update.json; do
-        for d in "$V" latest; do echo "  $OBS_BUCKET/$d/$f"; done
+      echo "publish: will upload to $OBS_BUCKET (public-read) — OWN TARGET ONLY ($TARGET; other platforms' files are never touched):"
+      local d
+      for d in "$V" latest; do
+        echo "  $OBS_BUCKET/$d/$tar_name"
+        echo "  $OBS_BUCKET/$d/$tar_name.sha256"
+        echo "  $OBS_BUCKET/$d/update.json"
       done
       printf 'Type "%s" to confirm: ' "$V"
       local confirm=""
@@ -841,23 +950,46 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
   # half-uploaded release must NEVER pass silently (real incident: a cp run
   # from a relative path failed entirely, zero successes, zero errors loud).
   # Absolute source paths throughout (same incident class).
-  local up_ok=0 up_fail=0 f d
-  for f in "$tar_name" "$tar_name.sha256" update.json; do
-    for d in "$V" latest; do
-      # -threshold raises the multipart cutoff above the artifact size:
-      # hcloud's multipart channel does NOT carry the -acl header on the
-      # InitiateMultipartUpload call, so the bucket's Deny-non-public-read
-      # policy (2026-10-19) rejects >50MB uploads with 403 while the
-      # single-request path passes. 400MB covers every artifact this line
-      # ships (largest ~360MB); if artifacts ever exceed it, raise this.
-      if hcloud obs cp "$out_dir/$f" "$OBS_BUCKET/$d/$f" -f -acl=public-read -threshold=419430400 >/dev/null 2>&1; then
-        up_ok=$((up_ok + 1))
-        echo "  uploaded $OBS_BUCKET/$d/$f"
-      else
-        up_fail=$((up_fail + 1))
-        echo "FAIL: upload $OBS_BUCKET/$d/$f (source $out_dir/$f)" >&2
-      fi
-    done
+  #
+  # OWN-TARGET LAW (owner decision 2026-10-20, the alpha.34 arm64 incident):
+  # a publisher uploads ONLY its own target's tar + sidecar plus the (merged)
+  # feed — NEVER another platform's artifact files. The merged feed carries
+  # every arch's entries, so the channel stays coherent; but re-uploading
+  # someone else's tar from a machine that does not hold that artifact's
+  # bytes (a "helpful" refresh of a file seen as stale) is exactly how the
+  # alpha.34 latest/ ended up advertising the NEW x64 sha over the OLD x64
+  # bytes: the arm64 publisher merged the feed, was interrupted before
+  # uploading the x64 tar it did not own, and left bytes/sha inconsistent.
+  # Publish your own build; leave every other file you did not build alone.
+  local up_ok=0 up_fail=0 d
+  for d in "$V" latest; do
+    # -threshold raises the multipart cutoff above the artifact size:
+    # hcloud's multipart channel does NOT carry the -acl header on the
+    # InitiateMultipartUpload call, so the bucket's Deny-non-public-read
+    # policy (2026-10-19) rejects >50MB uploads with 403 while the
+    # single-request path passes. 400MB covers every artifact this line
+    # ships (largest ~360MB); if artifacts ever exceed it, raise this.
+    if hcloud obs cp "$out_dir/$tar_name" "$OBS_BUCKET/$d/$tar_name" -f -acl=public-read -threshold=419430400 >/dev/null 2>&1; then
+      up_ok=$((up_ok + 1))
+      echo "  uploaded $OBS_BUCKET/$d/$tar_name"
+    else
+      up_fail=$((up_fail + 1))
+      echo "FAIL: upload $OBS_BUCKET/$d/$tar_name (source $out_dir/$tar_name)" >&2
+    fi
+    if hcloud obs cp "$out_dir/$tar_name.sha256" "$OBS_BUCKET/$d/$tar_name.sha256" -f -acl=public-read >/dev/null 2>&1; then
+      up_ok=$((up_ok + 1))
+      echo "  uploaded $OBS_BUCKET/$d/$tar_name.sha256"
+    else
+      up_fail=$((up_fail + 1))
+      echo "FAIL: upload $OBS_BUCKET/$d/$tar_name.sha256 (source $out_dir/$tar_name.sha256)" >&2
+    fi
+    if hcloud obs cp "$out_dir/update.json" "$OBS_BUCKET/$d/update.json" -f -acl=public-read >/dev/null 2>&1; then
+      up_ok=$((up_ok + 1))
+      echo "  uploaded $OBS_BUCKET/$d/update.json"
+    else
+      up_fail=$((up_fail + 1))
+      echo "FAIL: upload $OBS_BUCKET/$d/update.json (source $out_dir/update.json)" >&2
+    fi
   done
   if [ "$up_fail" != 0 ]; then
     echo "publish: $up_fail of $((up_ok + up_fail)) uploads FAILED — aborting BEFORE any feed flip; the channel is only as uniform as its last complete sweep" >&2
@@ -882,6 +1014,38 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
   # unswept (the stranded-pins incident class, live-proven 2026-10-18).
   (cd "$DIST_REPO" && bash builder/release/refresh-feeds.sh "$V") \
     || { echo "FAIL: refresh-feeds.sh exited non-zero — feed sweep incomplete; rerun publish (idempotent) after fixing" >&2; return 1; }
+
+  # Cross-target sha coherence gate (the alpha.34 arm64 incident's blind
+  # spot): the own-target pull-back above verifies the bytes THIS machine
+  # uploaded, but the merged feed advertises OTHER platforms' targets too,
+  # and nothing checked those against what actually sits in latest/. The
+  # incident: the arm64 publisher merged the new x64 sha into the feed, was
+  # interrupted before uploading the x64 tar (a file it did not own), and
+  # left latest/ advertising the new sha over the old bytes — every x64
+  # user's next update would fail checksum. The gate: for EVERY target the
+  # feed carries, the remote sidecar under latest/ must carry the SAME sha
+  # as the feed entry. We do not hold those bytes (own-target law) and do
+  # not re-download them (size); the sidecar-vs-feed match catches the
+  # bytes/sha split exactly, at a cost of one small GET per target.
+  local cross_t cross_bad=0
+  for cross_t in $(python3 -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1])).get("targets", {}))))' "$feed" 2>/dev/null); do
+    local cross_name cross_feedsha cross_sc cross_code
+    cross_name="$(artifact_name "$cross_t")" || { echo "FAIL: cross-target gate: feed carries unknown target '$cross_t'" >&2; cross_bad=1; continue; }
+    cross_feedsha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["targets"][sys.argv[2]]["sha256"])' "$feed" "$cross_t")"
+    cross_code="$(curl -sS --max-time 30 -o /tmp/aishell-cross-sc -w '%{http_code}' "$OBS_PUBLIC/latest/$cross_name.sha256" 2>/dev/null)" || cross_code=000
+    if [ "$cross_code" != 200 ]; then
+      echo "FAIL: cross-target gate: latest/$cross_name.sha256 HTTP $cross_code — feed advertises '$cross_t' but the sidecar is missing (half-published state)" >&2
+      cross_bad=1; continue
+    fi
+    cross_sc="$(cut -d' ' -f1 /tmp/aishell-cross-sc)"
+    if [ "$cross_sc" != "$cross_feedsha" ]; then
+      echo "FAIL: cross-target gate: latest/$cross_name sidecar '$cross_sc' != feed sha '$cross_feedsha' — the channel advertises bytes it does not carry (the alpha.34 arm64 incident class); fix by uploading $cross_t's artifact from the machine that built it" >&2
+      cross_bad=1
+    fi
+  done
+  rm -f /tmp/aishell-cross-sc
+  [ "$cross_bad" = 0 ] || return 1
+  echo "  cross-target gate: every feed target's sha matches its latest/ sidecar"
 
   # Idempotence note: fixed filenames + OBS overwrite semantics mean a
   # re-run re-cps the same objects and re-sweeps the feeds — no duplicates,
@@ -950,6 +1114,7 @@ cmd_all() {
   local build_args=(build "$V" --target "$TARGET")
   [ "$FORCE" = 1 ] && build_args+=(--force)
   [ "$FAST" = 1 ] && build_args+=(--fast)
+  [ "$TAGOPT" = 1 ] && build_args+=(--tag)
   local publish_args=(publish "$V" --target "$TARGET")
   [ "$YES" = 1 ] && publish_args+=(--yes)
 

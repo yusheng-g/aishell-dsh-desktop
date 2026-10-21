@@ -1,0 +1,175 @@
+diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
+index fa9784f977..a05e08a22e 100644
+--- a/apps/desktop/scripts/package-target.ts
++++ b/apps/desktop/scripts/package-target.ts
+@@ -198,7 +198,19 @@ export function resolveDesktopPackageTarget(
+     throw new Error(`desktop package: ${name} requires a macOS build host`)
+   }
+   if (name === 'mac-arm64' && hostArch !== 'arm64') {
+-    throw new Error('desktop package: mac-arm64 requires an Apple Silicon build host')
++    // D18 cross-build gate: an Intel Mac may cut a mac-arm64 dmg when the
++    // builder opts in. The official native-host rule exists because the
++    // packaged smokes execute the target-arch binary (skipped on cross,
++    // prepare-dsh/smoke-packaged-runtime) and pnpm links optional platform
++    // packages for the host arch (the runtime project gets
++    // supportedArchitectures in pnpm-workspace.yaml). The artifact leaves
++    // the build machine without ever having executed — acceptance must run
++    // on Apple Silicon before any release.
++    if (hostPlatform === 'darwin' && hostArch === 'x64' && process.env.AISHELL_CROSS_MAC_ARM64 === '1') {
++      console.warn('desktop package: mac-arm64 cross-build from an Intel host (AISHELL_CROSS_MAC_ARM64=1) — packaged smokes are skipped, acceptance must run on Apple Silicon before release')
++    } else {
++      throw new Error('desktop package: mac-arm64 requires an Apple Silicon build host (Intel cross-build: set AISHELL_CROSS_MAC_ARM64=1)')
++    }
+   }
+   if (name === 'mac-x64' && hostArch !== 'arm64' && hostArch !== 'x64') {
+     throw new Error('desktop package: mac-x64 requires an Intel Mac or Apple Silicon with Rosetta')
+diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
+index e6b87ccea6..ab2482623f 100644
+--- a/apps/desktop/scripts/prepare-dsh.ts
++++ b/apps/desktop/scripts/prepare-dsh.ts
+@@ -45,6 +45,10 @@ const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
+ const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
+ const NODE = join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
+ const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
++// D18 cross-build: the target's arch (mac-arm64 on an Intel host). Every
++// target-arch binary execution below is rerouted or skipped when set.
++const TARGET_ARCH = desktopTargetPlatform(resolveDesktopBuildTarget()).arch
++const CROSS_ARCH = TARGET_ARCH !== process.arch
+ 
+ function manifestVersion(path: string, subject: string): string {
+   const manifest = JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }
+@@ -77,7 +81,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
+     const userConfig = join(config, 'npmrc')
+     mkdirSync(config, { recursive: true })
+     writeFileSync(userConfig, '')
+-    const child = spawn(NODE, [
++    const child = spawn(CROSS_ARCH ? process.execPath : NODE, [
+       '--expose-internals',
+       PNPM,
+       `--config.registry=${registry}`,
+@@ -95,7 +99,17 @@ function runPnpm(args: readonly string[]): Promise<void> {
+         NPM_CONFIG_REGISTRY: registry,
+         NPM_CONFIG_STORE_DIR: STORE_ROOT,
+         NPM_CONFIG_USERCONFIG: userConfig,
+-        ...desktopNodeEnvironment(NODE, join(RUNTIME_ROOT, 'bin'), {}),
++        // D18 cross-build: install-time scripts (node-pty's prebuild, koffi's
++        // cnoke) resolve `node` through the runtime/bin shim, which execs
++        // $DSH_DESKTOP_NODE_EXECUTABLE — the TARGET-arch Electron on cross,
++        // and `Bad CPU type` aborts the frozen install (third cross run).
++        // The host node drives them instead. Their products never enter the
++        // artifact: the load paths are the arch-variant packages themselves
++        // (node-pty prebuilds/<plat>-<arch>/, @koromix/koffi-<plat>-<arch>/),
++        // linked by supportedArchitectures and trimmed to the target by the
++        // materialize filter — the packages' root build outputs are excluded
++        // by the same file policy on native builds.
++        ...desktopNodeEnvironment(CROSS_ARCH ? process.execPath : NODE, join(RUNTIME_ROOT, 'bin'), {}),
+         PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
+         XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
+         XDG_CONFIG_HOME: config,
+@@ -131,6 +145,27 @@ async function main(): Promise<void> {
+       readFileSync(join(BUILD_ROOT, 'pnpm-lock.yaml'), 'utf8'),
+       readDesktopCorePackageSet(BUILD_ROOT, release.version),
+     )
++    if (CROSS_ARCH) {
++      // D18 cross-build: pnpm links optional platform packages for the HOST
++      // arch only, and this project's node_modules is what the materialize
++      // step copies into the artifact — without the target arch linked the
++      // arm64 tree ships without its native variants (sharp, koffi,
++      // sherpa-onnx, node-addon-*, libreoffice-kit) and the office-engine
++      // prebuilds check below fails. pnpm 11 reads supportedArchitectures
++      // from pnpm-workspace.yaml only — a .npmrc is ignored (verified
++      // 2026-10-20 against the plugins repo). APPEND, never overwrite: this
++      // yaml already carries the staged patchedDependencies and overrides
++      // (prepareRuntimePatches) — rev2's bare-settings rewrite dropped them,
++      // the lockfile came out patchless, and the patch-hash verify failed
++      // (second cross run). The setting lands AFTER the lockfile
++      // verifications so they see the exact official lockfile;
++      // --frozen-lockfile then links both arches — lockfiles are
++      // arch-complete by default (the plugins repo's pre-setting lockfile
++      // already records every platform variant, and a frozen install with
++      // the setting widened re-links without drift, verified 2026-10-20).
++      const settings = join(BUILD_ROOT, 'pnpm-workspace.yaml')
++      writeFileSync(settings, `${readFileSync(settings, 'utf8')}\nsupportedArchitectures:\n  os:\n    - ${process.platform}\n  cpu:\n    - ${process.arch}\n    - ${TARGET_ARCH}\n`)
++    }
+     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:install', () => runPnpm(['install', '--prod', '--frozen-lockfile', '--trust-lockfile']))
+     const packageSet = readDesktopCorePackageSet(BUILD_ROOT, release.version)
+     const targetName = resolveDesktopBuildTarget()
+@@ -167,7 +202,15 @@ async function main(): Promise<void> {
+     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:write-descriptor', async () => writeDesktopRuntime(DSH_OUTPUT_ROOT, release, packageSet.packages.map(entry => entry.name), target))
+     const descriptor = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:verify-before-smoke', () => verifyDesktopRuntime(DSH_OUTPUT_ROOT, release.version, target))
+     if (!process.argv.includes('--defer-runtime-smoke')) {
+-      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:smoke', () => smokePreparedRuntime(DSH_OUTPUT_ROOT, NODE, RUNTIME_ROOT, descriptor))
++      if (CROSS_ARCH) {
++        // D18 cross-build: the packaged runtime is the TARGET arch and
++        // cannot execute on this host — skip the execution smoke, keep the
++        // structural verify below. The artifact must be acceptance-run on a
++        // native machine before release.
++        console.warn(`desktop runtime: runtime smoke skipped — the packaged runtime is ${TARGET_ARCH} and cannot execute on this ${process.arch} host (cross-build); acceptance must run on a native machine`)
++      } else {
++        await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:smoke', () => smokePreparedRuntime(DSH_OUTPUT_ROOT, NODE, RUNTIME_ROOT, descriptor))
++      }
+       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:verify-after-smoke', () => verifyDesktopRuntime(DSH_OUTPUT_ROOT, release.version, target))
+     }
+   } catch (error) {
+diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
+index 99cca49faf..ea46b204f8 100644
+--- a/apps/desktop/scripts/prepare-runtime.ts
++++ b/apps/desktop/scripts/prepare-runtime.ts
+@@ -1,9 +1,10 @@
+ /** Prepare Desktop resources and publish their versions after every preparation stage succeeds. */
+ 
+ import { execFileSync } from 'node:child_process'
+-import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
++import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+ import { createRequire } from 'node:module'
+ import { join } from 'node:path'
++import { tmpdir } from 'node:os'
+ import { parseArgs } from 'node:util'
+ import { downloadArtifact } from '@electron/get'
+ import extractZip from 'extract-zip'
+@@ -28,6 +29,25 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
+   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
+   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
+   const executable = join(BUILD_PATHS.electron, platform === 'win32' ? 'electron.exe' : platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
++  if (arch !== process.arch) {
++    // D18 cross-build: the target-arch binary cannot execute on this host
++    // (EBADARCH — found on the first mac-arm64 cross run). The embedded Node
++    // version is a property of the Electron release, identical across the
++    // arch variants of the same version, so probe a host-runnable copy of
++    // the same version instead of the packaged one.
++    const hostArchive = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'download:electron-host',
++      () => downloadArtifact({ version, platform, arch: process.arch as typeof arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads }))
++    const hostRoot = mkdtempSync(join(tmpdir(), 'desktop-electron-host-'))
++    try {
++      await extractZip(hostArchive, { dir: hostRoot })
++      const hostExecutable = join(hostRoot, platform === 'win32' ? 'electron.exe' : platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
++      return execFileSync(hostExecutable, ['-p', 'process.versions.node'], {
++        encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
++      }).trim()
++    } finally {
++      rmSync(hostRoot, { recursive: true, force: true })
++    }
++  }
+   return execFileSync(executable, ['-p', 'process.versions.node'], {
+     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+   }).trim()
+diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
+index 60b1c2cab5..2347f2590c 100644
+--- a/apps/desktop/scripts/smoke-packaged-runtime.ts
++++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
+@@ -23,5 +23,13 @@ const executable = windows ? join(application, 'AI Shell.exe')
+     : join(application, 'MacOS', 'AI Shell')
+ const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
+   resolveDesktopPackageTarget(target))
+-if (windows && !values.unsigned) await verifyWindowsCode(application)
+-await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
++if (resolveDesktopPackageTarget(target).arch !== process.arch) {
++  // D18 cross-build: the packaged binary is another arch and cannot execute
++  // on this host — the structural verify above ran, the execution smoke did
++  // not. The artifact must be acceptance-run on a native machine before
++  // release.
++  console.warn(`desktop smoke: packaged smoke skipped — ${target} cannot execute on this ${process.arch} host (cross-build artifact)`)
++} else {
++  if (windows && !values.unsigned) await verifyWindowsCode(application)
++  await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
++}

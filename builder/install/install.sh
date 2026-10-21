@@ -4,12 +4,20 @@
 # End users run:
 #   curl -fsSL <bucket-url>/install.sh | bash
 #
-# Downloads the artifact tarball from the same bucket, unpacks it under
-# ~/.aishell-app, creates an `aishell` launcher on the PATH, and starts the
-# application. Linux x64 + arm64.
+# Linux x64 + arm64: downloads the artifact tarball from the same bucket,
+# unpacks it under ~/.aishell-app, creates an `aishell` launcher on the PATH,
+# and prints next steps.
+#
+# macOS arm64 + x64 (dmg contract, docs/mac-build-guide.md §8): downloads
+# ai-shell-mac-<arch>.dmg, verifies the sha256 sidecar, mounts it, copies
+# AI Shell.app into /Applications (or ~/Applications when not writable), and
+# clears the download quarantine. The first mac release ships no `aishell`
+# CLI (the launcher is Linux-layout-bound) — the app is the only entry.
 #
 # Artifact naming contract (builder/cli.mjs):
-#   ai-shell-<dist-version>+base<base-tag>-linux-{x64,arm64}.tar.gz (+ .sha256 sidecar)
+#   ai-shell-<target>.tar.gz   (linux-x64 / linux-arm64, tar directory form)
+#   ai-shell-<target>.dmg      (mac-x64 / mac-arm64, disk image form)
+#   (+ .sha256 sidecar for every artifact)
 set -euo pipefail
 
 BUCKET_BASE="${AISHELL_BUCKET_BASE:-https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg}"
@@ -25,6 +33,129 @@ INSTALL_DIR="$HOME/.aishell-app"
 URL="${BUCKET_BASE%/}/${CHANNEL}/${TARBALL}"
 
 command -v curl >/dev/null || { echo "curl is required" >&2; exit 1; }
+
+# Download with resume-retry: mid-transfer resets are common on long-haul
+# links (field-hit 2026-10-20: two consecutive OBS dmg downloads died at
+# 38%/30% with `Connection reset by peer` — curl's plain --retry does not
+# cover error 56, a mid-body reset is not in its transient list). Five
+# attempts, each resuming from the partial file (-C -; OBS and standard
+# HTTP servers support ranges). A fresh attempt with no partial file is a
+# plain full download.
+fetch() {
+  local url="$1" out="$2" attempt
+  for attempt in 1 2 3 4 5; do
+    if curl -fL --retry 3 -C - -o "$out" "$url"; then return 0; fi
+    if [ "$attempt" -eq 5 ]; then return 1; fi
+    echo "download interrupted (attempt $attempt/5) — resuming…" >&2
+    sleep 2
+  done
+}
+
+# ─── macOS branch (dmg install contract, mac-build-guide §8) ──────────────
+# Everything below `exit 0` in this branch is macOS-only; the Linux flow
+# follows unchanged. No ~/.aishell-app layout, no launcher, no PATH write:
+# the first mac release has no `aishell` CLI (the packaged launcher resolves
+# the Linux unpacked layout), and the app bundle must not carry installer
+# state (the A3 updater's installRoot() walk ends at the bundle's Resources/,
+# so .release-channel would be signature-hostile AND wiped by every app
+# update — its channel() already falls back to 'latest' when absent).
+if [ "$(uname -s)" = "Darwin" ]; then
+  case "${AISHELL_TARGET:-}" in
+    mac-x64|mac-arm64) TARGET="$AISHELL_TARGET" ;;
+    "")
+      case "$(uname -m)" in
+        arm64)   TARGET="mac-arm64" ;;
+        x86_64)  TARGET="mac-x64" ;;
+        *)       echo "unsupported CPU architecture: $(uname -m) (supported: arm64, x86_64)" >&2; exit 1 ;;
+      esac
+      ;;
+    *)
+      echo "AISHELL_TARGET=$AISHELL_TARGET is not a mac target (this host is macOS: use mac-x64 or mac-arm64)" >&2
+      exit 1
+      ;;
+  esac
+  DMG="ai-shell-${TARGET}.dmg"
+  URL="${BUCKET_BASE%/}/${CHANNEL}/${DMG}"
+
+  # A running instance holds the single-instance lock and its bundle is about
+  # to be replaced. Ask the user; a refused question aborts the install
+  # (same UX as the Linux branch).
+  if pgrep -f "AI Shell.app/Contents/MacOS" >/dev/null 2>&1; then
+    echo "AI Shell is running. The install needs to close it first."
+    answer=""
+    if [ -r /dev/tty ]; then
+      printf 'Close it and continue? [y/N] '
+      read -r answer < /dev/tty 2>/dev/null || answer=""
+    fi
+    case "$answer" in
+      y|Y|yes|YES)
+        pkill -f "AI Shell.app/Contents/MacOS" 2>/dev/null || true
+        sleep 1
+        ;;
+      *)
+        echo "Install cancelled (nothing was changed)."
+        exit 1
+        ;;
+    esac
+  fi
+
+  echo "Downloading AI Shell ($URL)…"
+  fetch "$URL" "/tmp/${DMG}" || { echo "download failed: $URL" >&2; rm -f "/tmp/${DMG}"; exit 1; }
+
+  # Verify the download against the published checksum before mounting.
+  # macOS ships `shasum`, not `sha256sum` (mac-build-guide §3).
+  SUM_URL="${URL}.sha256"
+  fetch "$SUM_URL" "/tmp/${DMG}.sha256" || { echo "download failed: $SUM_URL" >&2; rm -f "/tmp/${DMG}"; exit 1; }
+  EXPECTED="$(cut -d' ' -f1 "/tmp/${DMG}.sha256")"
+  rm -f "/tmp/${DMG}.sha256"
+  ACTUAL="$(shasum -a 256 "/tmp/${DMG}" | cut -d' ' -f1)"
+  if [ "$ACTUAL" != "$EXPECTED" ]; then
+    rm -f "/tmp/${DMG}"
+    echo "checksum mismatch: download is corrupted" >&2
+    echo "  expected $EXPECTED" >&2
+    echo "  actual   $ACTUAL" >&2
+    exit 1
+  fi
+  echo "Checksum OK ($EXPECTED)"
+
+  # Mount read-only and locate the bundle by parsing the mount point (the
+  # volume name may carry spaces; hdiutil output is tab-separated).
+  MOUNT="$(hdiutil attach -nobrowse -readonly "/tmp/${DMG}" | tail -n1 | awk -F'\t' '{print $NF}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  cleanup_mount() { hdiutil detach "$MOUNT" >/dev/null 2>&1 || true; }
+  if [ -z "$MOUNT" ] || [ ! -d "$MOUNT" ]; then
+    echo "failed to mount the downloaded dmg" >&2; rm -f "/tmp/${DMG}"; exit 1
+  fi
+  if [ ! -d "$MOUNT/AI Shell.app" ]; then
+    echo "dmg does not contain AI Shell.app" >&2; cleanup_mount; rm -f "/tmp/${DMG}"; exit 1
+  fi
+
+  # Destination: /Applications when the user can write it (admin group),
+  # otherwise ~/Applications. A stale bundle is replaced in place — set -e
+  # turns a failed rm/cp into a hard stop instead of a nested copy.
+  DEST_DIR="/Applications"
+  if [ ! -w "$DEST_DIR" ]; then
+    DEST_DIR="$HOME/Applications"
+    mkdir -p "$DEST_DIR"
+  fi
+  rm -rf "$DEST_DIR/AI Shell.app"
+  if ! cp -R "$MOUNT/AI Shell.app" "$DEST_DIR/"; then
+    echo "failed to copy AI Shell.app to $DEST_DIR" >&2; cleanup_mount; exit 1
+  fi
+  cleanup_mount
+  rm -f "/tmp/${DMG}"
+
+  # Ad-hoc signed, not notarized (unsigned first release): clear the download
+  # quarantine so the first launch does not hit the Gatekeeper block. curl
+  # itself sets no quarantine, but a dmg saved through a browser then
+  # re-installed here would carry it; harmless when absent.
+  xattr -dr com.apple.quarantine "$DEST_DIR/AI Shell.app" 2>/dev/null || true
+
+  echo "Installed."
+  echo "Open AI Shell from Launchpad or $DEST_DIR — the first launch may take a moment (plugin preinstall)."
+  exit 0
+fi
+
+# ─── Linux flow (unchanged) ────────────────────────────────────────────────
 if [ -z "$TARGET" ]; then
   case "$(uname -m)" in
     x86_64)  TARGET="linux-x64" ;;
@@ -44,7 +175,7 @@ if pgrep -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&
   answer=""
   if [ -r /dev/tty ]; then
     printf 'Close it and continue? [y/N] '
-    read -r answer < /dev/tty || answer=""
+    read -r answer < /dev/tty 2>/dev/null || answer=""
   fi
   case "$answer" in
     y|Y|yes|YES)
@@ -60,11 +191,11 @@ fi
 
 echo "Downloading AI Shell ($URL)…"
 mkdir -p "$INSTALL_DIR"
-curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL"
+fetch "$URL" "/tmp/${TARBALL}" || { echo "download failed: $URL" >&2; rm -f "/tmp/${TARBALL}"; exit 1; }
 
 # Verify the download against the published checksum before unpacking.
 SUM_URL="${URL}.sha256"
-curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$SUM_URL"
+fetch "$SUM_URL" "/tmp/${TARBALL}.sha256" || { echo "download failed: $SUM_URL" >&2; rm -f "/tmp/${TARBALL}"; exit 1; }
 EXPECTED="$(cut -d' ' -f1 "/tmp/${TARBALL}.sha256")"
 rm -f "/tmp/${TARBALL}.sha256"
 command -v sha256sum >/dev/null || { echo "sha256sum is required to verify the download" >&2; exit 1; }
@@ -85,6 +216,166 @@ rm -f "/tmp/${TARBALL}"
 
 APP="$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop"
 chmod +x "$APP" 2>/dev/null || true
+
+# Electron runtime libraries (2026-10-20, born on a headless ECS: the CLI
+# form runs the Electron binary in Node mode, but its ELF dynamic
+# dependencies are the same GUI chain — libgtk/libnss/libatk/… — whether a
+# desktop exists or not. A minimal server image lacks them; the install
+# itself succeeds and the failure surfaces only on the user's first
+# `aishell` command, the most misleading place possible. This block detects
+# the gap against the binary itself (never guesses from the distro: the
+# only reliable fact is what ldd cannot resolve) and installs what the
+# host's package manager calls it.
+#
+# RULING — the embedded upgrade chain in builder/launcher/aishell does NOT
+# get this block, deliberately: an upgrade never uninstalls system
+# libraries, so anything that can run the upgrade already had its first
+# install resolve them; and the embedded copy is kept in step with this
+# file BY HAND (the battery's upgrade legs are the drift detector), so
+# smaller means less drift surface. Do not "helpfully" sync this in.
+#
+# Failure paths: no known package manager, no root/sudo, or a .so outside
+# the mapping table below — none of these abort the install. The artifact
+# is already on disk and intact; the missing piece is a system concern the
+# user may have opinions about (a corporate image, a read-only rootfs).
+# Each path prints the exact manual command instead and exits success.
+ensure_runtime_libs() {
+  # Detect against the real binary. `ldd` itself can be absent on truly
+  # minimal images: that is the guidance path, not a crash (set -e safe).
+  MISSING_SO="$(ldd "$APP" 2>/dev/null | awk '/not found/{print $1}' | sort -u || true)"
+  if [ -z "$MISSING_SO" ] && command -v ldd >/dev/null 2>&1; then
+    return 0 # everything resolves — zero output, zero disturbance (AC1)
+  fi
+  if ! command -v ldd >/dev/null 2>&1; then
+    echo "note: cannot check runtime libraries (ldd not found). If 'aishell' later reports missing libraries, install the GTK/NSS/ALSA stack for your distribution." >&2
+    return 0
+  fi
+  echo "Missing runtime libraries detected (no-desktop systems need these for the aishell command):"
+  printf '  %s\n' $MISSING_SO
+
+  # Library -> package name, per package manager. Names differ across
+  # families (RHEL spells the X11 ones with capitals: libXcomposite vs
+  # libxcomposite). Anything unmapped goes to the manual-guidance list —
+  # we never guess-install a package for a .so we cannot name.
+  local -A apt_map dnf_map
+  apt_map[libgtk-3]=libgtk-3-0        dnf_map[libgtk-3]=gtk3
+  apt_map[libnss3]=libnss3            dnf_map[libnss3]=nss
+  apt_map[libatk-1.0]=libatk1.0-0     dnf_map[libatk-1.0]=atk
+  apt_map[libatk-bridge-2.0]=libatk-bridge2.0-0 dnf_map[libatk-bridge-2.0]=at-spi2-atk
+  apt_map[libcups]=libcups2           dnf_map[libcups]=cups-libs
+  apt_map[libdrm]=libdrm2             dnf_map[libdrm]=libdrm
+  apt_map[libgbm]=libgbm1             dnf_map[libgbm]=mesa-libgbm
+  apt_map[libasound]=libasound2       dnf_map[libasound]=alsa-lib
+  apt_map[libxss]=libxss1             dnf_map[libxss]=libXScrnSaver
+  apt_map[libXcomposite]=libxcomposite1 dnf_map[libXcomposite]=libXcomposite
+  apt_map[libXdamage]=libxdamage1     dnf_map[libXdamage]=libXdamage
+  apt_map[libXfixes]=libxfixes3       dnf_map[libXfixes]=libXfixes
+  apt_map[libXrandr]=libxrandr2       dnf_map[libXrandr]=libXrandr
+  apt_map[libpango-1.0]=libpango-1.0-0 dnf_map[libpango-1.0]=pango
+  apt_map[libcairo]=libcairo2         dnf_map[libcairo]=cairo
+  apt_map[libxkbcommon]=libxkbcommon0 dnf_map[libxkbcommon]=libxkbcommon
+  # Match a .so base name against the table keys. Two .so naming shapes
+  # exist and they pull OPPOSITE directions (found live on the ECS, twice):
+  #   libatk-bridge-2.0.so.0 -> table key libatk-bridge  (the -<ver> tail
+  #   is NOT part of the key and must be stripped), while libatk-1.0.so.0
+  #   -> table key libatk-1.0 (the -<ver> tail IS part of the key and must
+  #   stay). A single regex cannot tell them apart — look the raw name up
+  #   FIRST, fall back to the stripped form only when the raw miss.
+  so_key() { printf '%s' "$1" | sed 's/\.so\..*$//; s/\.so$//'; }
+  so_key_stripped() { so_key "$1" | sed 's/-[0-9][0-9.]*$//'; }
+  # (libgtk-3 also carries a key-internal number: the raw lookup catches it
+  # because the table key is spelled libgtk-3, not libgtk.)
+
+  local PM=""
+  if command -v apt-get >/dev/null 2>&1; then PM=apt
+  elif command -v dnf >/dev/null 2>&1; then PM=dnf
+  elif command -v yum >/dev/null 2>&1; then PM=yum
+  fi
+  # zypper/pacman: framework present, mapping intentionally unlisted (PRD
+  # non-goal) — the guidance path below prints the raw .so list for them.
+
+  local guidance=() pkgs=() so
+  for so in $MISSING_SO; do
+    local key raw; key="$(so_key "$so")"; raw="$key"
+    local pkg=""
+    case "$PM" in
+      apt)
+        pkg="${apt_map[$key]:-}"
+        [ -z "$pkg" ] && { key="$(so_key_stripped "$so")"; pkg="${apt_map[$key]:-}"; }
+        ;;
+      dnf|yum)
+        pkg="${dnf_map[$key]:-}"
+        [ -z "$pkg" ] && { key="$(so_key_stripped "$so")"; pkg="${dnf_map[$key]:-}"; }
+        ;;
+    esac
+    [ -n "$pkg" ] && pkgs+=("$pkg") || guidance+=("$so")
+  done
+
+  # Privilege tier: root installs directly; sudo present asks nothing
+  # (installing system packages IS the visible privileged action this
+  # script was piped into); neither present -> guidance only (AC3).
+  local CAN_INSTALL=0
+  if [ "$(id -u)" = 0 ]; then CAN_INSTALL=1
+  elif command -v sudo >/dev/null 2>&1; then CAN_INSTALL=1
+  fi
+
+  if [ "$CAN_INSTALL" = 1 ] && [ ${#pkgs[@]} -gt 0 ]; then
+    echo "Installing ${#pkgs[@]} package(s) for the missing libraries…"
+    # Sudo password noise control (found on the ECS degradation run): a
+    # passwordless-failing sudo prints one full error PER PACKAGE (eleven
+    # identical blocks). Probe ONCE with sudo -n true; a failing probe
+    # means no usable sudo HERE (no tty, no NOPASSWD) — drop to the
+    # guidance path immediately instead of retrying per package.
+    if [ "$(id -u)" != 0 ] && ! sudo -n true 2>/dev/null; then
+      echo "note: sudo is unavailable in this session (no terminal for a password) — leaving library installation to the guidance below." >&2
+      CAN_INSTALL=0
+    else
+      case "$PM" in
+        apt)
+          # noninteractive: stdin is the curl|bash pipe, not a keyboard;
+          # -qq keeps apt's progress noise out of the installer's output.
+          if [ "$(id -u)" = 0 ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${pkgs[@]}" || CAN_INSTALL=0
+          else
+            DEBIAN_FRONTEND=noninteractive sudo apt-get install -y -qq "${pkgs[@]}" || CAN_INSTALL=0
+          fi
+          ;;
+        dnf)
+          if [ "$(id -u)" = 0 ]; then dnf install -y -q "${pkgs[@]}" || CAN_INSTALL=0
+          else sudo dnf install -y -q "${pkgs[@]}" || CAN_INSTALL=0; fi
+          ;;
+        yum)
+          if [ "$(id -u)" = 0 ]; then yum install -y -q "${pkgs[@]}" || CAN_INSTALL=0
+          else sudo yum install -y -q "${pkgs[@]}" || CAN_INSTALL=0; fi
+          ;;
+      esac
+    fi
+  fi
+
+  # Re-check: installing may resolve all but a straggler (versioned .so,
+  # partial mirror). Never exit-1 here — the artifact is installed and the
+  # user can finish the system side by hand; say it loudly instead.
+  local STILL_MISSING
+  STILL_MISSING="$(ldd "$APP" 2>/dev/null | awk '/not found/{print $1}' | sort -u || true)"
+  if [ -n "$STILL_MISSING" ]; then
+    echo "WARNING: some libraries are still missing after the attempt:" >&2
+    printf '  %s\n' $STILL_MISSING >&2
+    CAN_INSTALL=0
+  fi
+  if [ "$CAN_INSTALL" != 1 ] || [ ${#guidance[@]} -gt 0 ]; then
+    echo "AI Shell is installed, but the system needs these libraries before the 'aishell' command will run:" >&2
+    { [ ${#guidance[@]} -gt 0 ] && printf '  (unmapped) %s\n' "${guidance[@]}"; } >&2
+    echo "  Ask an administrator (or run with sudo) to install the GTK/NSS/ALSA stack, e.g.:" >&2
+    case "$PM" in
+      apt) echo "    sudo apt-get install libgtk-3-0 libnss3 libasound2 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgbm1 libxss1 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2" >&2 ;;
+      dnf|yum) echo "    $PM install gtk3 nss alsa-lib atk at-spi2-atk cups-libs libdrm mesa-libgbm libXScrnSaver libxkbcommon libXcomposite libXdamage libXfixes libXrandr pango cairo" >&2 ;;
+      *) echo "    (no apt/dnf/yum detected — use your distribution's packages for the libraries listed above)" >&2 ;;
+    esac
+  else
+    echo "Runtime libraries installed — 'aishell' is ready to run."
+  fi
+}
+ensure_runtime_libs
 
 # CLI launcher (plan §1.5 / route A5): the `aishell` command is the CLI
 # entry — same allocation as the official model (PATH `dsh` IS the CLI on
@@ -194,6 +485,12 @@ Usage:
   aishell web           start the web form (full UI opens in the browser)
   aishell upgrade       check version and upgrade
   aishell --version     print the version
+
+On a headless server (no desktop), serve the web UI for your browser:
+  hostname -I                                   find this machine's LAN address (e.g. 192.168.0.151)
+  aishell web --no-open --host <LAN-IP> --port 8080 --public-url http://<public-IP>:8080/ --trusted-host <public-IP>
+                                                then open the printed http://<public-IP>:8080/?token=… URL
+For LAN-only access the command is shorter (see the README's headless section for SSH-tunnel and TLS variants).
 USAGE
 }
 ensure_path

@@ -3,8 +3,8 @@
 Base tag: `dsh-v0.2.1-rc.2` (687f282e8625c6b8d11ff58211a90524be2e4317)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-**D = 17** — five single-point patches (D1–D5), each independently rebasable and
-independently deletable when the official base absorbs the capability, plus ten
+**D = 18** — five single-point patches (D1–D5), each independently rebasable and
+independently deletable when the official base absorbs the capability, plus eleven
 later entries: D6, a permanent Windows branding patch that is never deleted (the
 brand is the distribution, not a feature the upstream will absorb); D7, the
 plugin internalization (alpha.5: the internalize-aishell-plugins task
@@ -121,6 +121,7 @@ no stable anchor to rebind across base bumps (full rationale: A1 design.md §3
 | D15 | `first-party-update-menu.patch` | `apps/desktop/src/main.ts` + `apps/desktop/src/locale.ts` | First-party update check in the Application menu: the "Check for Updates…" item (present in every build; dev runs keep the official prompt, stock) routes to `resources/aishell-update/aishell-update.mjs` (A3) when the packaged module exists — async off the click path (rev2's ASYNC LAW, after rev1's sync block collided with the quit confirmation), informing only through the standard dialog (new version names the upgrade command, up-to-date, or failure); installs stay user-invoked (`aishell upgrade`). rev3/rev4's caption ⟳ button was withdrawn after field tests: the WSL "popup hang" that motivated it was a synthetic-click artifact — real desktops open the menu fine. rev6 adds decision-path instrumentation (stdout log line for every check result and suppressed-dialog cause) after a field report of "clicked, nothing appeared"; rev7 adopts the official dialog copy verbatim (updateCurrent / updateCurrentDetail / updateDownloadedTitle / updateCheckFailed via formatDesktopMessage) with the DISTRIBUTION version as {version} — never the base version, never the plugin-set version; rev8 replaces the acknowledge-only new-version box with the user-decision pair 「下载更新 / 稍后更新」(official updateDownload/updateLater) — 立即升级 spawns the packaged `aishell upgrade` chain detached with inherited stdio and AISHELL_UPGRADE_ACK=1 (rev9: the click is the consent to close the running app — the detached child has no tty, and the interactive close-ask read /dev/tty, failed, and aborted the install silently; the CLI keeps its interactive flow), 暂不 dismisses cleanly and records no decline (a user-initiated check); rev10 folds the About box into the same version-identity subject (no theme change): two lines — App version (the A3 aishell-version file) + Plugin version (the payload manifest base) — never the base version, degrading to the official single line in dev runs; rev11 (mac first release, 2026-10-20): the 下载更新 action guards on `existsSync(launcher)` — the packaged launcher is Linux-layout-bound, so its absence (mac dmg) degrades to a manual-download dialog (locale keys updateManualDownloadTitle/updateManualDownloadDetail, en + zh) instead of an ENOENT spawn crash; rev12 (win32 upgrade path, 2026-10-20): the 下载更新 action gains a `process.platform === 'win32'` branch that fronts task protection — `host.updateTasks('inspect'/'lock')` + `platformView.closeAndWait()` + `backend.stop()` mirroring the official beforeRestart hook (main.ts:591-638) — BEFORE spawning `cmd.exe /c aishell.cmd upgrade` (Node 20+ rejects spawn('.cmd') without a shell, CVE-2024-27980) detached with `AISHELL_UPGRADE_ACK=1`; the chain (aishell-upgrade.mjs, A3) then handles only the residual Electron shell + the NSIS /S install. Skipping task protection here would hard-kill the Host and lose running work (W-U15). The else branch (Linux launcher spawn + mac manual-download fallback) is unchanged |
 | D16 | `dialog-lifecycle.patch` | `apps/desktop/src/update-overlay.ts` + `apps/desktop/src/update-dialog.ts` | Dialog lifecycle robustness, two field-diagnosed defects: (1) the parent-window input blocker released only on `closed`, which a destroy()-teardown bypasses (update-dialog's OK path ends in destroy after the 150ms fade) — menu/shortcuts/close-button dead until restart, X-dismissal fine, restart self-heals; release is now idempotent and wired to closed AND render-process-gone, and close() prefers graceful close() when visible. (2) a dialog whose page never reaches ready-to-show stays an INVISIBLE frameless modal swallowing the parent's input with nothing on screen to dismiss (CDP-diagnosed: the update-dialog.html target lingered hidden; about and check both dead); loads now carry a 10s visibility deadline — neither loaded nor failed in time ⇒ treated as failed, prompt cancelled, parent unblocked. (D17, folded here: ready-to-show does not fire reliably for transparent frameless windows — the update-dialog page loads to completion while the window stays show:false, an invisible modal; ready is now marked on ready-to-show OR did-finish-load, whichever fires first, so a finished page always becomes visible; the 3s deadline that masked this was both too tight for cold VM asar reads and a misdiagnosis — retracted and replaced by the show law + 10s net). Both latent upstream; A3's dialog frequency surfaced them |
 | D17 | `linux-close-quits.patch` | `apps/desktop/src/main.ts` + `apps/desktop/tests/main-startup.spec.ts` | Linux close-quits: the window close (X) handler gains a `process.platform === 'linux'` branch that routes `app.quit()` instead of the official hide-to-background — the design has no return channel on Linux (tray and background notice are win32-only, the Dock is darwin-only), so a hidden window read as a dead window with resident processes that the upgrade chain's pgrep kept hitting. The quit goes through the application's own quit chain, so the active/scheduled-task confirmation still asks before stopping (session-end/installer/restart bypasses unchanged); Windows and macOS keep the official close-to-background semantics. Spec: three Linux cases (no-tasks close quits via the chain, active-tasks close asks and a cancelled ask keeps running with a re-ask on the next close, approved ask stops the Host). Dies the day the upstream ships a Linux tray or its own close-exits semantics for platforms without a return channel. |
+| D18 | `mac-cross-build.patch` | 4 files (`apps/desktop/scripts/package-target.ts`, `apps/desktop/scripts/prepare-dsh.ts`, `apps/desktop/scripts/smoke-packaged-runtime.ts`, `apps/desktop/scripts/prepare-runtime.ts`; package-target already in the set via D9, the others via D1/D6) | mac-arm64 cross-build from an Intel Mac, env-gated (`AISHELL_CROSS_MAC_ARM64=1`; cli.mjs sets it automatically for a mac-arm64 target on a darwin-x64 host): the native-host gate admits the opt-in cross with a loud warn (default still hard-fail — fail closed); the runtime project's pnpm-workspace.yaml gains `supportedArchitectures` (APPENDED after the lockfile verifications, before the frozen install — rev3: a bare-settings overwrite dropped the staged patchedDependencies/overrides and the patch-hash verify failed) so the target arch's optional platform packages (sharp, koffi, sherpa-onnx, node-addon-*, libreoffice-kit) link into the project the materialize step copies — pnpm 11 reads this setting from pnpm-workspace.yaml only, a `.npmrc` is ignored (verified 2026-10-20 against the plugins repo); `runPnpm` drives pnpm with the host node instead of the target-arch Electron (the spawn would die `Bad CPU type` before pnpm even starts); `prepareElectron`'s Node-version probe runs a host-arch copy of the SAME Electron version (rev2 — the first cross run died EBADARCH executing the packaged arm64 binary; the embedded Node version is a release property, identical across arch variants); both execution smokes (prepare-dsh `runtime:smoke`, smoke-packaged-runtime) skip on arch mismatch with a warn while the structural verifies (`verifyDesktopRuntime`, `verify-after-smoke`) keep running. `prepare-command-link`'s clang compile needs no patch — `-arch arm64` is a cross-compile by design, independent of the host arch. The artifact leaves the build machine without ever having executed: **acceptance on Apple Silicon is a release precondition for every cross-cut mac-arm64 build.** Dies the day the official chain grows its own cross-build mode (gate + host-executable pnpm driver + host-arch version probe + target-arch linking + smoke skips all retire together). |
 
 Audit check (AC9): after `apply.sh`, `git -C <worktree> diff --stat` must equal the
 table's file set — nothing more, nothing less. The patch list is one list for both
@@ -138,6 +139,37 @@ beforeRestart hook (main.ts:591-638) — BEFORE spawning
 else branch keeps the Linux/mac path unchanged): 48 files changed,
 838 insertions(+), 175 deletions(-), plus one new file's numstat:
 `apps/desktop/installer/aishell-path.nsh` (151 insertions, 0 deletions).
+(rev12 audit, 2026-10-20 mac-x64 first build, same day: 48 files / 801
+insertions / 179 deletions — the +14/+4 delta over the mac-adaptation audit
+is D15 rev12: the About item routes to the dist dialog on every platform
+(mac's role:'about' system panel reported the base version 0.2.1-rc.2), the
+setAboutPanelOptions applicationVersion reads the A3 aishell-version file,
+and the darwin spec assertion follows; fresh-tag full-chain replay, all 17
+patches clean, byte-verified against the build worktree.)
+(D18 audit, 2026-10-20 mac-arm64 cross-build wiring, same day: 48 files /
+891 insertions / 186 deletions — the +90/+7 delta over the rev12 audit is
+exactly D18's four files (package-target +13/-1, prepare-dsh +46/-4,
+prepare-runtime +22/-2, smoke-packaged-runtime +10/-2; cumulative numstat
+57/9, 47/4, 22/2, 18/5);
+fresh-tag full-chain replay 18/18 clean, byte-verified against the build
+worktree modulo the three swapped icon PNGs, and the worktree passes the
+repo typecheck gates 5/5. rev1 measured 48/851/184 (+50/+5, three files);
+rev2 adds the prepare-runtime host-arch Node-version probe after the first
+cross run died EBADARCH executing the packaged arm64 Electron; rev3 fixes
+the runtime-project yaml write — rev2 OVERWROTE the pnpm-workspace.yaml
+that prepareRuntimePatches had just staged patchedDependencies + overrides
+into, so the lockfile came out patchless and the patch-hash verify failed
+(second cross run). The setting is now APPENDED after the lockfile
+verifications and before the frozen install: the verifies see the exact
+official lockfile, --frozen-lockfile links both arches — lockfiles are
+arch-complete by default, and a frozen install with the setting widened
+re-links without drift, verified against the plugins repo the same day.
+rev4 points DSH_DESKTOP_NODE_EXECUTABLE at the host node on cross — the
+runtime/bin shim execs it for install-time scripts (node-pty prebuild,
+koffi cnoke) and the target-arch Electron died `Bad CPU type` (third cross
+run). Safe because the scripts' products never enter the artifact: the
+load paths are the arch-variant packages themselves, linked by the widened
+setting and trimmed to the target by the materialize filter.)
 (Prior rc.2 audit, 2026-10-19: 48/764/174 — the +23/+1 delta is exactly the
 four reworked patches' increments, measured per file: W1's guard + comment +2
 (electron-builder-config), W2/W3's guard widenings and the smoke mac-name fix
