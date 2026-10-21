@@ -511,6 +511,21 @@ cmd_build() {
     return 0
   fi
 
+  # Mandatory pre-build check (owner decision 2026-10-21, same day as the
+  # installer-placement incident): the check gate is only as good as its
+  # invocation rate — a guard nobody runs guarded nothing. The 'all' path
+  # always ran it first, but a bare 'build' (or the habit of driving
+  # cli.mjs directly) skipped every gate: item 10's stale-plugins check,
+  # item 11's installer placement/freshness, the env sweeps. Build now
+  # refuses to start until check is green. Manual-mode prints above stay
+  # check-free on purpose: they build nothing here (the chain runs on the
+  # target-arch machine, which runs its own build -> its own check).
+  echo "== build: mandatory check gate =="
+  if ! bash "$SCRIPT_PATH" check --target "$TARGET"; then
+    echo "STOPPED AT check (build precondition)" >&2
+    return 1
+  fi
+
   local tar_name out_dir
   tar_name="$(artifact_name "$TARGET")"
   out_dir="$DIST_REPO/builder/out/$V"
@@ -879,6 +894,23 @@ cmd_publish() {
   local tar="$out_dir/$tar_name"
   local sidecar="$tar.sha256"
   local feed="$out_dir/update.json"
+
+  # Mandatory pre-publish check (owner decision 2026-10-21): the upload is
+  # the LAST place a stale installer entry or a drifted repo can be caught
+  # before the world curls it. Publish is reachable without a build on this
+  # host (arm64's manual mode, or a battery-only session) — so this gate
+  # cannot ride on 'build ran check already'. Items 11's OBS probes cost
+  # seconds; a red item here stops the upload with nothing sent.
+  # The 'all' path runs this twice (its step 1, then build's gate, then this
+  # one) — deliberate, not waste: the second probe happens ~20 minutes later,
+  # after build + battery, and the bucket/repo may have moved underneath in
+  # that window (someone else's mid-session upload). Fresh-at-the-door beats
+  # fresh-an-hour-ago.
+  echo "== publish: mandatory check gate =="
+  if ! bash "$SCRIPT_PATH" check --target "$TARGET"; then
+    echo "STOPPED AT check (publish precondition) — nothing uploaded" >&2
+    return 1
+  fi
 
   # Preconditions.
   [ -f "$tar" ] || { echo "error: $tar missing — build first" >&2; return 1; }
