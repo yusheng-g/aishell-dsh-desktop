@@ -90,6 +90,19 @@ release law; changing one is a release decision, not a refactor):
   command. Pushing the tag to origin + upstream stays the operator's
   explicit act. Alpha.34 was retroactively tagged at ded78340 the day
   after shipping — the law landed the day after that release.
+- **Installer-script placement law** (owner decision 2026-10-21, the
+  alpha.34 headless-ECS incident): `pkg/install.sh` and
+  `pkg/uninstall.sh` at the BUCKET ROOT are the one-click entry the
+  world curls. They are NOT versioned artifacts and NEVER go inside a
+  version directory — a copy parked under `pkg/<V>/` while the root
+  stays stale is how a latest-channel alpha.34 install shipped without
+  the runtime-library auto-provision (root + apt present, yet 13
+  missing .so: the machine ran the OLD root script). When install.sh or
+  uninstall.sh changes, upload to the bucket ROOT in the same session
+  as the change ships; a version-dir copy is not a staging area, and
+  "latest stays untouched" freezes versioned ARTIFACTS, never the
+  entry-point scripts. If you ever find an installer script under a
+  version dir, delete it — the root copy is the only legitimate one.
 
 ## 4. Validation & Error Matrix
 

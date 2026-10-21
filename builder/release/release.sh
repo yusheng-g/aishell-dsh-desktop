@@ -428,6 +428,40 @@ cmd_check() {
     fi
   fi
 
+  # 11. Installer-script placement + freshness (owner decision 2026-10-21,
+  #     the alpha.34 headless-ECS incident): pkg/install.sh and
+  #     pkg/uninstall.sh at the bucket ROOT are the world's one-click entry —
+  #     they are NEVER versioned artifacts. A copy parked under a version
+  #     directory is a placement violation (delete it); a ROOT copy that
+  #     differs from the repo's builder/install/ script means the published
+  #     entry is stale — the exact hole through which a latest-channel
+  #     install shipped without runtime-library auto-provision while the
+  #     fixed script sat in a version dir (root + apt present, 13 missing
+  #     .so). Both conditions stop the line here.
+  local root_inst obs_inst_bad=0 vdir
+  for root_inst in install.sh uninstall.sh; do
+    if hcloud obs ls "obs://aishell/pkg/" 2>/dev/null | grep -q "pkg/${root_inst} "; then :; else
+      fail "11. installer placement: obs://aishell/pkg/${root_inst} MISSING at the bucket root — the one-click entry 404s; upload from builder/install/${root_inst}"
+      obs_inst_bad=1
+    fi
+    # Byte-compare the root copy against the repo's script (download via the
+    # public URL; hcloud lacks a hash command).
+    if [ "$obs_inst_bad" = 0 ] || hcloud obs ls "obs://aishell/pkg/" 2>/dev/null | grep -q "pkg/${root_inst} "; then
+      if ! curl -fsSL --max-time 20 "$OBS_PUBLIC/${root_inst}" -o "$BATTERY_ROOT/${root_inst}.rootcopy" 2>/dev/null \
+         || ! cmp -s "$BATTERY_ROOT/${root_inst}.rootcopy" "$DIST_REPO/builder/install/${root_inst}"; then
+        fail "11. installer freshness: obs://aishell/pkg/${root_inst} (root) != builder/install/${root_inst} — the published one-click entry is stale; upload the repo version to the ROOT (never to a version dir)"
+      else
+        pass "11. installer ${root_inst}: bucket-root copy == repo script"
+      fi
+    fi
+  done
+  # Any installer script inside a version dir is a placement violation.
+  for vdir in $(hcloud obs ls obs://aishell/pkg/ 2>/dev/null | awk '{print $1}' | grep -oE 'pkg/[0-9][^/]+/$' | cut -d/ -f2); do
+    if hcloud obs ls "obs://aishell/pkg/$vdir/" 2>/dev/null | grep -qE 'pkg/'"$vdir"'/(install|uninstall)\.sh'; then
+      fail "11. installer placement: obs://aishell/pkg/$vdir/ carries an installer script — installer scripts live ONLY at the bucket root; delete the version-dir copy (placement law, release-pipeline.md)"
+    fi
+  done
+
   echo "== check summary: $CHECK_FAILS failed =="
   [ "$CHECK_FAILS" = 0 ] || return 1
   return 0
