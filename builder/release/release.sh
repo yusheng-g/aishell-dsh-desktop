@@ -445,8 +445,13 @@ cmd_check() {
       obs_inst_bad=1
     fi
     # Byte-compare the root copy against the repo's script (download via the
-    # public URL; hcloud lacks a hash command).
+    # public URL; hcloud lacks a hash command). mkdir first: BATTERY_ROOT is
+    # a battery lifecycle dir — a GREEN battery REMOVES it, so a standalone
+    # `check` after any green battery finds no dir and curl's -o write fails,
+    # misreporting a byte-identical script as stale (found live, alpha.36:
+    # both scripts cmp-identical yet check item 11 failed twice).
     if [ "$obs_inst_bad" = 0 ] || hcloud obs ls "obs://aishell/pkg/" 2>/dev/null | grep -q "pkg/${root_inst} "; then
+      mkdir -p "$BATTERY_ROOT"
       if ! curl -fsSL --max-time 20 "$OBS_PUBLIC/${root_inst}" -o "$BATTERY_ROOT/${root_inst}.rootcopy" 2>/dev/null \
          || ! cmp -s "$BATTERY_ROOT/${root_inst}.rootcopy" "$DIST_REPO/builder/install/${root_inst}"; then
         fail "11. installer freshness: obs://aishell/pkg/${root_inst} (root) != builder/install/${root_inst} — the published one-click entry is stale; upload the repo version to the ROOT (never to a version dir)"
