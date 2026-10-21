@@ -72,9 +72,37 @@ function localVersion() {
   return v
 }
 
+/**
+ * Externalized state directory (Windows, 2026-10-20): NSIS /S reinstall
+ * triggers the old uninstaller's install-dir cleanup, which would wipe a
+ * cache/staging/.release-channel left inside the install dir — exactly the
+ * Linux same-incident class documented at installRoot() above (a staged
+ * apply-on-quit package wiped by the very upgrade about to install it).
+ * Windows has no installed-user-base yet (publish not live), so one-shot
+ * relocation to %USERPROFILE%\.aishell\update-state\ carries no migration
+ * burden. Linux keeps its installRoot()-anchored layout unchanged — the
+ * tarball-replace upgrade model never cleans the install dir.
+ */
+function stateDir() {
+  return process.platform === 'win32'
+    ? join(process.env.USERPROFILE, '.aishell', 'update-state')
+    : join(installRoot(), '.aishell-update')
+}
+
+/**
+ * The channel file location. Linux: .release-channel sits at the install
+ * root (install.sh's contract, unchanged). Windows: externalized to stateDir
+ * (NSIS cleans the install dir on upgrade).
+ */
+function channelFile() {
+  return process.platform === 'win32'
+    ? join(stateDir(), '.release-channel')
+    : join(installRoot(), '.release-channel')
+}
+
 /** @returns {string} channel this install tracks (install.sh's .release-channel). */
 function channel() {
-  const f = join(installRoot(), '.release-channel')
+  const f = channelFile()
   return existsSync(f) ? readFileSync(f, 'utf8').trim() || 'latest' : 'latest'
 }
 
@@ -85,9 +113,9 @@ function localTarget() {
   return `${os}-${arch}`
 }
 
-function cacheDir() { return join(installRoot(), '.aishell-update') }
+function cacheDir() { return stateDir() }
 function cacheFile() { return join(cacheDir(), 'cache.json') }
-function stagingDir() { return join(cacheDir(), 'download') }
+function stagingDir() { return join(stateDir(), 'download') }
 
 /**
  * Read the last successful check state, if any.

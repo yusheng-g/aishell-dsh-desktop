@@ -45,7 +45,7 @@ index caeb344a78..812f00c878 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -393,10 +398,139 @@ async function main(): Promise<void> {
+@@ -393,10 +398,198 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -153,40 +153,99 @@ index caeb344a78..812f00c878 100644
 +        detail: formatDesktopMessage(locale.messages.updateDownloadedDetail, { }),
 +        buttons: [locale.messages.updateDownload, locale.messages.updateLater], cancelId: 1 })
 +      if (choice.response === 0) {
-+        // AI Shell distribution (D15 mac first release): the packaged launcher
-+        // is Linux-only in the first mac release (its exec path resolves the
-+        // Linux unpacked layout), so the download action degrades to a manual
-+        // instruction instead of an ENOENT spawn crash.
-+        const launcher = join(process.resourcesPath, 'aishell-launcher', 'aishell')
-+        if (!existsSync(launcher)) {
-+          await ordinaryMessageBox({ type: 'info', title: locale.messages.updateManualDownloadTitle,
-+            message: locale.messages.updateManualDownloadTitle,
-+            detail: locale.messages.updateManualDownloadDetail,
-+            buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
-+          return
++        // AI Shell distribution (D15 win32 upgrade path, 2026-10-20):
++        // the 下载更新 click must close the running app before the install
++        // chain can replace the exe. On win32 the Host's task-protection
++        // protocol is reachable ONLY while the app is alive (Host IPC), so
++        // this hunk owns the graceful-shutdown sequence — mirroring the
++        // official beforeRestart hook (main.ts:591-638) — BEFORE spawning
++        // aishell-upgrade.mjs. The chain (ACK=1) then handles only the
++        // residual Electron shell. Skipping task protection here would hard-
++        // kill the Host and lose the user's running work (W-U15).
++        if (process.platform === 'win32') {
++          const host = backend.host
++          if (host !== undefined) {
++            // Inspect active tasks; if any, ask the user to stop them
++            // (official updateActiveTasks copy + stopTasks/updateLater).
++            const active = await host.updateTasks('inspect')
++            if (active) {
++              const confirm = await ordinaryMessageBox({ type: 'warning',
++                title: locale.messages.updateTitle,
++                message: locale.messages.updateActiveTasks,
++                detail: locale.messages.updateActiveTasksDetail,
++                buttons: [locale.messages.updateStopTasks, locale.messages.updateLater],
++                defaultId: 1, cancelId: 1 })
++              if (confirm.response !== 0) return  // user chose "later" — no install
++            }
++            // Lock: reject new task HTTP, then gracefully stop the Host.
++            // unlock on failure so a stopped-host error doesn't strand the lock.
++            await host.updateTasks('lock')
++            try {
++              await platformView.closeAndWait()
++              await backend.stop()
++            } catch (error) {
++              await host.updateTasks('unlock').catch((unlockError: unknown) => { console.error(unlockError) })
++              throw error
++            }
++          }
++          // Host stopped (or never running) → spawn the upgrade chain via
++          // aishell.cmd. Node 20+ rejects spawn('.cmd') without shell=true
++          // (CVE-2024-27980), so route through cmd.exe /c. Detached + unref:
++          // the chain outlives this app's process. ACK=1 = consent to close
++          // was given above (or no app was running). AISHELL_FROM_WRAPPER
++          // stripped so the chain relaunches the new version (same law as the
++          // Linux path's strip — see the comment on the else branch).
++          const { spawn } = await import('node:child_process')
++          const cmd = join(process.resourcesPath, 'runtime', 'cli', 'bin', 'aishell.cmd')
++          const child = spawn('cmd.exe', ['/d', '/s', '/c', `"${cmd}" upgrade`], {
++            detached: true, stdio: ['ignore', 'ignore', 'ignore'],
++            windowsVerbatimArguments: true,
++            env: { ...process.env, AISHELL_UPGRADE_ACK: '1', AISHELL_FROM_WRAPPER: undefined } })
++          child.unref()
++          // Quit the Electron main process after spawning the detached upgrade
++          // chain: backend.stop() halted the Host (the "重新连接中" the UI shows),
++          // but the Electron shell stays alive holding the exe file lock — NSIS /S
++          // cannot replace a running exe. The official beforeRestart hook relies
++          // on quitAndInstall() to do this; the A3 chain owns the reinstall, so
++          // app.quit() here releases the lock and closes the window. The detached
++          // child (unref'd) outlives this process and relaunches the new version.
++          app.quit()
++        } else {
++          // AI Shell distribution (D15 mac first release): the packaged launcher
++          // is Linux-only in the first mac release (its exec path resolves the
++          // Linux unpacked layout), so the download action degrades to a manual
++          // instruction instead of an ENOENT spawn crash.
++          const launcher = join(process.resourcesPath, 'aishell-launcher', 'aishell')
++          if (!existsSync(launcher)) {
++            await ordinaryMessageBox({ type: 'info', title: locale.messages.updateManualDownloadTitle,
++              message: locale.messages.updateManualDownloadTitle,
++              detail: locale.messages.updateManualDownloadDetail,
++              buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
++            return
++          }
++          const { spawn } = await import('node:child_process')
++          // Detached: the install chain may close this app; its stdio inherits
++          // the app's (the wrapper terminal) so progress stays visible.
++          // AISHELL_UPGRADE_ACK: the 下载更新 click is the consent to close the
++          // running app; the detached child has no tty, so the interactive ask
++          // would read /dev/tty, fail, and abort the install (field-proven).
++          const child = spawn(launcher, ['upgrade'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'],
++            // Strip AISHELL_FROM_WRAPPER: the wrapper exports it for ITS chain (the wrapper
++            // relaunches the app after its own startup-dialog upgrade, so the chain must not
++            // spawn a second instance). The app INHERITS it from the wrapper that launched it,
++            // and without stripping it here it leaks into app-initiated chains — an upgrade
++            // started from the in-app menu then skipped the relaunch entirely (field-proven:
++            // decline at startup → manual check → 下载更新 → no window after success).
++            env: { ...process.env, AISHELL_UPGRADE_ACK: '1', AISHELL_FROM_WRAPPER: undefined } })
++          child.unref()
 +        }
-+        const { spawn } = await import('node:child_process')
-+        // Detached: the install chain may close this app; its stdio inherits
-+        // the app's (the wrapper terminal) so progress stays visible.
-+        // AISHELL_UPGRADE_ACK: the 下载更新 click is the consent to close the
-+        // running app; the detached child has no tty, so the interactive ask
-+        // would read /dev/tty, fail, and abort the install (field-proven).
-+        const child = spawn(launcher, ['upgrade'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'],
-+          // Strip AISHELL_FROM_WRAPPER: the wrapper exports it for ITS chain (the wrapper
-+          // relaunches the app after its own startup-dialog upgrade, so the chain must not
-+          // spawn a second instance). The app INHERITS it from the wrapper that launched it,
-+          // and without stripping it here it leaks into app-initiated chains — an upgrade
-+          // started from the in-app menu then skipped the relaunch entirely (field-proven:
-+          // decline at startup → manual check → 下载更新 → no window after success).
-+          env: { ...process.env, AISHELL_UPGRADE_ACK: '1', AISHELL_FROM_WRAPPER: undefined } })
-+        child.unref()
 +      }
 +    })().catch((error: unknown) => { console.error(error) })
 +  }
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -802,6 +936,14 @@ async function main(): Promise<void> {
+@@ -802,6 +995,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -201,7 +260,7 @@ index caeb344a78..812f00c878 100644
      await openUpdatePrompt()
    })
  
-@@ -967,7 +1109,16 @@ async function main(): Promise<void> {
+@@ -959,7 +1168,16 @@ async function main(): Promise<void> {
          click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
        : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
      { type: 'separator' },

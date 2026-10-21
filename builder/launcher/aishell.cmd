@@ -25,6 +25,18 @@ rem      --port is absent, colliding with a dsh sandbox on the same port.
 rem      When the first argument is literally "web" and no --port is
 rem      named, append --port 0 so the OS picks a free port. An explicit
 rem      --port is passed through untouched.
+rem   5. A3 first-party update (aligns with Linux launcher:71-117 + :153-577):
+rem      three interceptions, all mirroring the Linux launcher's behavior -
+rem        a. --version answers the DIST version from resources/aishell-version
+rem           (the official CLI entry would print the base 0.2.1-rc.2), then
+rem           runs the background check so the notice lands after the number.
+rem        b. Non-upgrade subcommands: background `check` (start /b, never
+rem           blocks, any failure = silence) - the CLI notice surface.
+rem        c. `upgrade` forwards to aishell-upgrade.mjs (the Windows upgrade
+rem           chain, A3). Business logic lives in .mjs, not batch (decision one).
+rem      The upgrade chain's task protection (host.updateTasks inspect/lock +
+rem      backend.stop) is the D14 menu hunk's job when spawned from the app;
+rem      the CLI path handles the interactive close-ask itself.
 rem
 rem Known limitation: the preinstall guard runs the same module the D5
 rem seam imports, but it boots the web profile only. A profile named by
@@ -43,6 +55,50 @@ set "EXE=%~dp0..\..\..\..\AI Shell.exe"
 set "PAYLOAD=%~dp0..\..\..\aishell-payload\aishell-payload-manifest.json"
 set "PREINSTALL=%~dp0..\..\..\aishell-payload\aishell-preinstall.mjs"
 set "WEB_PROFILE=%DSH_HOME%\profiles\web"
+rem A3 first-party update paths (three ".." reach resources\ - the A3
+rem update identity + runtime module ship at resources\aishell-update\
+rem beside the payload, sealed pre-chain by cli.mjs injectUpdatePreChain).
+rem Mirrors the Linux launcher's $resources/aishell-update/ resolution.
+set "UPDATE=%~dp0..\..\..\aishell-update\aishell-update.mjs"
+set "UPGRADE=%~dp0..\..\..\aishell-update\aishell-upgrade.mjs"
+set "VERSION_FILE=%~dp0..\..\..\aishell-version"
+
+rem === 1. --version interception (aligns with Linux launcher:71-79) ===
+rem The official CLI entry answers the BASE version (0.2.1-rc.2 from the asar
+rem manifest) - a user comparing against a feed/release notes needs the DIST
+rem version. Served BEFORE the preinstall guard (field feedback: a version
+rem query was buried under first-run install progress - the user wants the
+rem number, first line, nothing else). The file is build-authored by cli.mjs;
+rem absent (stripped artifact) falls through to the official entry below.
+rem The background check runs AFTER the number (capped 20s via the exe's own
+rem timeout - a hung feed never stalls the query); its notice line lands
+rem whenever it finishes, same "background, never blocks" semantic as Linux.
+if /i "%~1"=="--version" if exist "%VERSION_FILE%" (
+  type "%VERSION_FILE%"
+  "%EXE%" --expose-internals "%UPDATE%" check
+  exit /b 0
+)
+
+rem === 2. Background update notice (aligns with Linux launcher:100-117) ===
+rem Non-upgrade subcommands: run the check in the background (start /b does
+rem not wait - abandoned-subshell semantics; its output still lands in this
+rem console). Any failure = silence (the launcher never surfaces updater
+rem problems). DSH_UPDATE_CHECK_OFF lets verify scenarios pin the "no notice"
+rem path (the update scenario itself must NOT set it - its legs assert the
+rem check). Runs BEFORE the preinstall guard so the notice is the first line
+rem on a slow first run too - same ordering as Linux.
+if /i not "%~1"=="upgrade" if not defined DSH_UPDATE_CHECK_OFF (
+  start "" /b "%EXE%" --expose-internals "%UPDATE%" check
+)
+
+rem === 3. upgrade interception -> the Windows upgrade chain (A3) ===
+rem One-line forward: the chain logic lives entirely in aishell-upgrade.mjs
+rem (decision one - business logic zero into batch). The exe runs in Node
+rem mode (ELECTRON_RUN_AS_NODE=1 already set); exit code passes through.
+if /i "%~1"=="upgrade" (
+  "%EXE%" --expose-internals "%UPGRADE%" upgrade
+  exit /b %errorlevel%
+)
 
 rem Preinstall guard (aligns with Linux launcher): the profile the CLI will
 rem boot must carry the aishell plugin set + brand. The desktop form gets

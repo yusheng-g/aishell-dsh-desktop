@@ -493,6 +493,12 @@ function injectUpdatePreChain(args) {
   mkdirSync(updateDir, { recursive: true })
   cpSync(join(HERE, 'update', 'aishell-update.mjs'), join(updateDir, 'aishell-update.mjs'))
   cpSync(join(HERE, 'update', 'update-lib.mjs'), join(updateDir, 'update-lib.mjs'))
+  // aishell-upgrade.mjs (A3 Windows upgrade chain, design §4.1): rides the
+  // same extraResources seal as its sibling check module — the D13 patch's
+  // `to: 'aishell-update', filter: ['**/*']` directory-level copy picks it up
+  // automatically once staged here. Shipped at resources/aishell-update/
+  // beside aishell-update.mjs; aishell.cmd's %UPGRADE% path resolves to it.
+  cpSync(join(HERE, 'update', 'aishell-upgrade.mjs'), join(updateDir, 'aishell-upgrade.mjs'))
   record(`  update (pre-chain): aishell-version + aishell-update-src staged for the seal`)
 }
 

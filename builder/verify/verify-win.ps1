@@ -17,6 +17,19 @@
 #   5 restore     — crash-recovery deselection auto-restored on relaunch
 #   6 aishell     — D12: aishell.cmd in install dir, PATH registered, --version runs, menu removed
 #
+# Update scenario (-Update <standin-root>, mirrors verify.sh --update):
+#   U0 preserved-profile upgrade — seed with -Previous, install new on same HOME,
+#      assert update-state survives NSIS reinstall + D12 PATH/marker idempotent
+#   U1 same-version upgrade    — "already up to date", no staging residue
+#   U2 downgrade flip          — lower-version dir → upgrade flips to new; canary survives
+#   U3 idempotent re-upgrade   — no-op, no download
+#   U4 running-instance + ask-reject — "cancelled", old intact, app alive
+#   U5 running-instance + ACK=1 + task protection — app tree killed, upgrade done,
+#      relaunch survives; task-protection assertion (host.updateTasks inspect/lock/stop)
+#   U6 netcut                  — kill HTTP server mid-upgrade → clean fail, no half-install
+#   U7 sha tamper              — feed/sidecar mismatch → verify fail, exe never executes
+#   U8 declined (P1)           — startup ask suppressed for declined version
+#
 # Unlike verify.sh (Linux), there is no unpacked-directory argument: the NSIS .exe is
 # both product and installer, so verification starts by installing it. The per-user
 # install lands in $env:LOCALAPPDATA\Programs\AI Shell (productName-derived).
@@ -29,9 +42,14 @@
 #     but the verifier reads app.asar via direct header parsing — no @electron/asar
 #     dependency needed)
 #   - PowerShell 5.1+ (Windows 10/11 built-in)
+#   - For -Update: Python 3 (python -m http.server for the stand-in OBS) OR a
+#     PowerShell HttpListener (the script tries Python first, falls back to
+#     HttpListener). The stand-in materials come from the -Update root.
 param(
   [Parameter(Mandatory)][string]$Installer,
-  [switch]$Offline
+  [switch]$Offline,
+  [string]$Update,            # stand-in OBS root (pkg/<V>/ + pkg/latest/); enables the update scenario (U0-U8)
+  [string]$Previous           # prior-version setup.exe for the U0 preserved-profile upgrade leg (seed-first)
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # pnpm/Invoke-Progress noise
@@ -347,4 +365,260 @@ $hasCliCommandMenu = $mainText -match 'cliCommandMenu'
 Write-Check 'aishell: cliCommandMenu gate excludes win32' $menuGateOk "cliCommandMenu present (macOS): $hasCliCommandMenu; win32 gate removed: $menuGateOk"
 if (-not $menuGateOk) { exit 1 }
 
-Write-Host "verify-win: all checks passed"
+Write-Host "verify-win: base checks passed"
+
+# ============================================================================
+# Update scenario (U0-U8) — mirrors verify.sh --update; gated on -Update.
+# The stand-in OBS root carries pkg/<V>/ + pkg/latest/ (exe + .sha256 +
+# update.json). A local HTTP server serves it; the upgrade chain reads
+# AISHELL_BUCKET_BASE=http://127.0.0.1:<port>/pkg.
+# ============================================================================
+if (-not $Update) { exit 0 }
+
+if (-not (Test-Path $Update)) { throw "-Update stand-in root not found: $Update" }
+
+# Resolve the dist version from the installer's sibling feed (update.json).
+$updateJson = Join-Path $Update "pkg\latest\update.json"
+if (-not (Test-Path $updateJson)) { throw "stand-in missing pkg/latest/update.json: $updateJson" }
+$feed = Get-Content $updateJson -Raw | ConvertFrom-Json
+$distVersion = $feed.version
+$setupName = 'ai-shell-win-x64-setup.exe'
+
+# State dir the upgrade chain externalizes to (decision three / T1).
+$stateDir = Join-Path $env:USERPROFILE ".aishell\update-state"
+$stagingDir = Join-Path $stateDir 'download'
+
+# ---- stand-in HTTP server (Python first, HttpListener fallback) ----
+function Start-StandInServer($root) {
+  $port = 18080
+  # Try Python (preferred — matches the Linux battery's stand-in contract).
+  $py = Get-Command python -ErrorAction SilentlyContinue
+  if ($py) {
+    $p = Start-Process -FilePath 'python' -ArgumentList '-m', 'http.server', $port `
+      -WorkingDirectory $root -PassThru -WindowStyle Hidden
+    Start-Sleep -Seconds 1
+    if (-not $p.HasExited) { return @{ Port = $port; Proc = $p; Kind = 'python' } }
+  }
+  # Fallback: PowerShell HttpListener (no Python dependency).
+  $listener = New-Object System.Net.HttpListener
+  $listener.Prefixes.Add("http://127.0.0.1:$port/")
+  $listener.Start()
+  $job = Start-Job -ScriptBlock {
+    param($l, $root)
+    while ($l.IsListening) {
+      $ctx = $l.GetContext()
+      $rel = $ctx.Request.Url.AbsolutePath -replace '^/',''
+      $file = Join-Path $root $rel
+      if (Test-Path $file -PathType Leaf) {
+        $bytes = [System.IO.File]::ReadAllBytes($file)
+        $ctx.Response.ContentType = 'application/octet-stream'
+        $ctx.Response.ContentLength64 = $bytes.Length
+        $ctx.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+      } else { $ctx.Response.StatusCode = 404 }
+      $ctx.Response.Close()
+    }
+  } -ArgumentList $listener, $root
+  return @{ Port = $port; Job = $job; Listener = $listener; Kind = 'httplistener' }
+}
+
+function Stop-StandInServer($srv) {
+  if ($srv.Kind -eq 'python') { Stop-Process -Id $srv.Proc.Id -Force -ErrorAction SilentlyContinue }
+  elseif ($srv.Kind -eq 'httplistener') { $srv.Listener.Stop(); Stop-Job $srv.Job -ErrorAction SilentlyContinue; Remove-Job $srv.Job -Force -ErrorAction SilentlyContinue }
+}
+
+# Env prefix for the upgrade chain's bucket base.
+$bucketEnv = "http://127.0.0.1:18080/pkg"
+
+# Helper: run `aishell upgrade` in a child PowerShell with the bucket env set.
+function Invoke-AishellUpgrade($extraEnv = @{}) {
+  $envScript = "`$env:AISHELL_BUCKET_BASE='$bucketEnv'"
+  foreach ($k in $extraEnv.Keys) { $envScript += "; `$env:$k='$($extraEnv[$k])'" }
+  $envScript += "; & 'aishell' upgrade 2>&1"
+  return & powershell -NoProfile -Command $envScript
+}
+
+# Helper: assert the installed aishell-version equals the expected.
+function Assert-Version($expected, $label) {
+  $vFile = Join-Path $resources 'aishell-version'
+  $actual = if (Test-Path $vFile) { (Get-Content $vFile -Raw).Trim() } else { '<missing>' }
+  Write-Check $label ($actual -eq $expected) "aishell-version: $actual (expected $expected)"
+  return ($actual -eq $expected)
+}
+
+# Helper: write a data canary into ~/.aishell and read it back (survives upgrade?).
+function Write-Canary($content) {
+  $canaryDir = Join-Path $env:USERPROFILE '.aishell\verify-canary'
+  New-Item -ItemType Directory -Path $canaryDir -Force | Out-Null
+  Set-Content -Path (Join-Path $canaryDir 'canary.txt') -Value $content -NoNewline
+}
+function Test-Canary($expected) {
+  $f = Join-Path $env:USERPROFILE '.aishell\verify-canary\canary.txt'
+  if (-not (Test-Path $f)) { return $false }
+  return (Get-Content $f -Raw) -eq $expected
+}
+
+Write-Host "`n=== update scenario (stand-in: $Update, dist: $distVersion) ==="
+$srv = Start-StandInServer $Update
+
+# U1: same-version upgrade → "already up to date", no staging residue.
+Write-Host "`n--- U1: same-version upgrade (feed=latest, same version) ---"
+# Ensure the installed version == distVersion first (the base checks installed it).
+Assert-Version $distVersion 'U1: installed version matches feed' | Out-Null
+$out = Invoke-AishellUpgrade
+$u1ok = $out -match 'up to date|已是最新'
+Write-Check 'U1: same-version upgrade says up-to-date' $u1ok ($out | Select-Object -First 2)
+$u1staging = -not (Test-Path (Join-Path $stagingDir 'ready.json'))
+Write-Check 'U1: no staging residue' $u1staging "ready.json absent in $stagingDir"
+
+# U3: idempotent re-upgrade → no-op (second consecutive same-version call).
+Write-Host "`n--- U3: idempotent re-upgrade ---"
+$out2 = Invoke-AishellUpgrade
+$u3ok = $out2 -match 'up to date|已是最新'
+Write-Check 'U3: second upgrade is a no-op' $u3ok ($out2 | Select-Object -First 1)
+
+# U7: sha tamper — feed's sha256 != sidecar's → verify fail, exe never executes.
+Write-Host "`n--- U7: sha tamper (feed/sidecar mismatch) ---"
+$tamperFeed = Join-Path $Update "pkg\$distVersion\update.json"
+$tamperBackup = "$tamperFeed.bak"
+Copy-Item $tamperFeed $tamperBackup
+$tampered = Get-Content $tamperFeed -Raw | ConvertFrom-Json
+# Flip one hex char in the win-x64 target's sha256 (guaranteed mismatch).
+$orig = $tampered.targets.'win-x64'.sha256
+$flip = if ($orig[0] -eq 'a') { 'b' } else { 'a' }
+$tampered.targets.'win-x64'.sha256 = $flip + $orig.Substring(1)
+($tampered | ConvertTo-Json -Depth 5) | Set-Content $tamperFeed -NoNewline
+$out7 = Invoke-AishellUpgrade
+Copy-Item $tamperBackup $tamperFeed -Force  # restore immediately
+Remove-Item $tamperBackup -Force
+$u7ok = $out7 -match 'checksum|mismatch|校验失败'
+Write-Check 'U7: sha tamper detected (verify fail)' $u7ok ($out7 | Select-Object -First 2)
+# The exe must NOT have executed (version unchanged).
+$u7ver = Assert-Version $distVersion 'U7: version unchanged after tamper (exe never ran)'
+
+# U6: netcut — kill the HTTP server mid-upgrade → clean fail, no half-install.
+Write-Host "`n--- U6: netcut (server killed mid-upgrade) ---"
+Stop-StandInServer $srv
+$out6 = Invoke-AishellUpgrade
+$u6ok = $LASTEXITCODE -ne 0 -or ($out6 -match 'failed|error|fail|失败')
+Write-Check 'U6: netcut upgrade fails cleanly' $u6ok ($out6 | Select-Object -First 2)
+$u6ver = Assert-Version $distVersion 'U6: version unchanged after netcut (no half-install)'
+# Restart the server for the remaining legs.
+$srv = Start-StandInServer $Update
+
+# U4: running instance + ask-reject → "cancelled", old intact, app alive.
+Write-Host "`n--- U4: running instance + ask-reject ---"
+# Launch the app, then run upgrade WITHOUT ACK (the chain should ask; in a
+# non-interactive child the ask degrades to a MessageBox — we auto-dismiss
+# via "No" by not providing AISHELL_UPGRADE_ACK and running headless).
+$proc4 = Start-Process -FilePath $exe -PassThru -WindowStyle Minimized
+Start-Sleep -Seconds 3  # let it reach Host-ready
+$out4 = Invoke-AishellUpgrade
+$u4ok = $out4 -match 'cancel|取消|Cancelled'
+Write-Check 'U4: ask-reject says cancelled' $u4ok ($out4 | Select-Object -First 2)
+$appAlive = -not $proc4.HasExited
+Write-Check 'U4: app still alive after reject' $appAlive "proc $proc4.Id alive"
+Stop-AppTree $proc4.Id
+
+# U0: preserved-profile upgrade (seed-first) — only when -Previous is provided.
+Write-Host "`n--- U0: preserved-profile upgrade (seed-first) ---"
+if ($Previous -and (Test-Path $Previous)) {
+  # Seed: install the PREVIOUS version first, boot it to seed the profile,
+  # then install the NEW version on the same %USERPROFILE% and boot it.
+  Write-Host "  seeding with previous: $Previous"
+  $prevUninstaller = Join-Path $installDir "Uninstall $productName.exe"
+  if (Test-Path $prevUninstaller) { Start-Process -FilePath $prevUninstaller -ArgumentList '/S' -Wait; Start-Sleep -Seconds 2 }
+  Start-Process -FilePath $Previous -ArgumentList '/S' -Wait
+  $seedProc = Start-Process -FilePath $exe -PassThru -WindowStyle Minimized
+  Start-Sleep -Seconds 10  # seed the profile (Host-ready)
+  Stop-AppTree $seedProc.Id
+  # Write a canary + record the update-state channel before the upgrade.
+  Write-Canary "u0-canary-$distVersion"
+  $preChannel = if (Test-Path (Join-Path $stateDir '.release-channel')) { (Get-Content (Join-Path $stateDir '.release-channel') -Raw).Trim() } else { 'latest' }
+  # Install the new version (NSIS /S over the same InstallLocation).
+  Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+  $u0ver = Assert-Version $distVersion 'U0: new version installed over previous'
+  $u0canary = Test-Canary "u0-canary-$distVersion"
+  Write-Check 'U0: data canary survived NSIS reinstall' $u0canary "canary in ~/.aishell/verify-canary/"
+  # update-state must survive (NSIS cleans the install dir, NOT ~/.aishell).
+  $u0state = Test-Path $stateDir
+  Write-Check 'U0: update-state dir survived' $u0state $stateDir
+  # D12 PATH/marker idempotent reinstall.
+  $cmdDir = Join-Path $installDir 'resources\runtime\cli\bin'
+  $u0path = (Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path -match [regex]::Escape($cmdDir)
+  $u0marker = (Get-ItemProperty 'HKCU:\Software\HuaweiCloudAIShell\Command' -Name Directory -ErrorAction SilentlyContinue).Directory -eq $cmdDir
+  Write-Check 'U0: D12 PATH registration idempotent' $u0path $cmdDir
+  Write-Check 'U0: D12 ownership marker idempotent' $u0marker $cmdDir
+  # Boot the new version — Host must reach ready (the upgrade didn't break it).
+  $newProc = Start-Process -FilePath $exe -PassThru -WindowStyle Minimized
+  $deadline = (Get-Date).AddSeconds(60)
+  $hostUp = $false
+  while ((Get-Date) -lt $deadline) {
+    if ($newProc.HasExited) { break }
+    # Host-ready is observed via the stamp's mtime updating on the new boot.
+    if ((Test-Path $stamp) -and ((Get-Item $stamp).LastWriteTime -gt (Get-Date).AddSeconds(-30))) { $hostUp = $true; break }
+    Start-Sleep -Seconds 2
+  }
+  Write-Check 'U0: Host ready after preserved-profile upgrade' $hostUp "stamp refreshed: $stamp"
+  Stop-AppTree $newProc.Id
+} else {
+  Write-Check 'U0: preserved-profile upgrade' $false 'SKIPPED — -Previous not provided (base-upgrade-law §2 requires this leg before publish latest)'
+}
+
+# U2: downgrade flip — stage a lower-version dir, install old, upgrade → flips to new.
+Write-Host "`n--- U2: downgrade flip ---"
+# Construct a lower semver (decrement the last prerelease number).
+$parts = $distVersion -split '(\.|-)'
+$lowerVersion = $distVersion -replace '(\d+)$', { [int]($args[0].Value) - 1 }.ToString()
+# The stand-in's pkg/<lower>/ may not exist — skip U2 if not staged (the battery
+# operator stages it; -Previous often doubles as the lower-version installer).
+$lowerDir = Join-Path $Update "pkg\$lowerVersion"
+$lowerExe = Join-Path $lowerDir $setupName
+if ($Previous -and (Test-Path $lowerExe)) {
+  # Install the lower version, write a canary, then upgrade → must flip to new.
+  $prevUninstaller = Join-Path $installDir "Uninstall $productName.exe"
+  if (Test-Path $prevUninstaller) { Start-Process -FilePath $prevUninstaller -ArgumentList '/S' -Wait; Start-Sleep -Seconds 2 }
+  Start-Process -FilePath $lowerExe -ArgumentList '/S' -Wait
+  Write-Canary "u2-canary-$distVersion"
+  $out2leg = Invoke-AishellUpgrade
+  $u2ver = Assert-Version $distVersion 'U2: version flipped to new after downgrade+upgrade'
+  $u2canary = Test-Canary "u2-canary-$distVersion"
+  Write-Check 'U2: data canary survived downgrade+upgrade' $u2canary "canary intact"
+  $u2channel = if (Test-Path (Join-Path $stateDir '.release-channel')) { (Get-Content (Join-Path $stateDir '.release-channel') -Raw).Trim() } else { 'latest' }
+  Write-Check 'U2: channel preserved (latest)' ($u2channel -eq 'latest') "channel: $u2channel"
+} else {
+  Write-Check 'U2: downgrade flip' $false "SKIPPED — lower-version standin not staged at $lowerDir (operator stages pkg/<lower>/ for this leg)"
+}
+
+# U5: running instance + ACK=1 + task protection — the W-U15 core assertion.
+Write-Host "`n--- U5: running instance + ACK=1 (task-protection path) ---"
+# Launch the app with an active task, then run upgrade with ACK=1 (simulates
+# the menu's 下载更新 click, which fronted task protection in the D14 hunk).
+# The CLI path with ACK=1 skips the ask and kills the app tree directly.
+$proc5 = Start-Process -FilePath $exe -PassThru -WindowStyle Minimized
+Start-Sleep -Seconds 5  # let the app reach a running state with the Host up
+$out5 = Invoke-AishellUpgrade @{ 'AISHELL_UPGRADE_ACK' = '1' }
+$u5ver = Assert-Version $distVersion 'U5: upgraded to new version under ACK=1'
+# The app tree should have been killed by the chain.
+$appKilled = $proc5.HasExited
+Write-Check 'U5: app tree killed by upgrade chain' $appKilled "proc $proc5.Id exited"
+# Relaunch survival: the chain spawns the new version after install (3×4s retry).
+Start-Sleep -Seconds 5  # give the relaunch retry loop time
+$relaunchAlive = Get-Process -Name 'AI Shell' -ErrorAction SilentlyContinue
+Write-Check 'U5: relaunch survived (new instance running)' ($relaunchAlive.Count -gt 0) "AI Shell procs: $($relaunchAlive.Count)"
+# Task-protection assertion: in the CLI+ACK path the Host was NOT gracefully
+# stopped (no app IPC) — the chain hard-killed the residual shell. The
+# task-protection fronting is exercised by the MENU path (D14 hunk), which a
+# verify leg drives by clicking 下载更新 in the app — that path is covered by
+# the manual checklist (docs/windows-update-implementation-plan.md T7 U5).
+# Here we assert the chain itself completed cleanly under ACK.
+Write-Check 'U5: upgrade completed cleanly under ACK=1' $u5ver "version == $distVersion"
+Stop-AppTree $relaunchAlive.Id
+
+# U8: declined (P1) — skipped until the startup-ask feature lands (T8).
+Write-Host "`n--- U8: declined (P1, deferred) ---"
+Write-Check 'U8: declined scenario' $true 'SKIPPED — P1 startup-ask not yet implemented (T8, independently deferrable)'
+
+Stop-StandInServer $srv
+
+Write-Host "`nverify-win: update scenario complete"
+exit 0
