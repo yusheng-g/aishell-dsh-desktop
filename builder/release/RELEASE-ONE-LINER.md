@@ -7,13 +7,17 @@
 > sha gate). This page exists so ANY session, ANY machine, ANY operator
 > can ship without archaeology.
 
-## The command (linux-x64) — build, stage to the version dir, flip latest on your word
+## The command (linux-x64) — build, stage + tag automatically, flip latest on your word
 
-> Upload discipline (owner decision 2026-10-21, revised same day):
-> build + battery green → the version dir is uploaded IMMEDIATELY (it
-> is the hand-test staging area — pull from there). `pkg/latest/` and
-> the historical feeds stay untouched until the operator says
-> "上 latest / 正式发" after a passing hand-test.
+> Upload discipline (owner decision 2026-10-21, final): build + battery
+> green → the version dir uploads immediately (it is the hand-test
+> staging area) AND the release tag pushes to origin + upstream in the
+> same breath (a build-time act, no separate instruction). `pkg/latest/`
+> and the historical feeds wait for the operator's word after a passing
+> hand-test. The word "传" (upload) does exactly ONE thing: this
+> target's artifacts to latest/ + the latest feed's update.json merged
+> with this target's entry — other platforms' entries preserved, no
+> historical-feed sweep (that is "正式发 / full channel switch").
 
 ```bash
 cd <dist-repo>            # aishell-dsh-desktop, branch twb
@@ -38,9 +42,10 @@ or battery means NOTHING gets uploaded, version dir included):
 3. **battery**: verify.sh 45+ checks incl. the update scenario (x64
    only), under xvfb.
 
-Green → stage the version dir (the hand-test area):
+Green → stage + tag, automatically (no separate instruction needed):
 
 ```bash
+# 1) the version dir (the hand-test area)
 out=builder/out/<VERSION>
 for f in ai-shell-linux-x64.tar.gz ai-shell-linux-x64.tar.gz.sha256 update.json; do
   hcloud obs cp "$out/$f" "obs://aishell/pkg/<VERSION>/$f" -f -acl=public-read -threshold=419430400
@@ -49,22 +54,31 @@ done
 # (sha match, gzip magic, byte size match) — never trust the upload
 # tool's own success; and confirm latest/ still points at the previous
 # version.
+
+# 2) the release tag (build-time act, pushed right here)
+git push origin v<VERSION>
+git push git@github.com:yusheng-g/aishell-dsh-desktop.git v<VERSION>   # upstream via SSH (HTTPS times out)
 ```
 
-Hand-test from `pkg/<VERSION>/` → then, on your word ("上 latest /
-正式发"):
+Hand-test from `pkg/<VERSION>/` → then, on your word ("传"):
 
 ```bash
-env -u ELECTRON_RUN_AS_NODE bash builder/release/release.sh publish <VERSION> --target linux-x64 --yes
+# exactly ONE thing: this target's artifacts to latest/ + the merged feed
+hcloud obs cp "$out/ai-shell-linux-x64.tar.gz" "obs://aishell/pkg/latest/ai-shell-linux-x64.tar.gz" -f -acl=public-read -threshold=419430400
+hcloud obs cp "$out/ai-shell-linux-x64.tar.gz.sha256" "obs://aishell/pkg/latest/ai-shell-linux-x64.tar.gz.sha256" -f -acl=public-read
+# merge latest/update.json: pull the remote feed, swap THIS target's
+# entry (sha from this build), keep every other platform's entry as-is,
+# set version/channel to <VERSION>, update releasedAt, push back.
+# (own-target law: never touch another platform's files.)
+# Then verify from the public URL: latest feed's this-target sha ==
+# sidecar == this build's sha, and latest advertises <VERSION>.
 ```
 
-publish uploads ONLY this target's tar + sidecar + the merged feed to
-`pkg/<VERSION>/` AND `pkg/latest/` (one step — version dir + latest +
-historical-feed sweep + public pull-back verification + cross-target
-sha coherence gate; re-publishing over the staged version dir is
-idempotent and harmless). "上 latest" is the one-time approval that
-flips the whole channel — latest AND every historical feed — to the
-new version.
+The full channel switch — latest AND every historical version dir's
+feed — is a SEPARATE word ("正式发 / full channel switch"):
+`bash builder/release/refresh-feeds.sh <VERSION>`, or
+`release.sh publish <V> --target X --yes` which does version dir +
+latest + full sweep in one idempotent step.
 
 ## Other targets (run ON that machine — no cross-compilation, ever)
 
