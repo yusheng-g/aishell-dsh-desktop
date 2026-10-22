@@ -1153,11 +1153,16 @@ else:
   else
     bad "update: wrapper sed extraction mismatch (zh=[$CL_ZH] en=[$CL_EN])"
   fi
-  # Control leg: strip the field from BOTH served feeds, re-check — the
-  # update must still be offered with NO changelog key (the tolerance law
-  # is also parseFeed's unit-test job; this leg proves it on the real
-  # module + a real feed round-trip).
-  for CL_FEED in "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$UPDATE_DIR/pkg/latest/update.json"; do
+  # Control leg: strip the field from EVERY feed the module can read —
+  # the pinned channel dir (OLD_DIR: the installed app's .release-channel
+  # points here, found live on the first battery run: the leg stripped
+  # only pkg/$FEED_VERSION and pkg/latest while the module read the
+  # pinned dir's still-injected feed and the "no changelog key" grep
+  # failed) plus both stand-in dirs. Re-check — the update must still be
+  # offered with NO changelog key (the tolerance law is also parseFeed's
+  # unit-test job; this leg proves it on the real module + a real feed
+  # round-trip).
+  for CL_FEED in "$OLD_DIR/update.json" "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$UPDATE_DIR/pkg/latest/update.json"; do
     [ -f "$CL_FEED" ] || continue
     python3 - "$CL_FEED" <<'CLPY'
 import json, sys
