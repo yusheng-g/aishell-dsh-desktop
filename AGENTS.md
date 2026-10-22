@@ -37,6 +37,6 @@ changes go into `builder/dset/*.patch`, never stay in the worktree.
 Product-code changes read `docs/spec/` first (the laws of record indexed
 below). After a change: typecheck + relevant vitest suites pass before
 delivery — the full-chain build only validates packaging, not logic.
-Release stays OPEN to any session via `/release` (mode A, owner decision
-2026-10-22: whoever fixes it ships it, gated by check, three-way sha, and
-the owner's hand-tested "传latest" word).
+Release stays open to any session via `/release`: whoever fixes it ships
+it, gated by check, three-way sha, and the owner's hand-tested
+"传latest" word.
