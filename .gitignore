@@ -5,3 +5,5 @@ builder/out/
 *.log
 .workbuddy/
 tools/
+.trellis/
+.idea/
