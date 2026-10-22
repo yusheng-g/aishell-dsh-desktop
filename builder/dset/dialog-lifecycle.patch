@@ -45,10 +45,27 @@ index 8f263ca38e..ef7cd0fd3a 100644
    }
  
 diff --git a/apps/desktop/src/update-overlay.ts b/apps/desktop/src/update-overlay.ts
-index 7706982641..9b72367f63 100644
+index 7706982641..ff05bd0440 100644
 --- a/apps/desktop/src/update-overlay.ts
 +++ b/apps/desktop/src/update-overlay.ts
-@@ -32,7 +32,23 @@ export class DesktopUpdateOverlays {
+@@ -25,14 +25,39 @@ export class DesktopUpdateOverlays {
+   create(parent: BrowserWindow, preload: string, title: string, nativeModal = true): BrowserWindow {
+     const window = new BrowserWindow({
+       parent, modal: nativeModal || process.platform !== 'darwin', show: false, frame: false, transparent: true,
+-      ...parent.getContentBounds(), resizable: false, minimizable: false, maximizable: false,
++      ...parent.getContentBounds(), resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+       skipTaskbar: true, hasShadow: false, title,
+       webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
+     })
++    // AI Shell distribution (D16 rev2, 2026-10-22): fullscreenable: false above
++    // is not cosmetic — the overlay sizes itself to the parent's content
++    // bounds and is never a fullscreen candidate, but a fullscreen-CAPABLE
++    // child opened over a fullscreen macOS parent trips the native space
++    // compositing bug (electron#32374): closing the child leaves the
++    // parent's fullscreen space black and input-dead until force-quit
++    // (field-confirmed on the packaged mac build, Electron 44.7, via the
++    // fullscreen Check-for-Updates → confirm path). Declaring the incapability
++    // keeps the child out of the fullscreen space machinery entirely.
      const inputState = this.inputStates.get(parent) ?? { revision: 0, active: 0, get blocked() { return this.active > 0 } }
      this.inputStates.set(parent, inputState)
      inputState.active++; inputState.revision++
@@ -73,7 +90,7 @@ index 7706982641..9b72367f63 100644
      // macOS native modals animate the entire viewport as a sheet.
      const focus = (): void => { if (!window.isDestroyed()) window.focus() }
      const blockInput = (event: Electron.Event): void => { event.preventDefault(); focus() }
-@@ -55,7 +71,20 @@ export class DesktopUpdateOverlays {
+@@ -55,7 +80,20 @@ export class DesktopUpdateOverlays {
      }
      parent.on('show', show)
      window.once('closed', () => { parent.off('show', show) })
@@ -95,3 +112,44 @@ index 7706982641..9b72367f63 100644
      window.setMenu(null)
      window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
      return window
+diff --git a/apps/desktop/tests/update-overlay.spec.ts b/apps/desktop/tests/update-overlay.spec.ts
+index 56e49dfa77..a996364a48 100644
+--- a/apps/desktop/tests/update-overlay.spec.ts
++++ b/apps/desktop/tests/update-overlay.spec.ts
+@@ -18,7 +18,10 @@ function visibilityFixture(visible = true) {
+   })
+   const window = Object.assign(new EventEmitter(), {
+     destroyed: false,
+-    webContents: { setWindowOpenHandler: vi.fn() }, show: vi.fn(), focus: vi.fn(),
++    // AI Shell distribution (D16 rev2 harness repair): D16's release hook
++    // listens for render-process-gone on the overlay's webContents — the
++    // stock fixture's bare object lacked the once() the patched source calls.
++    webContents: Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() }), show: vi.fn(), focus: vi.fn(),
+     setMenu: vi.fn(), setBounds: vi.fn(), isDestroyed: () => window.destroyed,
+   })
+   native.create.mockReturnValue(window)
+@@ -101,13 +104,13 @@ it('keeps the macOS mandatory overlay stationary and blocks parent keyboard inpu
+     isDestroyed: () => false,
+   })
+   const window = Object.assign(new EventEmitter(), {
+-    webContents: { setWindowOpenHandler: vi.fn() }, show: vi.fn(), focus: vi.fn(),
++    webContents: Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() }), show: vi.fn(), focus: vi.fn(),
+     setMenu: vi.fn(), setBounds: vi.fn(), isDestroyed: () => false,
+   })
+   native.create.mockReturnValue(window)
+   try {
+     new DesktopUpdateOverlays().create(parent as BrowserWindow, 'owned', 'Update required', false)
+-    expect(native.create).toHaveBeenLastCalledWith(expect.objectContaining({ modal: false, transparent: true, frame: false }))
++    expect(native.create).toHaveBeenLastCalledWith(expect.objectContaining({ modal: false, transparent: true, frame: false, fullscreenable: false }))
+     const event = { preventDefault: vi.fn() }
+     parent.webContents.emit('before-input-event', event)
+     expect(event.preventDefault).toHaveBeenCalledOnce()
+@@ -132,7 +135,7 @@ it('blocks each parent until its last owned overlay closes and invalidates each
+   const isolated = new DesktopUpdateOverlays()
+   native.create.mockImplementation(() => {
+     const window = Object.assign(new EventEmitter(), {
+-      webContents: { setWindowOpenHandler: vi.fn() }, show: vi.fn(), focus: vi.fn(),
++      webContents: Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn() }), show: vi.fn(), focus: vi.fn(),
+       setMenu: vi.fn(), setBounds: vi.fn(), isDestroyed: () => false,
+     })
+     onTestFinished(() => { window.emit('closed') })
