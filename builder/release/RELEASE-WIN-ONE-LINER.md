@@ -45,6 +45,11 @@ cd ..\aishell-dsh-desktop; git fetch origin; git merge --ff-only
 node builder/cli.mjs --dist <VERSION> --target win-x64
 git tag -a v<VERSION> -m "dist release <VERSION> (win-x64)"
 git push origin v<VERSION>
+# Multi-platform note: a version the OTHER side already released carries its
+# tag (check `git ls-remote origin refs/tags/v<VERSION>` FIRST). Do NOT
+# re-create or re-push it — build from the tagged commit (checkout the tag)
+# and skip both tag lines above. Pushing anyway is harmless ("up-to-date")
+# but is noise that hides a real question: which commit is the tag on?
 
 # Verify (the Windows battery — NSIS install + all sections + update)
 powershell -ExecutionPolicy Bypass -File builder\verify\verify-win.ps1 `
@@ -65,7 +70,9 @@ bypass, never touch another platform's files on the channel.
 2. Pull-back verify: download the sidecar + exe head from
    `https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/<VERSION>/`
    — sha match, byte size match. Never trust the upload tool's success.
-3. Tag push (origin; upstream too if you own it from this machine).
+3. Tag push (origin; upstream too if you own it from this machine) —
+   skip when the tag already exists remotely (other platform released this
+   version first; see the multi-platform note in the build section).
 4. Report sha + download link → "latest 待你手测后说'传latest'".
 
 ## "传latest" — the formal release, one step
