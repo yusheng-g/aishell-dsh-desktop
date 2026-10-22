@@ -48,9 +48,14 @@ Green → stage + tag, automatically (no separate instruction needed):
 ```bash
 # 1) the version dir (the hand-test area)
 out=builder/out/<VERSION>
-for f in ai-shell-linux-x64.tar.gz ai-shell-linux-x64.tar.gz.sha256 update.json; do
-  hcloud obs cp "$out/$f" "obs://aishell/pkg/<VERSION>/$f" -f -acl=public-read -threshold=419430400
-done
+hcloud obs cp "$out/ai-shell-linux-x64.tar.gz" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.tar.gz" -f -acl=public-read -threshold=419430400
+hcloud obs cp "$out/ai-shell-linux-x64.tar.gz.sha256" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.tar.gz.sha256" -f -acl=public-read
+# update.json: MERGE, never blind-copy. If pkg/<VERSION>/ already carries a
+# feed (another arch published here first), pulling your single-platform
+# local feed over it ERASES their entries — the alpha.38 win incident
+# (2026-10-22): the version dir's feed lost three platforms for a day's
+# manual-test window. Pull the remote feed if present, swap in THIS
+# target's entry, keep every other entry, push back.
 # then pull the sidecar + tar head back from the public URL and verify
 # (sha match, gzip magic, byte size match) — never trust the upload
 # tool's own success; and confirm latest/ still points at the previous

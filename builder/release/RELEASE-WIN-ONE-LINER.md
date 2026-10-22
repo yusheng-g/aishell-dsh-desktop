@@ -71,7 +71,13 @@ bypass, never touch another platform's files on the channel.
    ```powershell
    hcloud obs cp builder\out\<VERSION>\ai-shell-win-x64-setup.exe "obs://aishell/pkg/<VERSION>/" -f -acl=public-read -threshold=419430400
    hcloud obs cp builder\out\<VERSION>\ai-shell-win-x64-setup.exe.sha256 "obs://aishell/pkg/<VERSION>/" -f -acl=public-read
-   hcloud obs cp builder\out\<VERSION>\update.json "obs://aishell/pkg/<VERSION>/" -f -acl=public-read
+   # update.json: MERGE, never blind-copy. If pkg/<VERSION>/ already carries
+   # a feed (another arch published here first — linux-x64 usually has),
+   # copying YOUR single-platform feed over it ERASES their entries — the
+   # alpha.38 incident (2026-10-22): a win-side blind upload wiped three
+   # platforms from the version dir's feed. Pull the remote feed if present,
+   # swap in win-x64's entry (sha from this build), keep every other entry
+   # as-is, then push back.
    ```
 2. Pull-back verify: download the sidecar + exe head from
    `https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/<VERSION>/`
