@@ -22,7 +22,7 @@
 
 - [../release-runbook.md](../release-runbook.md) — the release chain from cold session to publish
 - [../arm64-build-guide.md](../arm64-build-guide.md) — the arm64 build machine recipe (pre-flight x64 sync, xvfb battery, update-scenario workarounds)
-- [../BUILD-ENV note](../builder/BUILD-ENV.md) — build environment contracts, mirrors, node versions
+- ../BUILD-LINUX note(../builder/BUILD-LINUX.md) — build environment contracts, mirrors, node versions
 
 ## Why this directory exists
 

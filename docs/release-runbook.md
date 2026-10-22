@@ -293,7 +293,7 @@ Rationale and incident history:
 
 | Symptom | Look in |
 |---|---|
-| proxy case mismatch, dead all_proxy, mirror timeouts, cold-cache fetch deaths, `ELECTRON_RUN_AS_NODE` | [builder/BUILD-ENV.md](../builder/BUILD-ENV.md) — mirror prefetch recipe + proxy trap list |
+| proxy case mismatch, dead all_proxy, mirror timeouts, cold-cache fetch deaths, `ELECTRON_RUN_AS_NODE` | [builder/BUILD-LINUX.md](../builder/BUILD-LINUX.md) — mirror prefetch recipe + proxy trap list |
 | arm64 build dies (node/libnspr/xvfb/musl/wheel variants/payload pins) | [docs/arm64-build-guide.md](arm64-build-guide.md) — environment table + closure-gap flow |
 | battery fails with no `FAIL:` line | verify.sh's own health, not the artifact (unbound variable / syntax = script; see arm64 guide §7) |
 | publish upload fails / half-uploaded | this script never passes it silently; rerun `publish` (idempotent) after fixing `hcloud` auth or the network |

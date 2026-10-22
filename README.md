@@ -39,7 +39,7 @@ release.
 Prerequisites (one-time): sibling checkouts of the base repo
 (`deepseek-harness`, upstream tags fetched) and the plugins repo
 (`aishell-dsh-plugins`), plus the mirror prefetch recipe in
-[builder/BUILD-ENV.md](builder/BUILD-ENV.md) — the official chain downloads
+[builder/BUILD-LINUX.md](builder/BUILD-LINUX.md) — the official chain downloads
 node/python/wheels from sources that ignore the mirror variables, and
 prefetching into the content-addressed caches is what makes builds
 deterministic on a China-network machine (~10 min cached; first build
@@ -77,7 +77,7 @@ the Mac per [docs/mac-build-guide.md](docs/mac-build-guide.md); first
 real-mac build pending. The arm64 environment recipe and first-build field
 lessons live in
 [docs/arm64-build-guide.md](docs/arm64-build-guide.md) plus
-[builder/BUILD-ENV.md](builder/BUILD-ENV.md).
+[builder/BUILD-LINUX.md](builder/BUILD-LINUX.md).
 
 The upgrade path from a previous build is its own run — `verify.sh <unpacked>
 --previous <old-unpacked>` (19 checks cumulative) — covering a profile seeded
@@ -99,7 +99,7 @@ the OBS layout (pkg/<version>/ai-shell-<platform>.tar.gz) so publishing
 is a directory copy. The base tag travels in the payload manifest and the
 build log.
 
-Build-machine recipe (China network): [builder/BUILD-ENV.md](builder/BUILD-ENV.md) —
+Build-machine recipe (China network): [builder/BUILD-LINUX.md](builder/BUILD-LINUX.md) —
 mirror prefetch into the content-addressed download caches makes the chain
 deterministic.
 

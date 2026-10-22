@@ -1,6 +1,6 @@
 # BUILD-WIN.md — Windows (win-x64) 构建唯一入口
 
-> 2026-10-22 合并而成：本文吸收了 `builder/BUILD-ENV.md` 的 Windows 段与
+> 2026-10-22 合并而成：本文吸收了 `builder/BUILD-ENV.md`（现名 `builder/BUILD-LINUX.md`）的 Windows 段与
 > `docs/windows-build-troubleshooting.md` 全文（两份原文件已删除，git 历史可查），
 > 并新增"改动→构建路径"章节与 2026-10-22 首次发版（0.0.1-alpha.38）的实战教训。
 > 查表型文档：按需跳转，不必通读。

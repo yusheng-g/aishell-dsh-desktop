@@ -7,7 +7,7 @@
 > D15-rev12 About 修复重切),全部"待实测"条目已按实测回填;arm64 线仍无
 > 实机,其"待实测"标记保持。与
 > [arm64-build-guide.md](arm64-build-guide.md)(三次实战的复盘)同标准。
-> 姊妹文档:[builder/BUILD-ENV.md](../builder/BUILD-ENV.md)(镜像预取总论)、
+> 姊妹文档:[builder/BUILD-LINUX.md](../builder/BUILD-LINUX.md)(镜像预取总论)、
 > [docs/release-runbook.md](release-runbook.md)(发版入口)、
 > [docs/windows-build-design.md](windows-build-design.md)(Windows 线)。
 >
@@ -241,7 +241,7 @@ pip3 download --no-deps --index-url https://repo.huaweicloud.com/repository/pypi
 **Electron** 不用手动预取:cli.mjs 默认注入
 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`(cli.mjs:311),
 darwin zip 实测可下(electron-v44.7.0-darwin-arm64.zip,206)。
-⚠️ 版本以 pnpm-lock 为准:**44.7.0**——BUILD-ENV.md 里"44.0.0 可下"是
+⚠️ 版本以 pnpm-lock 为准:**44.7.0**——BUILD-LINUX.md 里"44.0.0 可下"是
 老记录,rc.2 时代已漂移(journal 2026-10-19 教训)。
 
 **electron-builder 自身的 binaries(DMG 工具链)不走 ELECTRON_MIRROR**

@@ -5,7 +5,7 @@
 > 在线验证 14/14 + CLI 电池 24/24 全绿;二次实战:0.0.1-alpha.8(D10 菜单
 > i18n + D11 自绘 chrome 入包),14/14 + 25/25;三次实战:0.0.1-alpha.11
 > (D12 + 插件线 0.0.3/MCP 0.0.4,首上 OBS),14/14 + 25/25。
-> 姊妹文档:[builder/BUILD-ENV.md](../builder/BUILD-ENV.md)(x64 机经验与镜像预取总论)、
+> 姊妹文档:[builder/BUILD-LINUX.md](../builder/BUILD-LINUX.md)(x64 机经验与镜像预取总论)、
 > [docs/windows-build-design.md](windows-build-design.md)(Windows 线)。
 >
 > 原则:同 x64——**驱动官方链,不改链**;所有官方源码偏差固化在 D-set 补丁
