@@ -45,11 +45,17 @@ cd ..\aishell-dsh-desktop; git fetch origin; git merge --ff-only
 node builder/cli.mjs --dist <VERSION> --target win-x64
 git tag -a v<VERSION> -m "dist release <VERSION> (win-x64)"
 git push origin v<VERSION>
+git push upstream v<VERSION>   # SSH URL — upstream's HTTPS times out from CN
 # Multi-platform note: a version the OTHER side already released carries its
 # tag (check `git ls-remote origin refs/tags/v<VERSION>` FIRST). Do NOT
 # re-create or re-push it — build from the tagged commit (checkout the tag)
 # and skip both tag lines above. Pushing anyway is harmless ("up-to-date")
 # but is noise that hides a real question: which commit is the tag on?
+
+# Branch pushes are DUAL too (owner decision 2026-10-22, after a missed
+# push hid three commits from team/main): every `git push origin twb` pairs
+# with `git push upstream twb`. upstream's remote URL must be the SSH form
+# (git@github.com:yusheng-g/aishell-dsh-desktop.git) — HTTPS times out.
 
 # Verify (the Windows battery — NSIS install + all sections + update)
 powershell -ExecutionPolicy Bypass -File builder\verify\verify-win.ps1 `
