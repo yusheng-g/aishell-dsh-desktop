@@ -246,7 +246,11 @@ async function cmdCheck({ json = false, force = false } = {}) {
     const feedBase = `${process.env.AISHELL_BUCKET_BASE?.replace(/\/+$/, '') || DEFAULT_BUCKET_BASE}/${channel()}/update.json`
     console.log(JSON.stringify({ version: localVersion(), target: r.target,
       update: r.update === undefined ? null : { version: r.update.version, url: r.update.targetEntry?.url,
-        artifactUrl: resolveTargetUrl(feedBase, r.update.targetEntry?.url ?? ''), sha256: r.update.targetEntry?.sha256 },
+        artifactUrl: resolveTargetUrl(feedBase, r.update.targetEntry?.url ?? ''), sha256: r.update.targetEntry?.sha256,
+        // Optional changelog (2026-10-22): present → carried verbatim;
+        // absent → key absent (never null — consumers treat absent as
+        // "no display"). parseFeed already stripped a malformed field.
+        ...(r.update.changelog === undefined ? {} : { changelog: r.update.changelog }) },
       fromCache: r.fromCache, error: r.error ?? null }))
     return force && r.error !== undefined ? 1 : 0
   }
@@ -368,7 +372,11 @@ async function cmdDownload({ progressFd } = {}) {
       return 1
     }
     renameSync(partPath, artifactPath)
-    writeFileSync(join(stagingDir(), 'ready.json'), JSON.stringify({ version: r.update.version, url: entry.url, sha256: entry.sha256, file: fileName, at: new Date().toISOString() }))
+    writeFileSync(join(stagingDir(), 'ready.json'), JSON.stringify({ version: r.update.version, url: entry.url, sha256: entry.sha256, file: fileName, at: new Date().toISOString(),
+      // Optional changelog (2026-10-22): rides the staging record so a
+      // future ready-dialog consumer (D19 surface, out of scope now) has
+      // the copy without a re-fetch. Zero consumers today.
+      ...(r.update.changelog === undefined ? {} : { changelog: r.update.changelog }) }))
     console.log(`ready: ${fileName} (sha256 OK) — the desktop will offer to install it on quit, or run aishell upgrade`)
     return 0
   } catch (error) {
@@ -501,6 +509,7 @@ async function cmdStatus() {
   console.log(`target:    ${r.target}`)
   console.log(`latest:    ${r.update === undefined ? '(no update)' : r.update.version}${r.fromCache ? ' (cached)' : ''}`)
   console.log(`staged:    ${stagedVersion}`)
+  console.log(`changelog: ${r.update === undefined || r.update.changelog === undefined ? 'no' : 'yes'}`)
   if (r.error !== undefined) console.log(`check:     ${r.error} (silent in background use)`)
   return 0
 }

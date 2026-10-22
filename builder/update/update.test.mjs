@@ -95,3 +95,91 @@ test('isCacheFresh honors the verdict-split TTLs', () => {
 test('FEED_FORMAT stays pinned at 1', () => {
   assert.equal(FEED_FORMAT, 1)
 })
+
+// ---------- release changelog (2026-10-22, changelog-update task) ----------
+
+import { parseReleaseChangelog, CHANGELOG_MAX_LINES, CHANGELOG_MAX_LINE_CHARS } from './update-lib.mjs'
+
+test('parseReleaseChangelog accepts a well-formed bilingual file', () => {
+  const r = parseReleaseChangelog('## en\n- New: see what changed\n- Fix: startup dialog\n\n## zh\n- 新增:升级前可看到更新内容\n', 'f.md')
+  assert.equal(r.error, undefined)
+  assert.deepEqual(r.changelog, {
+    en: '- New: see what changed\n- Fix: startup dialog',
+    zh: '- 新增:升级前可看到更新内容',
+  })
+})
+
+test('parseReleaseChangelog tolerates either section alone and CR line endings', () => {
+  const en = parseReleaseChangelog('## en\r\n- only english\r\n', 'f.md')
+  assert.equal(en.error, undefined)
+  assert.equal(en.changelog.en, '- only english')
+  assert.equal(en.changelog.zh, undefined)
+  const zh = parseReleaseChangelog('## zh\n- 仅中文\n', 'f.md')
+  assert.equal(zh.error, undefined)
+  assert.equal(zh.changelog.zh, '- 仅中文')
+})
+
+test('parseReleaseChangelog rejects each authoring violation naming file and line', () => {
+  const cases = [
+    ['', 'empty changelog file'],
+    ['no sections at all\n', 'content before any'],
+    ['## fr\n- bonjour\n', 'unknown section'],
+    ['## en\n- a\n## en\n- b\n', 'duplicate section'],
+    ['## en\nplain line, not a bullet\n', 'not a bullet'],
+    ['## en\n- \n', 'empty bullet'],
+    ['## en\n- has "quotes"\n', 'forbidden character'],
+    ['## en\n- back\\slash\n', 'forbidden character'],
+    ['## en\n- <b>markup</b>\n', 'forbidden character'],
+    ['## en\n- amp & sand\n', 'forbidden character'],
+    ['## en\n- emoji 🎉 here\n', 'forbidden character'],
+    [`## en\n- ${'x'.repeat(CHANGELOG_MAX_LINE_CHARS + 1)}\n`, 'line over'],
+    [`## en\n${Array.from({ length: CHANGELOG_MAX_LINES + 1 }, (_, i) => `- line ${i}`).join('\n')}\n`, 'has 13 lines'],
+    ['## en\n\n## zh\n- 中文\n', 'section "## en" is empty'],
+  ]
+  for (const [text, needle] of cases) {
+    const r = parseReleaseChangelog(text, 'f.md')
+    assert.notEqual(r.error, undefined, `expected error for: ${JSON.stringify(text.slice(0, 50))}`)
+    assert.ok(r.error.startsWith('f.md'), `error names the file: ${r.error}`)
+    assert.ok(r.error.includes(needle), `error mentions "${needle}": ${r.error}`)
+  }
+})
+
+test('parseReleaseChangelog accepts CJK punctuation and fullwidth forms', () => {
+  const r = parseReleaseChangelog('## zh\n- 新增:「设置」页新增新版本按钮,支持一键更新。\n', 'f.md')
+  assert.equal(r.error, undefined)
+  assert.equal(r.changelog.zh, '- 新增:「设置」页新增新版本按钮,支持一键更新。')
+})
+
+test('parseFeed carries a well-formed changelog through untouched', () => {
+  const feed = JSON.parse(goodFeed)
+  feed.changelog = { en: '- New: one', zh: '- 新:一' }
+  const r = parseFeed(JSON.stringify(feed))
+  assert.equal(r.available, true)
+  assert.deepEqual(r.feed.changelog, { en: '- New: one', zh: '- 新:一' })
+})
+
+test('parseFeed strips a malformed changelog and stays available (tolerance law)', () => {
+  for (const bad of [
+    { changelog: 'a string' },
+    { changelog: [] },
+    { changelog: {} },
+    { changelog: { fr: '- bonjour' } },
+    { changelog: { en: '' } },
+    { changelog: { en: 42 } },
+    { changelog: { en: '- ok', extra: true } },
+  ]) {
+    const feed = JSON.parse(goodFeed)
+    Object.assign(feed, bad)
+    const r = parseFeed(JSON.stringify(feed))
+    assert.equal(r.available, true, `must stay available: ${JSON.stringify(bad)}`)
+    assert.equal(r.feed.changelog, undefined, `field must be stripped: ${JSON.stringify(bad)}`)
+  }
+})
+
+test('parseFeed on a changelog-free feed is byte-equivalent to pre-change behavior', () => {
+  // A/B: the goodFeed (no changelog) parses available with no changelog key.
+  const r = parseFeed(goodFeed)
+  assert.equal(r.available, true)
+  assert.equal('changelog' in r.feed, false)
+  assert.equal(r.feed.version, '0.0.1-alpha.14')
+})

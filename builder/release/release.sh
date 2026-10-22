@@ -958,6 +958,12 @@ if conflicts:
     sys.exit(4)  # same arch, different bytes — operator decision
 merged = dict(local)
 merged["releasedAt"] = remote.get("releasedAt", local.get("releasedAt"))
+# Changelog (2026-10-22): remote wins when local lacks it (the copy was
+# authored on the other arch machine); local wins when both carry it
+# (same-version text drift is cosmetic — the byte-conflict refusal above
+# already guards what matters). Never dropped silently.
+if "changelog" not in merged and "changelog" in remote:
+    merged["changelog"] = remote["changelog"]
 merged["targets"] = {**remote.get("targets", {}), **local["targets"]}
 print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
     if [ "$rc" = 0 ] && [ -n "$merged" ]; then

@@ -99,6 +99,8 @@ detect_language() {
 
 # The one ask. $1 = the new version string. Returns 0 (user chose upgrade),
 # 1 (declined), 2 (no asking surface — fell back to a notification).
+# CHANGELOG (optional, 2026-10-22): pre-extracted for the dialog's language
+# by the caller; empty → exactly today's text (fail-open, no mixed content).
 ask_upgrade() {
   new_version="$1"
   lang="$(detect_language)"
@@ -106,12 +108,20 @@ ask_upgrade() {
     # zh: the menu path names the menu as the UI shows it (应用 → 检查更新…,
     # locale.ts: application/checkUpdatesMenu) — never a mixed English fragment.
     ask_title="AI Shell 更新"
-    ask_text="发现新版本 <b>${new_version}</b>(当前 ${LOCAL_VERSION})。\n\n是否现在升级?\n选择「暂不升级」后本版本不再询问;可随时通过\n菜单 应用 → 检查更新… 重新选择。\n\n你的数据与凭据不受升级影响。"
+    ask_text="发现新版本 <b>${new_version}</b>(当前 ${LOCAL_VERSION})。\n"
+    if [ -n "$CHANGELOG" ]; then
+      ask_text="${ask_text}\n更新内容:\n${CHANGELOG}\n"
+    fi
+    ask_text="${ask_text}\n是否现在升级?\n选择「暂不升级」后本版本不再询问;可随时通过\n菜单 应用 → 检查更新… 重新选择。\n\n你的数据与凭据不受升级影响。"
     ask_ok="现在升级"
     ask_cancel="暂不升级"
   else
     ask_title="AI Shell Update"
-    ask_text="New version <b>${new_version}</b> found (current ${LOCAL_VERSION}).\n\nUpgrade now?\nIf you choose \"Not now\", this version will not be asked about again; you can\nre-check anytime via the menu Application → Check for Updates…\n\nYour data and credentials are not affected by the upgrade."
+    ask_text="New version <b>${new_version}</b> found (current ${LOCAL_VERSION}).\n"
+    if [ -n "$CHANGELOG" ]; then
+      ask_text="${ask_text}\nWhat's new:\n${CHANGELOG}\n"
+    fi
+    ask_text="${ask_text}\nUpgrade now?\nIf you choose \"Not now\", this version will not be asked about again; you can\nre-check anytime via the menu Application → Check for Updates…\n\nYour data and credentials are not affected by the upgrade."
     ask_ok="Upgrade now"
     ask_cancel="Not now"
   fi
@@ -150,6 +160,23 @@ if [ -f "$update_module" ]; then
   # object; anchor both patterns to the leading brace instead.
   NEW_VERSION="$(printf '%s' "$CHECK_JSON" | sed -n 's/.*"update":{"version":"\([^"]*\)".*/\1/p')"
   LOCAL_VERSION="$(printf '%s' "$CHECK_JSON" | sed -n 's/^{"version":"\([^"]*\)".*/\1/p')"
+  # Changelog for the dialog's language (2026-10-22). Key-anchored like the
+  # fields above, with the same [^"]* value class — safe because the
+  # BUILD-TIME authoring gate (cli.mjs parseReleaseChangelog) excludes
+  # quotes and backslashes from the value domain by construction; without
+  # that gate a stray quote would truncate the match at the wrong field.
+  # {[^}]* between the object brace and the key makes the match
+  # KEY-ORDER-INDEPENDENT (found by the construction test: anchoring
+  # "changelog":{"zh":" failed whenever en serialized first — JSON.stringify
+  # order follows insertion, and cmdCheck builds en first). Changelog
+  # values are plain strings (no nested objects) by the feed contract, so
+  # [^}]* cannot leap outside the object.
+  # The JSON value's \n arrives as literal backslash-n — the exact line
+  # break syntax zenity's --text already uses (ask_text composes both
+  # naturally). Empty result (old feed, no changelog for this language)
+  # → empty var → ask_upgrade renders exactly today's text.
+  CHANGELOG_LANG="$(detect_language)"
+  CHANGELOG="$(printf '%s' "$CHECK_JSON" | sed -n "s/.*\"changelog\":{[^}]*\"${CHANGELOG_LANG}\":\"\([^\"]*\)\".*/\1/p")"
   if [ -n "$NEW_VERSION" ]; then
     DECLINED_FOR=""
     if [ -f "$declined_file" ]; then

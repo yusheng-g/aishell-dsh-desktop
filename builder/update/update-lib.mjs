@@ -22,6 +22,115 @@
 export const FEED_FORMAT = 1
 
 /**
+ * Changelog authoring limits (enforced at BUILD time by cli.mjs against
+ * builder/release/changelog/<version>.md, not at parse time): the startup
+ * wrapper extracts the field with sed from single-line JSON and renders it
+ * through zenity's Pango markup, so the value domain must exclude quote,
+ * backslash, and markup metacharacters by construction — a stray one breaks
+ * extraction or rendering, which is why the gate is structural, not style.
+ * Line/length budgets keep the 420px dialog readable.
+ */
+export const CHANGELOG_MAX_LINES = 12
+export const CHANGELOG_MAX_LINE_CHARS = 120
+
+/** Characters a changelog line must never carry (the sed/Pango gate). */
+const CHANGELOG_FORBIDDEN = new Set(['"', '\\', '<', '>', '&'])
+
+/**
+ * One allowed-character class: printable ASCII (minus the forbidden set)
+ * plus CJK blocks (unified, punctuation, fullwidth forms).
+ * @param {string} text
+ * @returns {string | undefined} The first offending character, if any.
+ */
+function changelogOffendingChar(text) {
+  for (const ch of text) {
+    const cp = ch.codePointAt(0)
+    if (CHANGELOG_FORBIDDEN.has(ch)) return ch
+    if (cp >= 0x20 && cp <= 0x7e) continue
+    if (cp >= 0x4e00 && cp <= 0x9fff) continue
+    if (cp >= 0x3000 && cp <= 0x303f) continue
+    if (cp >= 0xff00 && cp <= 0xffef) continue
+    return ch
+  }
+  return undefined
+}
+
+/**
+ * Parse + validate a release-changelog markdown file (the authoring
+ * source cli.mjs embeds into the feed). Two sections (`## en`, `## zh`),
+ * each a `- ` bullet list; either section may be omitted, a file with
+ * neither is an error. Blank lines between bullets are tolerated and
+ * dropped. Every rule violation is an ERROR naming the file and line —
+ * the build fails red so the author fixes the copy at authoring time
+ * (an emergency hotfix simply omits the file; nothing here gates the
+ * release itself).
+ * @param {string} text - Raw file body.
+ * @param {string} sourceName - Path/name for error messages.
+ * @returns {{ changelog: { en?: string, zh?: string } } | { error: string }}
+ */
+export function parseReleaseChangelog(text, sourceName) {
+  if (typeof text !== 'string' || text === '') return { error: `${sourceName}: empty changelog file` }
+  const changelog = {}
+  let section
+  let lineNumber = 0
+  const lines = text.split(/\r?\n/)
+  for (const raw of lines) {
+    lineNumber++
+    const line = raw.trimEnd()
+    if (line.startsWith('## ')) {
+      const name = line.slice(3).trim().toLowerCase()
+      if (name !== 'en' && name !== 'zh') return { error: `${sourceName}:${lineNumber}: unknown section "## ${name}" (only "## en" / "## zh")` }
+      if (changelog[name] !== undefined) return { error: `${sourceName}:${lineNumber}: duplicate section "## ${name}"` }
+      section = name
+      changelog[name] = []
+      continue
+    }
+    if (line === '') continue
+    if (section === undefined) {
+      return { error: `${sourceName}:${lineNumber}: content before any "## en" / "## zh" section` }
+    }
+    if (line === '-' || line === '- ') {
+      // trimEnd turns "- " into "-": catch the empty bullet BEFORE the
+      // prefix check below classifies it as a non-bullet line.
+      return { error: `${sourceName}:${lineNumber}: empty bullet` }
+    }
+    if (!line.startsWith('- ')) return { error: `${sourceName}:${lineNumber}: not a bullet (expected "- "): ${line.slice(0, 40)}` }
+    const bullet = line.slice(2)
+    const bad = changelogOffendingChar(bullet)
+    if (bad !== undefined) return { error: `${sourceName}:${lineNumber}: forbidden character ${JSON.stringify(bad)} (quote/backslash/markup chars break the startup dialog)` }
+    // Code-point length (not UTF-16 units): a CJK bullet reads ~2 columns.
+    if (Array.from(bullet).length > CHANGELOG_MAX_LINE_CHARS) return { error: `${sourceName}:${lineNumber}: line over ${CHANGELOG_MAX_LINE_CHARS} chars` }
+    changelog[section].push(line)
+  }
+  for (const name of ['en', 'zh']) {
+    if (changelog[name] === undefined) continue
+    if (changelog[name].length === 0) return { error: `${sourceName}: section "## ${name}" is empty` }
+    if (changelog[name].length > CHANGELOG_MAX_LINES) return { error: `${sourceName}: section "## ${name}" has ${changelog[name].length} lines (max ${CHANGELOG_MAX_LINES})` }
+    changelog[name] = changelog[name].join('\n')
+  }
+  if (changelog.en === undefined && changelog.zh === undefined) return { error: `${sourceName}: no "## en" / "## zh" section` }
+  return { changelog }
+}
+
+/**
+ * Validate the feed's optional changelog field. Tolerance law (the top
+ * law): a malformed changelog NEVER invalidates the feed — the field is
+ * stripped and the update stays available; a hand-edited OBS feed with
+ * a typo'd changelog must not turn every client's check into "no update".
+ * @param {object} parsed - The parsed feed object (already format/version/targets valid).
+ * @returns {boolean} True when the field is well-formed and kept.
+ */
+function feedChangelogValid(parsed) {
+  const c = parsed.changelog
+  if (typeof c !== 'object' || c === null || Array.isArray(c)) return false
+  for (const [key, value] of Object.entries(c)) {
+    if (key !== 'en' && key !== 'zh') return false
+    if (typeof value !== 'string' || value === '') return false
+  }
+  return Object.keys(c).length > 0
+}
+
+/**
  * Cache TTLs, split by VERDICT (2026-10-17, field-diagnosed): a cached
  * "no update" answer goes stale fast — releases ship hourly in alpha, and a
  * 12h no-update cache masked a published version from a real user for
@@ -70,6 +179,11 @@ export function parseFeed(text, { format = FEED_FORMAT } = {}) {
     if (typeof target.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(target.sha256)) {
       return { available: false, reason: `target ${name} sha256 is not a 64-hex digest` }
     }
+  }
+  // Optional changelog field (2026-10-22): tolerance law — malformed shape
+  // is STRIPPED, never a refusal; the feed stays available either way.
+  if (parsed.changelog !== undefined && !feedChangelogValid(parsed)) {
+    delete parsed.changelog
   }
   return { available: true, feed: parsed }
 }

@@ -33,6 +33,7 @@ import { join, resolve, dirname, basename } from 'node:path'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { parseReleaseChangelog } from './update/update-lib.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DIST_REPO = resolve(HERE, '..')
@@ -1116,7 +1117,23 @@ function writeFeed(args) {
     }
   }
   if (Object.keys(targets).length === 0) throw new Error('feed: no artifact sidecars found — nothing to publish')
-  let feed = { format: 1, channel: args.dist, version: args.dist, releasedAt: new Date().toISOString(), targets }
+  // Release changelog (2026-10-22): optional per-version source file; the
+  // file is the authority and is re-read EVERY run (a re-run after editing
+  // the file wins over a prior embedded copy — deliberately NOT merge-
+  // preserved, unlike targets). Missing file → no field, build proceeds
+  // (an emergency hotfix must never be blocked by copywriting); malformed
+  // file → throw, the build goes RED so the author fixes the copy now.
+  let changelog
+  const changelogFile = join(DIST_REPO, 'builder', 'release', 'changelog', `${args.dist}.md`)
+  if (existsSync(changelogFile)) {
+    const parsed = parseReleaseChangelog(readFileSync(changelogFile, 'utf8'), changelogFile)
+    if (parsed.error !== undefined) throw new Error(`feed: ${parsed.error}`)
+    changelog = parsed.changelog
+  } else {
+    record(`  feed: no changelog file for ${args.dist} — changelog will not display`)
+  }
+  let feed = { format: 1, channel: args.dist, version: args.dist, releasedAt: new Date().toISOString(), targets,
+    ...(changelog === undefined ? {} : { changelog }) }
   // Merge-with-disk: preserve targets recorded by earlier runs of the same
   // version that this run did not rebuild (e.g. linux first, win later).
   if (existsSync(feedPath)) {
