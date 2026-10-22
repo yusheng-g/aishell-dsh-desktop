@@ -25,7 +25,7 @@
 
 The official chain's `prepare:runtime` pulls Node/Python/wheels from
 international sources and WILL time out. Follow
-[docs/windows-build-troubleshooting.md](../../docs/windows-build-troubleshooting.md)
+[builder/BUILD-WIN.md](../BUILD-WIN.md)
 sections 1.1–1.3 exactly (mirror URLs + sha checks against
 `aishell-base-worktree/scripts/primary-runtime/lock.json`).
 Also: `pnpm config set registry https://registry.npmmirror.com`.

@@ -50,7 +50,7 @@ function Invoke-Check {
   # 1. Required tools on PATH. hcloud is publish-critical; node drives the chain.
   foreach ($tool in @('node', 'pnpm', 'git', 'hcloud')) {
     if (Get-Command $tool -ErrorAction SilentlyContinue) { Pass "1. tool: $tool on PATH" }
-    else { Fail "1. tool: $tool NOT on PATH — install it (see docs/windows-build-troubleshooting.md prerequisites)" }
+    else { Fail "1. tool: $tool NOT on PATH — install it (see builder/BUILD-WIN.md section 4)" }
   }
 
   # 2. Git-for-Windows tar trap (paid for as red build #1): PATH's first tar is
@@ -98,7 +98,7 @@ function Invoke-Check {
     $missing = @($need | Where-Object { -not (Test-Path (Join-Path $Downloads $_)) })
     if ($missing.Count -eq 0) { Pass "4. runtime cache: all $($need.Count) assets present ($Downloads)" }
     else {
-      Warn "4. runtime cache: $($missing.Count) asset(s) missing — first build will pull from international sources; prefetch per docs/windows-build-troubleshooting.md section 1:"
+      Warn "4. runtime cache: $($missing.Count) asset(s) missing — first build will pull from international sources; prefetch per builder/BUILD-WIN.md section 4:"
       $missing | ForEach-Object { Write-Host "       $($_.Substring(0,12))..." }
     }
   } else {

@@ -35,7 +35,7 @@ publish,跑前先读它的电池段)。下面的手动步骤是**调试路径**�
 
 前置条件(一次性):同级目录有底座仓克隆(`deepseek-harness`,已拉上游
 tag)和插件仓(`aishell-dsh-plugins`),并按
-[builder/BUILD-ENV.md](builder/BUILD-ENV.md) 完成镜像预取——官方链的
+[builder/BUILD-LINUX.md](builder/BUILD-LINUX.md) 完成镜像预取——官方链的
 node/python/wheels 三类下载不走镜像变量,预取进内容寻址缓存才能在国内
 网络确定性构建(有缓存约 10 分钟;无缓存首次约 40 分钟且看网络脸色)。
 
@@ -66,7 +66,7 @@ unsigned dmg(ad-hoc 签名),payload/版本身份同样预链密封——在 Mac 
 按 [docs/mac-build-guide.md](docs/mac-build-guide.md) 构建;首机构建待完成。
 arm64 环境配方与首次实战经验见
 [docs/arm64-build-guide.md](docs/arm64-build-guide.md) 和
-[builder/BUILD-ENV.md](builder/BUILD-ENV.md)。
+[builder/BUILD-LINUX.md](builder/BUILD-LINUX.md)。
 
 从上一版本升级的路径单独跑——`verify.sh <解压目录> --previous <旧解压目录>`
 (累计 19 项)——覆盖由旧 payload 播种的 profile。
@@ -85,7 +85,7 @@ arm64 环境配方与首次实战经验见
 (pkg/<版本>/ai-shell-<平台>.tar.gz)同构,发布即整目录拷贝。底座
 tag 记录在 payload manifest 与构建日志中。
 
-构建机配方(国内网络):[builder/BUILD-ENV.md](builder/BUILD-ENV.md)——
+构建机配方(国内网络):[builder/BUILD-LINUX.md](builder/BUILD-LINUX.md)——
 按内容寻址缓存做镜像预取,让打包链确定性可重跑。
 
 发布操作(构建 → 验证 → 发布):[docs/release-runbook.md](docs/release-runbook.md)——统一入口,五个子命令。

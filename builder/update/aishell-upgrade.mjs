@@ -320,56 +320,81 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
  * logging mirrors the chain's appendLog so a relay failure leaves a trace.
  */
 function writeRelayScript() {
+  // The relay is a self-contained ESM string (no import from the upgrade
+  // module — at relay time the install dir has been renamed/swapped, so
+  // resolving the module's own helpers is unreliable). It reads pending.json,
+  // checks the version file, restores the channel, cleans staging, and
+  // relaunches — steps 8-9 in the hand-off. Launched by the PowerShell
+  // watcher in ELECTRON_RUN_AS_NODE mode after the installer exits.
+  //
+  // PATH LAW: the script is written to stateDir() (~/.aishell/update-state/),
+  // NOT resourcesDir() — the NSIS /S reinstall swaps the install directory
+  // (dshPromoteDirectories: old dir → .old-{GUID}, .new-{GUID} → install dir),
+  // which would delete a relay written inside resources/. stateDir is external
+  // to the install dir and survives the swap. The relay locates resources via
+  // pending.json's execPath (dirname → install root → resources), NOT via
+  // import.meta.url (its own location is stateDir, not resources).
   const script = [
-    "import { spawnSync, spawn } from 'node:child_process'",
-    "import { existsSync, readFileSync, rmSync, mkdirSync, appendFileSync } from 'node:fs'",
+    "import { spawn } from 'node:child_process'",
+    "import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, appendFileSync } from 'node:fs'",
     "import { join, dirname, basename } from 'node:path'",
-    "import { fileURLToPath } from 'node:url'",
-    "const HERE = dirname(fileURLToPath(import.meta.url))",
-    "const RES = dirname(HERE)",
     "const STATE = join(process.env.USERPROFILE ?? '', '.aishell', 'update-state')",
     "const STAGING = join(STATE, 'download')",
     "const PENDING = join(STATE, 'pending.json')",
     "const LOG = join(STATE, 'upgrade.log')",
     "const log = (l) => { try { mkdirSync(STATE, { recursive: true }); appendFileSync(LOG, `${new Date().toISOString()} ${l}\\n`) } catch {} }",
-    "const readPending = () => { try { return JSON.parse(readFileSync(PENDING, 'utf8')) } catch { return undefined } }",
-    "const exeName = () => basename(process.execPath)",
-    "const installRoot = () => { let d = dirname(RES); return basename(d) === 'linux-unpacked' ? dirname(d) : d }",
-    "const zh = () => (process.env.AISHELL_UPGRADE_LOCALE ?? '').startsWith('zh')",
-    "log(`relay entry: pid=${process.pid}`)",
-    "const p = readPending()",
-    "if (p === undefined) { log('relay: no pending.json — nothing to verify'); process.exit(0) }",
-    `const setupPath = join(STAGING, p.file ?? '')`,
-    `if (!existsSync(join(RES, 'aishell-version')) || readFileSync(join(RES, 'aishell-version'), 'utf8').trim() !== p.version) {`,
-    "  // Install did not land the target version. The installer may have failed",
-    "  // (exit 2, dir rename blocked) or not yet finished. Clean up + report.",
-    "  try { if (setupPath) rmSync(setupPath, { force: true }) } catch {}",
+    "const exeName = (exe) => basename(exe);",
+    "// Entry: the watcher passes 'verify' as argv[2]. pending.json presence is",
+    "// the signal that a dispatch happened. execPath locates the (new) install.",
+    "// The leading ; on the IIFE is load-bearing: without it ASI merges this",
+    "// line with the prior `const exeName = (exe) => basename(exe)` (no trailing",
+    "// ;) into `basename(exe)(async () => {...})()`, which binds the IIFE body",
+    "// into exeName's arrow fn — never executed, exit 0, zero side effects.",
+    ";(async () => {",
+    "  log(`relay entry: pid=${process.pid} argv=${process.argv.slice(2).join(' ')}`)",
+    "  let p",
+    "  try { p = JSON.parse(readFileSync(PENDING, 'utf8')) } catch { log('relay: no pending.json — nothing to verify'); process.exit(0) }",
+    "  // RES = resources dir, derived from the recorded exe path (NOT import.meta):",
+    "  // exe = <installRoot>/AI Shell.exe → dirname = installRoot → + resources.",
+    "  const installRoot = dirname(p.execPath ?? process.execPath)",
+    "  const RES = join(installRoot, 'resources')",
+    "  const setupPath = join(STAGING, p.file ?? '')",
+    "  const versionFile = join(RES, 'aishell-version')",
+    "  const installed = existsSync(versionFile) && readFileSync(versionFile, 'utf8').trim() === p.version",
+    "  if (!installed) {",
+    "    // Install did not land the target version (installer exit 2, dir-rename",
+    "    // blocked, or not yet finished). Clean up + report the failure.",
+    "    try { if (p.file) rmSync(setupPath, { force: true }) } catch {}",
+    "    try { rmSync(PENDING, { force: true }) } catch {}",
+    "    log(`relay: version mismatch or install failed (expected ${p.version})`)",
+    "    process.exit(1)",
+    "  }",
+    "  // Verified: restore channel (E1 law), clean staging, relaunch.",
+    "  if (p.origChannel) {",
+    "    const cf = join(STATE, '.release-channel')",
+    "    const cur = existsSync(cf) ? readFileSync(cf, 'utf8').trim() : ''",
+    "    if (p.origChannel !== cur) { try { writeFileSync(cf, `${p.origChannel}\\n`) } catch {} }",
+    "  }",
+    "  try { if (p.file) rmSync(setupPath, { force: true }) } catch {}",
     "  try { rmSync(PENDING, { force: true }) } catch {}",
-    "  log(`relay: version mismatch or install failed (expected ${p.version})`)",
-    "  process.exit(1)",
-    "}",
-    "// Verified: restore channel, clean staging, relaunch.",
-    "const cf = join(STATE, '.release-channel')",
-    "if (p.origChannel && existsSync(cf) && readFileSync(cf, 'utf8').trim() !== p.origChannel) {",
-    "  try { require('fs').writeFileSync(cf, `${p.origChannel}\\n`) } catch {}",
-    "}",  // Note: writeFileSync imported above as rmSync path; re-resolved here
-    "try { rmSync(setupPath, { force: true }) } catch {}",
-    "try { rmSync(PENDING, { force: true }) } catch {}",
-    "log(`relay: verified ${p.version}, relaunching`)",
-    "if (process.env.AISHELL_FROM_WRAPPER === '1') process.exit(0)",
-    "const exe = join(installRoot(), exeName())",
-    "if (!existsSync(exe)) process.exit(0)",
-    "for (let i = 0; i < 3; i++) {",
-    "  const c = spawn(exe, [], { detached: true, stdio: 'ignore' })",
-    "  c.unref()",
-    "  await new Promise(r => setTimeout(r, 2000))",
-    "  try { process.kill(c.pid, 0); process.exit(0) } catch {}",
-    "  await new Promise(r => setTimeout(r, 4000))",
-    "}",
-    "process.exit(0)",
+    "  log(`relay: verified ${p.version}, relaunching`)",
+    "  if (process.env.AISHELL_FROM_WRAPPER === '1') process.exit(0)",
+    "  const exe = join(installRoot, exeName(p.execPath ?? process.execPath))",
+    "  if (!existsSync(exe)) process.exit(0)",
+    "  // 3×2s+4s retry: Electron single-instance lock (D8) lingers after the old",
+    "  // process died; a too-fast relaunch hits the lock and silently quits.",
+    "  for (let i = 0; i < 3; i++) {",
+    "    const c = spawn(exe, [], { detached: true, stdio: 'ignore' })",
+    "    c.unref()",
+    "    await new Promise(r => setTimeout(r, 2000))",
+    "    try { process.kill(c.pid, 0); process.exit(0) } catch {}",
+    "    await new Promise(r => setTimeout(r, 4000))",
+    "  }",
+    "  process.exit(0)",
+    "})()",
   ].join('\n')
-  const scriptPath = join(resourcesDir(), 'aishell-update', 'aishell-upgrade-relay.mjs')
-  try { writeFileSync(scriptPath, script) } catch { /* best effort — fatal below */ }
+  const scriptPath = join(stateDir(), 'aishell-upgrade-relay.mjs')
+  try { mkdirSync(stateDir(), { recursive: true }); writeFileSync(scriptPath, script) } catch { /* best effort — fatal below */ }
   return scriptPath
 }
 
@@ -401,6 +426,7 @@ function dispatchInstaller(setupPath, newVersion, origChannel, fileName) {
       version: newVersion,
       origChannel: origChannel || undefined,
       file: fileName,
+      execPath: process.execPath,
       relayScript: 'aishell-upgrade-relay.mjs',
       spawnedAt: new Date().toISOString(),
     }, null, 0))
@@ -440,44 +466,68 @@ function dispatchInstaller(setupPath, newVersion, origChannel, fileName) {
   return 0
 }
 
-// ---------- step 8: verify + restore ----------
-
-function verifyInstalled(expectedVersion) {
-  const file = join(resourcesDir(), 'aishell-version')
-  if (!existsSync(file)) return false
-  return readFileSync(file, 'utf8').trim() === expectedVersion
+/**
+ * Spawn a detached PowerShell watcher that waits for the NSIS installer
+ * process to exit, then launches the relay in ELECTRON_RUN_AS_NODE mode to
+ * complete steps 8-9 (verify + cleanup + relaunch).
+ *
+ * Why a separate watcher (not "next app start"): the upgrade is an immediate
+ * scene — the user clicked 下载更新 and expects the app to restart when done.
+ * The watcher bridges the gap between "chain exited" and "relay runs" so the
+ * hand-off is seamless. It is powershell.exe (never loads the install-dir
+ * exe), so it holds no handle that would block the directory rename.
+ *
+ * The watcher uses Wait-Process -Id <pid> (precise, not process-name matching
+ * which can false-match on a generic setup.exe name). The pid is read from
+ * pending.json. A 3s grace after exit lets the dir-rename settle before the
+ * relay reads the version file.
+ */
+function spawnWatcher(locale) {
+  const ps1 = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+    // pending.json carries the installer pid + execPath the dispatch step recorded.
+    '$pending = Join-Path $env:USERPROFILE ".aishell\\update-state\\pending.json"',
+    '$p = $null',
+    'try { $p = Get-Content $pending -Raw | ConvertFrom-Json } catch { }',
+    'if ($p -eq $null -or $p.installerPid -eq $null) { exit 0 }',
+    '$installerPid = [int]$p.installerPid',
+    // Wait for the installer to exit (Wait-Process blocks until the pid dies).
+    // 300s timeout guards against a hung installer; the relay then checks the
+    // version file and exits 1 if the install never landed.
+    'try { Wait-Process -Id $installerPid -Timeout 300 } catch { }',
+    // Grace period: the dir-rename (dshPromoteDirectories) completes as the
+    // installer exits; give the filesystem a moment to settle before the relay
+    // reads the version file.
+    'Start-Sleep -Seconds 3',
+    // Launch the relay in node mode from the recorded exe path. The relay
+    // script lives in stateDir (~/.aishell/update-state/), OUTSIDE the install
+    // dir so it survives the NSIS directory swap. Split-Path $exe = install
+    // root (the new exe lives there after the swap — path string unchanged).
+    '$exe = $p.execPath',
+    'if ($exe -eq $null -or $exe -eq "") { exit 0 }',
+    '$relay = Join-Path $env:USERPROFILE ".aishell\\update-state\\aishell-upgrade-relay.mjs"',
+    '$env:ELECTRON_RUN_AS_NODE = "1"',
+    '$env:AISHELL_UPGRADE_LOCALE = "' + locale + '"',
+    'Start-Process -FilePath $exe -ArgumentList @("--expose-internals", $relay, "verify") -WindowStyle Hidden',
+  ].join('\n')
+  const tmpFile = join(tmpdir(), `aishell-watcher-${Date.now()}.ps1`)
+  try { writeFileSync(tmpFile, ps1) } catch { return }
+  const child = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
+    detached: true, stdio: 'ignore',
+    env: { ...process.env, AISHELL_UPGRADE_LOCALE: locale },
+  })
+  child.unref()
+  appendLog(`[watcher] spawned detached pid=${child.pid}, waiting for installer pid (from pending.json)`)
 }
 
-function restoreChannel(origChannel) {
-  if (!origChannel) return
-  const f = channelFile()
-  const current = existsSync(f) ? readFileSync(f, 'utf8').trim() : ''
-  if (origChannel !== current) {
-    try { writeFileSync(f, `${origChannel}\n`) } catch { /* belt-and-braces, best effort */ }
-  }
-}
-
-// ---------- step 9: relaunch ----------
-
-async function relaunch() {
-  // AISHELL_FROM_WRAPPER=1 → the wrapper's own startup-dialog path is flowing
-  // into its app start; spawning a second instance would collide. (Windows P1
-  // app-internal path does not set this — only the future wrapper would.)
-  if (process.env.AISHELL_FROM_WRAPPER === '1') return
-  const exe = join(installRoot(), exeName())
-  if (!existsSync(exe)) return
-  // 3×4s retry: the chain killed the old app moments ago; Electron teardown
-  // holds the single-instance lock (D8) for seconds. A relaunch in that window
-  // hits the lock and SILENTLY QUITS (D8's second-instance behavior). Stop as
-  // soon as an instance survives 2s (same law as the Linux chain).
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const child = spawn(exe, [], { detached: true, stdio: 'ignore' })
-    child.unref()
-    await new Promise(r => setTimeout(r, 2000))
-    try { process.kill(child.pid, 0); return } catch { /* died — lock held; retry */ }
-    await new Promise(r => setTimeout(r, 4000))
-  }
-}
+// ---------- step 8-9: now in the relay (aishell-upgrade-relay.mjs) ----------
+// Steps 8 (verify + channel restore) and 9 (relaunch) previously ran inline in
+// main() after a synchronous spawnSync. They moved to the relay script because
+// the chain process must EXIT before the installer can rename the install
+// directory (Windows error 32 fix). The relay — spawned by the PowerShell
+// watcher after the installer exits — reads pending.json, verifies the version
+// file, restores the channel, cleans staging, and relaunches the new app. See
+// writeRelayScript() for the inlined logic.
 
 // ---------- messages (bilingual, aligned with Linux T_* table) ----------
 
@@ -641,31 +691,26 @@ async function main() {
   if (progressWindow) progressWindow.close()
   appendLog(`step6: download + verify done, setup written=${setupPath}`)
 
-  // Step 7: NSIS /S silent reinstall
-  const installRc = runInstaller(setupPath)
-  appendLog(`step7: installer exit=${installRc}`)
-  if (installRc !== 0) {
-    showMessage(messages, 'error', `${messages.failed} (installer exit ${installRc})`)
+  // Step 7: dispatch the NSIS /S installer detached + spawn a watcher, then
+  // EXIT. The chain process (AI Shell.exe in ELECTRON_RUN_AS_NODE mode) holds
+  // the install-directory file handle; a synchronous spawnSync would keep it
+  // alive and block the installer's directory rename (Windows error 32).
+  // Dispatching detached + exiting releases the handle so dshPromoteDirectories
+  // can rename the dir. The watcher (powershell.exe, no install-dir handle)
+  // waits for the installer to finish, then launches the relay subcommand to
+  // complete steps 8-9 (verify + cleanup + relaunch). See the D20 lesson.
+  const dispatchRc = dispatchInstaller(setupPath, newVersion, origChannel, fileName)
+  appendLog(`step7: dispatch exit=${dispatchRc}`)
+  if (dispatchRc !== 0) {
+    showMessage(messages, 'error', `${messages.failed} (dispatch error)`)
     return 1
   }
-
-  // Step 8: verify + channel restore
-  const verified = verifyInstalled(newVersion)
-  appendLog(`step8: verifyInstalled(${newVersion})=${verified}`)
-  if (!verified) {
-    showMessage(messages, 'error', `${messages.failed} (aishell-version mismatch after install)`)
-    return 1
-  }
-  restoreChannel(origChannel)
-
-  // Cleanup staging (the setup.exe is no longer needed after a verified install)
-  try { rmSync(setupPath, { force: true }) } catch { /* best effort */ }
-
-  // Step 9: relaunch + success message
-  appendLog(`step9: success, relaunching`)
-  showMessage(messages, 'info', `${messages.done1} ${newVersion} — ${messages.done2} (~/.aishell)`)
-  showMessage(messages, 'info', messages.done3)
-  await relaunch()
+  // The watcher launches the relay once the installer exits. The chain's job
+  // ends here — exit 0 so the process dies and the install-dir handle releases.
+  // Steps 8-9 run in the relay (aishell-upgrade-relay.mjs verify), spawned by
+  // the watcher after the installer process is gone.
+  spawnWatcher(locale)
+  showMessage(messages, 'info', `${messages.upgrading} ${newVersion}…`)
   return 0
 }
 

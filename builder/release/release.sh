@@ -161,7 +161,7 @@ cmd_check() {
   local host_arch
   host_arch="$(uname -m)"
 
-  # 1. Proxy six-variable sweep. The recorded trap (BUILD-ENV.md): upper/lower
+  # 1. Proxy six-variable sweep. The recorded trap (BUILD-LINUX.md): upper/lower
   #    case forms pointing at different endpoints make different tools hit
   #    different ports. Disagreement = FAIL. Consistently set = fine (the
   #    script may be invoked behind a deliberate proxy) — noted, not failed.
@@ -199,7 +199,7 @@ cmd_check() {
   fi
 
   # 3. Mirror reachability — WARN, not FAIL: a warm content-addressed cache
-  #    (builder/BUILD-ENV.md prefetch recipe) may carry the whole build.
+  #    (builder/BUILD-LINUX.md prefetch recipe) may carry the whole build.
   #    Probe the ACTUAL electron mirror (ELECTRON_MIRROR overrides the
   #    default npmmirror) so a custom mirror is tested, not the default.
   local u code electron_mirror
@@ -208,7 +208,7 @@ cmd_check() {
     code="$(curl -sI -o /dev/null -w '%{http_code}' --max-time 10 "$u" 2>/dev/null)" || code=000
     case "$code" in
       2*|3*) pass "3. mirror reachable: $u (HTTP $code)" ;;
-      *) warn "3. mirror unreachable: $u (HTTP $code) — the build may still work from the warm cache; see builder/BUILD-ENV.md for the prefetch recipe" ;;
+      *) warn "3. mirror unreachable: $u (HTTP $code) — the build may still work from the warm cache; see builder/BUILD-LINUX.md for the prefetch recipe" ;;
     esac
   done
 
@@ -330,7 +330,7 @@ cmd_check() {
       fail "7. battery display: xvfb-run not found — the battery would draw dozens of real windows on the host's GPU (WSLg black-screen class); install xvfb (e.g. dnf install xorg-x11-server-Xvfb / apt install xvfb) or run the battery on a machine with a display server"
     fi
     # Same gate class, same item: python-xlib is the V-close leg's hard
-    # dependency (BUILD-ENV.md). Missing it surfaces only ~20 min into a
+    # dependency (BUILD-LINUX.md). Missing it surfaces only ~20 min into a
     # battery run — verify.sh fails the close leg AND exits 1 right there,
     # so the entire update scenario never runs. Gate it here instead (found
     # by a cold-session release drill, 2026-10-18: the doc said it, check
@@ -338,7 +338,7 @@ cmd_check() {
     if python3 -c 'import Xlib' 2>/dev/null; then
       pass "7. battery close leg: python-xlib importable (V-close WM_DELETE_WINDOW delivery)"
     else
-      fail "7. battery close leg: python3 cannot import Xlib — the V-close leg would die mid-battery and the update scenario would never run (verify.sh exits at its close section); install per builder/BUILD-ENV.md (pip3 install --break-system-packages python-xlib)"
+      fail "7. battery close leg: python3 cannot import Xlib — the V-close leg would die mid-battery and the update scenario would never run (verify.sh exits at its close section); install per builder/BUILD-LINUX.md (pip3 install --break-system-packages python-xlib)"
     fi
   fi
 
