@@ -37,8 +37,10 @@ export const CHANGELOG_MAX_LINE_CHARS = 120
 const CHANGELOG_FORBIDDEN = new Set(['"', '\\', '<', '>', '&'])
 
 /**
- * One allowed-character class: printable ASCII (minus the forbidden set)
- * plus CJK blocks (unified, punctuation, fullwidth forms).
+ * One allowed-character class: printable ASCII (minus the forbidden set),
+ * CJK blocks (unified, punctuation, fullwidth forms), and the general
+ * punctuation dashes/ellipsis the release copy habitually uses (em/en
+ * dash, horizontal bar, ellipsis — all inert for sed and Pango).
  * @param {string} text
  * @returns {string | undefined} The first offending character, if any.
  */
@@ -50,6 +52,7 @@ function changelogOffendingChar(text) {
     if (cp >= 0x4e00 && cp <= 0x9fff) continue
     if (cp >= 0x3000 && cp <= 0x303f) continue
     if (cp >= 0xff00 && cp <= 0xffef) continue
+    if (cp === 0x2013 || cp === 0x2014 || cp === 0x2015 || cp === 0x2026) continue
     return ch
   }
   return undefined

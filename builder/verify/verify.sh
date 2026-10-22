@@ -1020,6 +1020,16 @@ else:
     # vacuously). Always refresh the old dir's feed to the latest feed.
     cp "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$OLD_DIR/update.json" 2>/dev/null \
       || cp "$UPDATE_DIR/pkg/latest/update.json" "$OLD_DIR/update.json"
+    # Changelog legs (2026-10-22, changelog-update task): inject a marker
+    # changelog into EVERY feed the scenario serves (both stand-in channel
+    # dirs + the old dir's refreshed copy), the same sed mechanism as the
+    # sha256 mutation below. The bytes must be changelog-gate-legal (no
+    # quotes/backslashes/markup chars) — these strings are also the
+    # assertion targets of the module-JSON leg.
+    for CL_FEED in "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$UPDATE_DIR/pkg/latest/update.json" "$OLD_DIR/update.json"; do
+      [ -f "$CL_FEED" ] || continue
+      sed -i 's/^{/{"changelog":{"en":"- New: verify changelog en","zh":"- 新增:更新日志校验"},/' "$CL_FEED"
+    done
     # re-stamp the version inside the tarball: full extract, overwrite the
     # one-line version file, re-tar, recompute the sidecar. The feed sha256
     # must ALSO be rewritten to the re-stamped tarball real digest
@@ -1090,6 +1100,12 @@ else:
   #       the cache the check wrote (the check ran and cached = delivered
   #       its verdict; the printed line is timing). Leg (a) remains the
   #       hard gate for the notice CONTENT.
+  # Worktree module overlay (same law as the staging/lock/atom legs below,
+  # settings-update-button field note 8): the installed artifact's update
+  # module is frozen at tarball-build time; the changelog legs below drive
+  # in-flight module code, so overlay the worktree module + lib first.
+  cp "$HERE/../update/aishell-update.mjs" "$INSTALLED_APP/resources/aishell-update/aishell-update.mjs"
+  cp "$HERE/../update/update-lib.mjs" "$INSTALLED_APP/resources/aishell-update/update-lib.mjs" 2>/dev/null || true
   NOTICE_LOG="$(mktemp /tmp/aishell-verify-notice-XXXXXX)"
   MODULE_LOG="$(mktemp /tmp/aishell-verify-modcheck-XXXXXX)"
   UPD_BIN="$INSTALLED_APP/@deepseek-aidsh-desktop"
@@ -1113,6 +1129,60 @@ else:
     bad "update: launcher run left neither notice line nor cache (see $NOTICE_LOG: $(tail -2 "$NOTICE_LOG" | head -1))"
   fi
   rm -f "$NOTICE_LOG" "$MODULE_LOG"
+
+  # V-update-changelog (2026-10-22, changelog-update task): the injected
+  # changelog rides the check JSON verbatim (the startup dialog's data
+  # path — the wrapper's own check --json --force), the control leg proves
+  # the tolerance law (no changelog → key absent, update still offered),
+  # and the wrapper's sed extraction shape is proven by driving the same
+  # pattern against the real module output. The zenity TEXT itself is GUI
+  # verification (VMware, AC9) — no battery leg can see a dialog.
+  CL_JSON="$(env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+    timeout 30 env ELECTRON_RUN_AS_NODE=1 "$UPD_BIN" --expose-internals \
+    "$UPD_MOD" check --json --force 2>/dev/null || true)"
+  if printf '%s' "$CL_JSON" | grep -q '"changelog":{"en":"- New: verify changelog en","zh":"- 新增:更新日志校验"}'; then
+    ok "update: check --json carries the feed changelog verbatim"
+  else
+    bad "update: check --json lost the changelog (got: $(printf '%s' "$CL_JSON" | head -c 120))"
+  fi
+  CL_ZH="$(printf '%s' "$CL_JSON" | sed -n 's/.*"changelog":{[^}]*"zh":"\([^"]*\)".*/\1/p')"
+  CL_EN="$(printf '%s' "$CL_JSON" | sed -n 's/.*"changelog":{[^}]*"en":"\([^"]*\)".*/\1/p')"
+  if [ "$CL_ZH" = "- 新增:更新日志校验" ] && [ "$CL_EN" = "- New: verify changelog en" ]; then
+    ok "update: wrapper sed extraction shape (zh and en, key-order safe)"
+  else
+    bad "update: wrapper sed extraction mismatch (zh=[$CL_ZH] en=[$CL_EN])"
+  fi
+  # Control leg: strip the field from BOTH served feeds, re-check — the
+  # update must still be offered with NO changelog key (the tolerance law
+  # is also parseFeed's unit-test job; this leg proves it on the real
+  # module + a real feed round-trip).
+  for CL_FEED in "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$UPDATE_DIR/pkg/latest/update.json"; do
+    [ -f "$CL_FEED" ] || continue
+    python3 - "$CL_FEED" <<'CLPY'
+import json, sys
+feed = json.load(open(sys.argv[1]))
+feed.pop("changelog", None)
+json.dump(feed, open(sys.argv[1], "w"))
+CLPY
+  done
+  rm -rf "$UPDATE_HOME/.aishell-app/.aishell-update/cache.json"
+  CL_NOLOG_JSON="$(env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+    timeout 30 env ELECTRON_RUN_AS_NODE=1 "$UPD_BIN" --expose-internals \
+    "$UPD_MOD" check --json --force 2>/dev/null || true)"
+  if printf '%s' "$CL_NOLOG_JSON" | grep -q '"update":{' && ! printf '%s' "$CL_NOLOG_JSON" | grep -q '"changelog"'; then
+    ok "update: changelog-free feed still offers the update (tolerance law, control leg)"
+  else
+    bad "update: control leg failed (got: $(printf '%s' "$CL_NOLOG_JSON" | head -c 120))"
+  fi
+  # Restore the injected feeds for the downstream legs (staging/upgrade
+  # assertions read these feeds too; leaving them stripped would change
+  # what the later legs exercise).
+  for CL_FEED in "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$UPDATE_DIR/pkg/latest/update.json" "$OLD_DIR/update.json"; do
+    [ -f "$CL_FEED" ] || continue
+    sed -i 's/^{/{"changelog":{"en":"- New: verify changelog en","zh":"- 新增:更新日志校验"},/' "$CL_FEED"
+  done
 
   # V-update-upgrade: the full chain — pinned channel download, sha256,
   # replace, launcher refresh; interactive ask is bypassed (no app running).
