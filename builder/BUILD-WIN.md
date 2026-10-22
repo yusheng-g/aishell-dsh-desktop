@@ -125,7 +125,7 @@ check 第 5 项会提示。
 | `vswhere ENOENT` / "build host cannot run this packaging sequence" | 没装 VS C++ Build Tools | 装 Build Tools 2022 + C++ workload（§4） |
 | `'aishell-base-worktree' is a missing but already registered worktree` | git worktree 注册残留 | `git worktree prune` 后重建 |
 | D14 win32 hunk 没进 worktree（grep < 8） | apply.sh forward-check 误判"已应用" | §3 重建 worktree |
-| `/S` 静默安装弹向导窗口 | assisted installer（oneClick:false）的 silent 路径未跳自定义 GUI | **未解**（见 §8），手测为验收 |
+| bash 里 `/S` 静默安装弹向导窗口 | **MSYS 路径转换把 `/S` 变 `S:/`**（NSIS 收不到静默开关） | `MSYS2_ARG_CONV_EXCL='*' setup.exe /S`，或写 `//S`；从 PowerShell/cmd 调用无此问题 |
 
 ---
 
@@ -170,17 +170,20 @@ ls -la builder/out/<V>/    # exe (~281MB) + .sha256 + update.json
 
 ---
 
-## 8. 已知问题（未解）
+## 8. 已知问题与结案记录
 
-- **`/S` 静默安装弹窗**：assisted installer（oneClick:false）+ electron-builder
-  26 的 silent 路径仍会画自定义 GUI（三次守卫——GuiInit/Welcome/Finish 加
-  `${If} ${Silent}` 早退——均未拦住）。后果：电池的安装腿挂起等点击；
-  更新链（aishell-upgrade.mjs 的 runInstaller /S）同样会卡。**当前验收 =
-  人工手测**。修复方向备选：oneClick 切换（产品形态变化，需 owner 拍板）
-  / electron-builder 模板层 hack / 更新链绕行 `/D=` 直装。
-- **worktree 5 处修复未持久化**：package-target.ts（pnpm mjs）、
-  prepare-package-set.ts（tar cwd）、lifecycle.nsh（silent 守卫 ×3）+
-  xlsx 本地钉 + lockfile 重钉——全在 worktree，**没进 D-set patch**。
-  下次 `apply.sh` 重建 worktree 即丢。持久化 = 把这些改动写回
-  `builder/dset/*.patch`（编辑已存在 patch 的法：export base 是 pre-patch
-  状态）。已排期未做。
+- ~~**`/S` 静默安装弹窗**~~ **已结案（2026-10-22 晚，插桩定位）**：
+  exe 的静默安装**从来就是好的**——三轮守卫全都写对了但从未被触发。
+  真凶是调用侧：**Git Bash 的 MSYS 路径转换把 `/S` 变成 `S:/`**（以 `/`
+  开头的参数被盘符化），NSIS 收不到静默开关，照常走交互向导。
+  - bash 里跑安装器必须 `MSYS2_ARG_CONV_EXCL='*' setup.exe /S`（或写 `//S`）
+  - 升级链（node `spawnSync(['/S'])`）与电池（PowerShell `ArgumentList '/S'`）
+    不经 bash，**从来不受影响**
+  - 验证：插桩 exe 的 probe log（`params=/S` → `init-COMPLETE` → 装好零弹窗）；
+    电池 smoke 两连 PASS（install + first launch）
+  - 方法教训：**别猜，插桩**——三小时红灯全花在修一个不存在的问题上
+- ~~**worktree 5 处修复未持久化**~~ **已解决（同日）**：两处真修复
+  （package-target 的 pnpm mjs 候选、prepare-package-set 的 tar cd）已写回
+  **D9 rev2**（含 MANIFEST 更新）；lifecycle.nsh 的三处 silent 守卫**未
+  持久化**（诊断证明它们防御的场景并不存在，写入 patch 只会固化噪音）；
+  xlsx 本地钉保持环境准备项（§4，机器相关路径不进 patch）。

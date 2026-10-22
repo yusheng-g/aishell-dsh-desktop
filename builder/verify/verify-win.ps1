@@ -64,7 +64,12 @@ function Write-Check($name, $passed, $evidence) {
 # that hold the profile lock and block the next launch.
 function Stop-AppTree($procId) {
   if ($procId -and (Get-Process -Id $procId -ErrorAction SilentlyContinue)) {
-    & taskkill /PID $procId /T /F 2>$null | Out-Null
+    # taskkill writes its "process not found" chatter to stderr; under
+    # $ErrorActionPreference='Stop' a native stderr line becomes a terminating
+    # NativeCommandError that kills the whole battery (found live, 2026-10-22:
+    # the app had already exited between the Get-Process guard and the kill —
+    # a benign race). Wrap with cmd so the redirect happens outside PowerShell.
+    & cmd /d /c "taskkill /PID $procId /T /F >nul 2>&1" | Out-Null
   }
 }
 
@@ -117,7 +122,7 @@ Write-Host "  install dir: $installDir"
 # Kill any running instance first — D8's single-instance lock (keyed on app.name
 # 'AI Shell') makes a second launch silently quit, breaking the verify launch.
 Get-Process -Name 'AI Shell' -ErrorAction SilentlyContinue | ForEach-Object {
-  & taskkill /PID $_.Id /T /F 2>$null | Out-Null
+  & cmd /d /c "taskkill /PID $($_.Id) /T /F >nul 2>&1" | Out-Null
 }
 
 # --- 1. smoke: silent install + first launch -----------------------------------
