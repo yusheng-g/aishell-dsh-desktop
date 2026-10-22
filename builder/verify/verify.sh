@@ -1164,19 +1164,21 @@ CLINJ
   else
     bad "update: wrapper sed extraction mismatch (zh=[$CL_ZH] en=[$CL_EN])"
   fi
-  # Preview math leg (3-button rework, 2026-10-22 owner UX review): a
-  # MULTI-line changelog must preview at CL_PREVIEW_LINES (3) with the
-  # remainder counted — the construction is driven with the wrapper's own
-  # pipeline (literal \n → real newlines → count/join) against a 5-line
-  # fixture: preview must hold exactly lines 1-3 re-joined, more=2.
-  CL5='- l1\n- l2\n- l3\n- l4\n- l5'
-  CL5_TOTAL="$(printf '%s' "$CL5" | sed 's/\\n/\n/g' | awk 'END{print NR}')"
-  CL5_PREVIEW="$(printf '%s' "$CL5" | sed 's/\\n/\n/g' | awk -v n=3 'NR<n {printf "%s\\n", $0} NR==n {print $0}')"
-  CL5_MORE=$((CL5_TOTAL - 3))
-  if [ "$CL5_TOTAL" = "5" ] && [ "$CL5_PREVIEW" = '- l1\n- l2\n- l3' ] && [ "$CL5_MORE" = "2" ]; then
-    ok "update: changelog preview math (3-of-5 lines, more=2, literal-nu roundtrip)"
+  # Merged-window math leg (owner UX review round 4, 2026-10-22): the ask
+  # dialog with a changelog is one scrollable zenity --text-info whose
+  # height adapts to the body (220 + lines*26) and caps at 480. The
+  # construction is driven with the wrapper's own pipeline (literal \n →
+  # real newlines → count) against 2/24-line fixtures: short = adaptive
+  # height, long = the 480 cap.
+  CL2='- l1\n- l2'
+  CL2_H=$((220 + $(printf '%s' "$CL2" | sed 's/\\n/\n/g' | awk 'END{print NR}') * 26))
+  CL24="$(for i in $(seq 1 24); do printf -- '- l%s\\n' "$i"; done | sed 's/\\n$//')"
+  CL24_H=$((220 + $(printf '%s' "$CL24" | sed 's/\\n/\n/g' | awk 'END{print NR}') * 26))
+  [ "$CL24_H" -gt 480 ] && CL24_H=480
+  if [ "$CL2_H" = "272" ] && [ "$CL24_H" = "480" ]; then
+    ok "update: merged ask-window height math (2-line adaptive 272, 24-line capped 480)"
   else
-    bad "update: preview math wrong (total=$CL5_TOTAL preview=[$CL5_PREVIEW] more=$CL5_MORE)"
+    bad "update: ask-window height math wrong (2-line=$CL2_H 24-line=$CL24_H)"
   fi
   # Control leg: strip the field from EVERY feed the module can read —
   # the pinned channel dir (OLD_DIR: the installed app's .release-channel
