@@ -1,5 +1,19 @@
 # Build environment: mirror prefetch (China network)
 
+## 0. 改码前后（每个会话的第一分钟）
+
+- **改码前**：读 `docs/spec/` 下相关规范（`dset-patch-law`、`base-upgrade-law`、
+  `release-pipeline`——AGENTS.md 索引的 git 跟踪正本）。改码的游戏规则在那里；
+  本文只管构建与发版。
+- **改完**：类型检查 + 相关测试（vitest，分钟级）过了才算交付。验证分两层——
+  改**产品代码**跑单测/类型检查；改**构建体系**才跑全链（release.sh，
+  ~45 分钟）。别用错层：单测红的改动构建也会绿（构建只验证打包，不验证逻辑）。
+- **发版开放给任何会话**：谁修谁发，`/release` 一条命令走到底。安全闸是
+  流程门——check 11 项、publish 三方 sha、latest 必须手测后由你亲口说
+  "传latest"。半成品上不了公网靠这些，不靠角色隔离。
+
+---
+
 The official packaging chain downloads three asset classes that do NOT honor
 the Electron/pnpm mirror variables. On a China-network build machine each one
 is a flaky direct international connection; every failure costs a full chain

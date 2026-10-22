@@ -40,3 +40,22 @@ delivery — the full-chain build only validates packaging, not logic.
 Release stays open to any session via `/release`: whoever fixes it ships
 it, gated by check, three-way sha, and the owner's hand-tested
 "传latest" word.
+
+# Linux build & release — the single entry point
+
+Any session that builds, verifies, or releases a linux target (x64 or
+arm64) reads [builder/BUILD-LINUX.md](builder/BUILD-LINUX.md) first —
+the mirror-prefetch recipes (China network), the arm64 machine
+walkthrough, and the battery display traps (WSLg black-screen class).
+The repo map and the what-changed-which-lane rules live in
+[docs/spec/dset-patch-law.md](docs/spec/dset-patch-law.md); the
+one-command release lane is
+[builder/release/RELEASE-ONE-LINER.md](builder/release/RELEASE-ONE-LINER.md)
+(`release.sh` check → build → battery → publish; the `/release` skill
+drives it). Persistent product changes go into `builder/dset/*.patch`,
+never stay in the worktree.
+
+The product-code and release rules are the same on every platform —
+see the paragraph above (docs/spec/ first; typecheck + relevant suites;
+release open to any session, gated by check, three-way sha, and the
+hand-tested "传latest" word).
