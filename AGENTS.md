@@ -21,3 +21,15 @@ If you're using Codex or another agent-capable tool, additional project-scoped h
 Managed by Trellis. Edits outside this block are preserved; edits inside may be overwritten by a future `trellis update`.
 
 <!-- TRELLIS:END -->
+
+# Windows build & release — the single entry point
+
+Any session that builds, verifies, or releases the win-x64 target (fixing a
+build-chain bug, shipping a product change, cutting a version) reads
+[builder/BUILD-WIN.md](builder/BUILD-WIN.md) FIRST — it carries the
+four-repo map, the what-changed-which-lane table (patch / worktree source /
+builder script), the environment-prefetch recipes, and the full trap table
+(msys tar, pnpm.exe-as-ESM, cdn.sheetjs.com, MSYS `/S` conversion, …).
+The one-liner lane is `builder/release/release-win.ps1` (check → build →
+battery → publish; the `/release` skill drives it). Persistent product
+changes go into `builder/dset/*.patch`, never stay in the worktree.
