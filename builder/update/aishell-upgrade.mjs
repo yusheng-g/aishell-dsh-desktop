@@ -271,12 +271,52 @@ async function downloadWithProgress(url, expectedSha256, onProgress) {
 }
 
 /**
- * Spawn a detached PowerShell progress window that polls progress.txt.
+ * Spawn a PowerShell progress window that polls progress.txt.
  * Windows has no fifo — Node writes the file, PowerShell reads it (decision five).
  * Returns cleanup helpers; failure to spawn is non-fatal (the chain continues
  * headlessly, progress.txt still written for diagnostics).
+ *
+ * NOT detached (2026-10-22, the no-progress-bar incident, root cause #1): a
+ * `detached: true` child on Windows gets DETACHED_PROCESS semantics and its
+ * WinForms message loop dies within ~1s of `$f.Show()` — matrix-proven
+ * (detached×stdio, 4 cells: both detached cells closed at t+1s before any
+ * progress; both attached cells tracked 50→100 and closed correctly). The
+ * window ran detached since alpha.36 and never once rendered for the user.
+ * A plain (attached) child survives its parent's exit fine (orphan-proven:
+ * parent exits at t+1s, window keeps polling and closes on the later 100) —
+ * Windows does not tie plain children to the parent's lifetime, and the
+ * chain process (pure node, no Job Object) exits without touching it.
+ *
+ * Session-ownership protocol (same incident, root cause #2): the chain
+ * DELETES progress.txt before spawning this window, so the file a fresh
+ * window reads belongs to THIS chain alone. Three window laws close the
+ * incident class:
+ *   - legacy-100 immunity: a stale 100 from a PREVIOUS chain (never cleaned)
+ *     must not kill the window on its first poll — the window ignores 100
+ *     until it has seen a real (<100) value from this session (field state:
+ *     update-state carried progress.txt=100 from the 10-21 chain; a fresh
+ *     window reading it on poll #1 would break the loop before rendering).
+ *   - chain-death close: the window watches the CHAIN's pid (passed via
+ *     env), not just the file — a chain that dies mid-download (checksum
+ *     fail, netcut) leaves progress.txt frozen below 100 and a file-only
+ *     window would hang forever. Mirrors the Linux fifo-EOF law (the zenity
+ *     window dies with its writer).
+ *   - stall close: a 15-minute no-file-write timeout closes the window even
+ *     when the pid probe lies (a suspended-but-alive chain must not pin a
+ *     dialog on screen indefinitely).
+ *
+ * The window removes its own script file at exit: the chain's close()
+ * helper only runs while the chain still lives, but the chain EXITS at the
+ * install dispatch (the Windows error-32 fix) long before the window's
+ * terminal-100 — an exit-time self-cleanup in the script is the only
+ * cleanup that actually runs on the happy path.
  */
 function spawnProgressWindow(messages, newVersion, progressFile) {
+  // Kill the previous session's file BEFORE spawning: the window's first
+  // poll must never read another chain's state. This is the primary fix;
+  // the window-side legacy-100 immunity below is defense in depth for the
+  // race where a write from a dying older chain lands after this unlink.
+  try { rmSync(progressFile, { force: true }) } catch { /* absent — clean */ }
   const ps1 = [
     'Add-Type -AssemblyName System.Windows.Forms',
     '$f = New-Object System.Windows.Forms.Form',
@@ -286,23 +326,41 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
     '$b.Width = 380; $b.Height = 20; $b.Left = 20; $b.Top = 20; $b.Minimum = 0; $b.Maximum = 100',
     '$l = New-Object System.Windows.Forms.Label; $l.Width = 380; $l.Left = 20; $l.Top = 50; $l.Text = $env:AISHELL_PROG_TEXT',
     '$f.Controls.Add($b); $f.Controls.Add($l); $f.Show() | Out-Null',
+    '$sawReal = $false',
+    '$lastWrite = [DateTime]::UtcNow',
     'while (-not $f.IsDisposed) {',
     '  try { $v = [int](Get-Content $env:AISHELL_PROG_FILE -ErrorAction SilentlyContinue) } catch { $v = -1 }',
-    '  if ($v -ge 0 -and $v -gt $b.Value) { $b.Value = [Math]::Min($v, 100) }',
-    '  if ($v -ge 100) { Start-Sleep -Milliseconds 500; $f.Close(); break }',
+    '  if ($v -ge 0 -and $v -lt 100 -and $v -gt $b.Value) { $b.Value = $v; $sawReal = $true; $lastWrite = [DateTime]::UtcNow }',
+    '  elseif ($v -ge 100 -and $sawReal) { Start-Sleep -Milliseconds 500; $f.Close(); break }',
+    // A 100 with no prior real value is a LEGACY file (this session's writes
+    // all carry $v -lt 100 until the terminal 100): ignore it, keep polling.
+    '  elseif ($v -ge 100) { $v = -1 }',
+    // Chain-death close: the window dies with its chain (the Linux fifo-EOF
+    // law). Probe failure (Get-Process threw) NEVER closes — file protocol
+    // only, the pre-fix behavior.
+    '  $chainAlive = $true',
+    '  if ($env:AISHELL_PROG_CHAIN_PID) { $chainAlive = [bool](Get-Process -Id $env:AISHELL_PROG_CHAIN_PID -ErrorAction SilentlyContinue) }',
+    '  if (-not $chainAlive) { Start-Sleep -Milliseconds 800; $f.Close(); break }',
+    // Stall close: no file write for 15 minutes → give up on this chain.
+    '  $item = Get-Item $env:AISHELL_PROG_FILE -ErrorAction SilentlyContinue',
+    '  if ($item -and $item.LastWriteTimeUtc -gt $lastWrite) { $lastWrite = $item.LastWriteTimeUtc }',
+    '  if ((([DateTime]::UtcNow) - $lastWrite).TotalMinutes -ge 15) { $f.Close(); break }',
     '  [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300',
     '}',
-  ].join('; ')
+    // Self-cleanup: the chain that spawned us exits at install dispatch and
+    // its close() never runs on the happy path — remove our own script.
+    'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue',
+  ].join('\n')
   const tmpFile = join(tmpdir(), `aishell-prog-${Date.now()}.ps1`)
   try { writeFileSync(tmpFile, ps1) } catch { return { close() {} } }
   const child = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
-    detached: true, stdio: 'ignore',
+    stdio: 'ignore',
     env: { ...process.env,
       AISHELL_PROG_TITLE: messages.title,
       AISHELL_PROG_TEXT: `${messages.upgrading} ${newVersion}…`,
-      AISHELL_PROG_FILE: progressFile },
+      AISHELL_PROG_FILE: progressFile,
+      AISHELL_PROG_CHAIN_PID: String(process.pid) },
   })
-  child.unref()
   return { close() { try { rmSync(tmpFile, { force: true }) } catch { /* best effort */ } } }
 }
 

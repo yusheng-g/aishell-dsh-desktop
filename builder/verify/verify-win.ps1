@@ -625,6 +625,39 @@ Stop-AppTree $relaunchAlive.Id
 Write-Host "`n--- U8: declined (P1, deferred) ---"
 Write-Check 'U8: declined scenario' $true 'SKIPPED — P1 startup-ask not yet implemented (T8, independently deferrable)'
 
+# U9: progress-window protocol regression (2026-10-22 no-progress-bar incident).
+# The chain's headless progress window died instantly under its old detached
+# spawn, and a leftover progress.txt=100 from a previous chain poisoned any
+# surviving window's first poll. The dedicated unit coverage is
+# builder/update/test-progress-window.mjs; THIS leg asserts the deployed
+# module carries the three laws (no detached spawn, chain-pid watch,
+# legacy-100 immunity) so a regression cannot ship silently.
+Write-Host "`n--- U9: progress-window protocol (regression gate) ---"
+$upgradeModulePath = Join-Path $resources 'aishell-update\aishell-upgrade.mjs'
+$upgradeText = if (Test-Path $upgradeModulePath) { Get-Content $upgradeModulePath -Raw } else { '' }
+# Extract only spawnProgressWindow's body for the detached assertion — the
+# installer-dispatch and watcher spawns legitimately stay detached (plain
+# processes, no WinForms message loop; only the WINDOW dies under detached).
+$progFn = if ($upgradeText -match '(?s)function spawnProgressWindow.*?\r?\nfunction ') { $Matches[0] } else { '' }
+$u9a = ($progFn -ne '') -and ($progFn -notmatch 'detached:\s*true')
+$u9b = $upgradeText -match 'AISHELL_PROG_CHAIN_PID'
+# u9c: the immunity line's literal form — the dollar signs defeat quoting, so
+# build the literal char-safe and regex-escape it.
+$u9cLit = 'elseif (' + [char]36 + 'v -ge 100) { ' + [char]36 + 'v = -1 }'
+$u9c = $upgradeText -match [regex]::Escape($u9cLit)
+Write-Check 'U9: progress window not detached-spawned (WinForms loop lives)' $u9a 'spawnProgressWindow spawn carries no detached:true'
+Write-Check 'U9: window watches the chain pid (death-close law)' $u9b 'AISHELL_PROG_CHAIN_PID present'
+Write-Check 'U9: legacy-100 immunity (first-poll poison guard)' $u9c 'elseif ($v -ge 100) { $v = -1 } present'
+# And the behavioral gate: run the incident smoke test against the deployed module.
+$u9exe = if (Get-Command node -ErrorAction SilentlyContinue) { 'node' } else { $null }
+if ($u9exe) {
+  $smoke = & $u9exe (Join-Path $PSScriptRoot '..\update\test-progress-window.mjs') 2>&1
+  $u9d = ($smoke | Select-String 'ALL PASS').Count -gt 0
+  Write-Check 'U9: incident smoke test (deployed protocol behavior)' $u9d (($smoke | Select-Object -Last 2) -join ' ')
+} else {
+  Write-Check 'U9: incident smoke test (deployed protocol behavior)' $false 'node not found on PATH'
+}
+
 Stop-StandInServer $srv
 
 Write-Host "`nverify-win: update scenario complete"
