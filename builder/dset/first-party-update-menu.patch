@@ -213,7 +213,12 @@ index 29f9251919..2bd3d9de6d 100644
 +  const checkAishellUpdates = (): void => {
 +    aishellCheckOperation ??= (async (): Promise<void> => {
 +      const module = join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs')
-+      let result: { update: { version: string } | null, version: string, error: string | null }
++      // AishellCheckResult (not a narrower inline shape): the dialog below
++      // reads update.changelog for the detail block — the narrow
++      // `{ version: string }` form type-checked only under vitest's
++      // esbuild (no type gate) and failed the real build's tsc
++      // (found 2026-10-22 on the alpha.39 experience build).
++      let result: AishellCheckResult
 +      try {
 +        result = await runAishellCheck(module)
 +      } catch (error: unknown) {
