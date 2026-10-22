@@ -166,6 +166,26 @@ before a sibling session's merge; (b) the pristine-sequence validation
 (reset + full apply expecting N applied, 0 skipped) is the ONLY gate
 that catches the false skip — run it on every regen.
 
+### Editing an EXISTING patch: the export base is the pre-patch SEQUENCE state (D15 rev14, 2026-10-22)
+
+Folding a hunk into an already-shipped patch has two wrong export shapes
+and one right one (all three were hit in one session before the law was
+written):
+
+- WRONG A — diff vs the TAG: drags every earlier patch's hunks in those
+  files into the "new" patch (D6 brand hunks ride along); the
+  forward-check on the pre-patch sequence state fails.
+- WRONG B — diff vs the prior-D FULL state (apply the old patch, edit,
+  diff): produces an INCREMENT, not a full patch — apply.sh's sequence
+  needs each patch to be the complete diff vs the state left by the
+  patches BEFORE it.
+- RIGHT — pin `tag + every patch before this one` as a commit (the
+  pre-patch sequence state), apply the OLD patch on top, make the edits,
+  `git diff <pinned-commit> -- <paths>` exports the new full patch. The
+  index-base blob line of the exported file must MATCH the old patch's
+  (e.g. D15's locale.ts 8006e14bca) — a mismatch is the fast tell that
+  the shape is wrong before any apply run.
+
 ## 6. Tests required for any D-patch change
 
 - Fresh-apply audit (§3 row 2) + idempotent rerun.
