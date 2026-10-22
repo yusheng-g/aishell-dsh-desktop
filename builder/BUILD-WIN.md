@@ -1,0 +1,186 @@
+# BUILD-WIN.md — Windows (win-x64) 构建唯一入口
+
+> 2026-10-22 合并而成：本文吸收了 `builder/BUILD-ENV.md` 的 Windows 段与
+> `docs/windows-build-troubleshooting.md` 全文（两份原文件已删除，git 历史可查），
+> 并新增"改动→构建路径"章节与 2026-10-22 首次发版（0.0.1-alpha.38）的实战教训。
+> 查表型文档：按需跳转，不必通读。
+>
+> 90% 的场景只需要一条命令（§1）。
+
+---
+
+## 1. 一行命令（大多数场景）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File builder\release\release-win.ps1 all <VERSION> -Tag -Yes
+```
+
+= check（11 项预检）→ build → battery → publish 串联，红一步停全链。
+check 内置本机所有已知坑的拦截（msys tar、pnpm.exe、xlsx CDN、VS 工具链、
+团队线同步、tag 存在性）。**check 红了先修 check，别急着 build。**
+
+单独跑某段：`check` / `build` / `battery` / `publish`，同脚本同参数形态。
+
+---
+
+## 2. 四仓地图（谁在哪、改谁）
+
+| 仓库 | 路径（本机布局） | 角色 | 你会改它吗 |
+|---|---|---|---|
+| dist repo | `<root>\aishell-dsh-desktop`（分支 twb） | 发版法典、D-set patch、builder 脚本、产物输出 | 常改：patch、builder/、法典 |
+| base repo | `<root>\deepseek-harness` | 官方上游 clone，钉 `dsh-v0.2.1-rc.2` tag | 不改，只 fetch |
+| **base worktree** | `<root>\aishell-base-worktree` | base repo 的 worktree + D-set 补丁 = 构建的源 | 试探性修在这里（见 §3 警告） |
+| plugins repo | `<root>\aishell-dsh-plugins` | 团队插件包（合并权威 team/main） | 版本线动了才动（重钉） |
+
+**worktree 是易失的**：`apply.sh` 重建会抹掉里面的一切手工改动。任何要
+持久的修改必须进 `builder/dset/*.patch`（在 dist repo），否则下次重建即丢
+（2026-10-22 的 5 处 worktree 修复就处于这个未持久状态，见 §8）。
+
+---
+
+## 3. 改动 → 构建路径
+
+| 你改了什么 | 构建命令 | 说明 |
+|---|---|---|
+| 版本号而已（其他没动） | `node builder/cli.mjs --dist <V> --target win-x64 --resume-post` | ~3 分钟快道，跳官方链只重注入层。**operator 断言 asar 内容没变** |
+| `builder/*.mjs`（cli/closure 等） | 直接重跑 `release-win.ps1 build`（或 cli.mjs） | builder 脚本即读即用 |
+| worktree 源码（试探修） | 同上重跑 build | 全缓存命中 ~15-20 分钟。**改动在 worktree，不持久** |
+| `builder/dset/*.patch` | 先重建 worktree（见下）再 build | apply.sh 幂等，但见 §7 D14 陷阱 |
+| payload pins（`builder/payload/in/`） | 重跑 build（closure 自动检测 pin 漂移重生成） | 按 PAYLOAD-IN.md 重钉后走这里 |
+
+**重建 worktree**（patch 改动后）：
+
+```bash
+# 保缓存重建（重要——缓存丢了要重新 prefetch）
+WT=<root>/aishell-base-worktree
+mv $WT/apps/desktop/.desktop-build/downloads /tmp/win-downloads-cache
+rm -rf $WT
+bash builder/dset/apply.sh <root>/deepseek-harness --keep $WT
+mkdir -p $WT/apps/desktop/.desktop-build
+mv /tmp/win-downloads-cache $WT/apps/desktop/.desktop-build/downloads
+# 验证 D14 win32 hunk（期望 >= 8）
+grep -c "updateTasks('inspect')\|updateTasks('lock')\|backend.stop\|aishell.cmd" $WT/apps/desktop/src/main.ts
+```
+
+---
+
+## 4. 环境准备（新机器一次性）
+
+**工具**：Git for Windows（含 bash）、Node 24、pnpm、KooCLI（hcloud，凭据
+`hcloud obs ls obs://aishell/pkg/` 必须能列）、VS Build Tools 2022（**勾
+"使用 C++ 的桌面开发"** workload——编译 NSIS 的 window-frame.dll 需要；
+装 D 盘可以，vswhere 会找到）。git 全局：`core.autocrlf false`、
+`core.longpaths true`。
+
+**pnpm 镜像**：`pnpm config set registry https://registry.npmmirror.com`
+（cli.mjs 也内置了 npm registry 变量，这个是给交互式 pnpm 用的）。
+
+**runtime 资产 prefetch**（6 件，内容寻址缓存，跨版本复用）：
+`release-win.ps1 check` 第 4 项会报缺哪些。手动做法——从 lock.json 取 sha
+（**永远现取，不硬抄**）：
+
+```bash
+node -e 'const fs=require("fs"); const l=JSON.parse(fs.readFileSync("<root>/aishell-base-worktree/scripts/primary-runtime/lock.json","utf8")); const t=l.targets["win-x64"]; console.log("node:",t.nodeSha256,"\npython:",t.pythonSha256); t.wheels.forEach(w=>console.log("wheel:",w.sha256,w.url))'
+```
+
+下载到 `<root>/aishell-base-worktree/apps/desktop/.desktop-build/downloads/<sha256>`
+（文件名就是 sha）：
+
+| 资产 | 镜像（验证可用） | 陷阱 |
+|---|---|---|
+| Node 24.21.0 | `https://mirrors.huaweicloud.com/nodejs/v24.21.0/node-v24.21.0-win-x64.zip` | 文件名是**完整名**，不是 lock 里的短名 `win-x64.zip` |
+| Python 3.12.14 | `https://registry.npmmirror.com/-/binary/python-build-standalone/20260901/cpython-3.12.14%2B20260901-x86_64-pc-windows-msvc-install_only_stripped.tar.gz` | **不要直连 github**（超时截断，sha 不匹配）；URL 的 `+` 编码 `%2B` |
+| 4 wheels | `https://repo.huaweicloud.com/repository/pypi/simple/<pkg>/` 探测真实路径 | 路径是 `/packages/<hash-prefix>/<file>`，**不能猜**，从 simple index 探测；pillow 小写包名 |
+
+**Electron zip**：cli.mjs 内置 `ELECTRON_MIRROR=npmmirror`，通常自动。可
+预热：用 `@electron/get` 的 `downloadArtifact` 指定 cacheRoot，或让首次
+构建自己拉。
+
+**electron-builder 工具链**（NSIS 编译器等，首次打包时下载）：预热到
+`%LOCALAPPDATA%\electron-builder\Cache\`：
+- `nsis-3.0.4.1/nsis-3.0.4.1.7z`（npmmirror 有同步）
+- `winCodeSign-2.6.0/winCodeSign-2.6.0.7z`
+- `7zip@1.0.0/7zip-win-x64.tar.gz`（注意目录名是 `7zip@1.0.0`）
+
+**xlsx 本地钉**（2026-10-22 新坑，见 §7）：冷机器的 pnpm install 会死在
+`cdn.sheetjs.com`。worktree 的
+`packages/client/ui-sidebar-documentpreview/package.json` 的 devDependencies.xlsx
+改成 `file:<本地路径>` 并 `pnpm install --lockfile-only` 重钉 lockfile。
+check 第 5 项会提示。
+
+---
+
+## 5. 故障速查表
+
+| 症状 | 根因 | 解法 |
+|---|---|---|
+| `TypeError: fetch failed` at `downloadPrimaryRuntimeAsset` | prepare:runtime 国际源超时 | §4 prefetch 6 资产 |
+| `curl: (22) 404` on 华为云 nodejs 镜像 | 文件名要完整名 `node-v24.21.0-win-x64.zip` | §4 表里的正确 URL |
+| Python sha 不匹配 | github 直连截断 | 用 npmmirror 镜像，别直连 |
+| 华为云 wheels 404 | URL 路径带 hash 前缀 | simple index 探测（§4） |
+| `tar: Cannot connect to E: resolve failed` | **msys GNU tar 把 `E:\...` 当远程主机语法**（PATH 里 Git tar 优先） | 代码层已修（closure.mjs/prepare-package-set.ts 强制 System32 bsdtar）；新代码调用 tar 时要么 cd 到旁边用相对名，要么用 System32 全路径 + 正斜杠 |
+| `ERR_UNKNOWN_FILE_EXTENSION .exe pnpm.exe` | `npm_execpath` 指向 @pnpm/exe 的原生 exe，node 拿它当 ESM 加载 | 代码层已修（cli.mjs resolvePnpmMjs / worktree package-target.ts 找 `dist/pnpm.mjs`） |
+| pnpm install 卡死在 `cdn.sheetjs.com` 超时 | SheetJS 0.20.3 只发自建 CDN，npmmirror 没有 | §4 xlsx 本地钉；或让用户代理下载后给路径 |
+| verify-win.ps1 中文乱码 + ParserError | 无 BOM UTF-8 在 GBK 系统 PowerShell 按 ANSI 读 | 文件已加 BOM；新 ps1 一律带 BOM 写 |
+| `vswhere ENOENT` / "build host cannot run this packaging sequence" | 没装 VS C++ Build Tools | 装 Build Tools 2022 + C++ workload（§4） |
+| `'aishell-base-worktree' is a missing but already registered worktree` | git worktree 注册残留 | `git worktree prune` 后重建 |
+| D14 win32 hunk 没进 worktree（grep < 8） | apply.sh forward-check 误判"已应用" | §3 重建 worktree |
+| `/S` 静默安装弹向导窗口 | assisted installer（oneClick:false）的 silent 路径未跳自定义 GUI | **未解**（见 §8），手测为验收 |
+
+---
+
+## 6. 构建后验证
+
+```bash
+# 产物三件套
+ls -la builder/out/<V>/    # exe (~281MB) + .sha256 + update.json
+
+# T5 封包验证（更新模块封进 exe）
+# 用任意 7za（NSIS 工具链里有）：
+<7za> l builder/out/<V>/ai-shell-win-x64-setup.exe | grep aishell-update
+# 期望: aishell-update.mjs、update-lib.mjs、aishell-upgrade.mjs、aishell-version
+
+# aishell-version 内容 = <V>（安装后 resources/aishell-version）
+```
+
+电池（release-win.ps1 battery）覆盖安装/启动/preinstall/brand/D12 等；
+更新场景九腿（U0-U8）当前受 §8 的 /S 问题阻塞，手测为验收。
+
+---
+
+## 7. 2026-10-22 实战教训（首次 win-x64 发版，0.0.1-alpha.38）
+
+当天 5 次红灯全部是"新 Windows 机器首跑"类问题，全部已进 check 预检：
+
+1. **payload store 缺失**：plugins repo 没跑过 `pnpm install` → closure
+   找不到 store。新机器先装。
+2. **msys tar `E:` 陷阱**（两处）：Git for Windows 的 tar 在 PATH 前面。
+3. **pnpm.exe 当 ESM**：这台机器 pnpm 装在 package-manager-store。
+4. **xlsx CDN 卡死**：磨了 ~10 分钟才上报用户（教训：网络问题最多试
+   1-2 个镜像，立刻上报，用户有代理秒下）。
+5. **VS Build Tools 缺失**：装 C++ workload 后通过。
+
+**耗时实测**（全缓存命中）：check ~30 秒 + build **21 分钟**（对照旧文档
+的 ~45 分钟——那是冷虚机；缓存热才是常态）。
+`--resume-post` 快道 ~3 分钟（仅版本号变更）。
+
+**tag 诚实法（多平台）**：版本若 Linux 侧先发过，tag 已在——
+`git ls-remote origin refs/tags/v<V>` 先查，checkout tag 构建，
+**不重推**。build 结束脚本自动切回原分支。
+
+---
+
+## 8. 已知问题（未解）
+
+- **`/S` 静默安装弹窗**：assisted installer（oneClick:false）+ electron-builder
+  26 的 silent 路径仍会画自定义 GUI（三次守卫——GuiInit/Welcome/Finish 加
+  `${If} ${Silent}` 早退——均未拦住）。后果：电池的安装腿挂起等点击；
+  更新链（aishell-upgrade.mjs 的 runInstaller /S）同样会卡。**当前验收 =
+  人工手测**。修复方向备选：oneClick 切换（产品形态变化，需 owner 拍板）
+  / electron-builder 模板层 hack / 更新链绕行 `/D=` 直装。
+- **worktree 5 处修复未持久化**：package-target.ts（pnpm mjs）、
+  prepare-package-set.ts（tar cwd）、lifecycle.nsh（silent 守卫 ×3）+
+  xlsx 本地钉 + lockfile 重钉——全在 worktree，**没进 D-set patch**。
+  下次 `apply.sh` 重建 worktree 即丢。持久化 = 把这些改动写回
+  `builder/dset/*.patch`（编辑已存在 patch 的法：export base 是 pre-patch
+  状态）。已排期未做。

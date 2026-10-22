@@ -54,15 +54,15 @@ Proxy traps on this machine (recorded for CI runners):
   terminals inherit it): wrap the one command, not the session —
   `env -u ELECTRON_RUN_AS_NODE bash builder/release/release.sh <subcommand>`;
   `release.sh check` item 2 names it and FAILs until you do.
-- **Worktree relocation (2026-10-13, Windows line)**: the builder's default
-  keep path moved from `/tmp/aishell-base-worktree` to the project sibling
-  `<dist-repo>/../aishell-base-worktree` (8.3 short-name avoidance). The
+- **Worktree relocation (2026-10-13, Windows line)**: moved to
+  [BUILD-WIN.md](BUILD-WIN.md) §7 — the Windows build entry absorbed the
+  Windows-side knowledge (worktree keep path, cache-copy-on-relocation).
+- The keep path default is the project sibling
+  `<dist-repo>/../aishell-base-worktree` (8.3 short-name avoidance); the
   content-addressed cache lives INSIDE the worktree
   (`apps/desktop/.desktop-build/downloads/`), so a path change means a cold
-  cache: the first alpha.6 build spent 5+ minutes re-fetching node/python/
-  wheels and died on one fetch (`TypeError: terminated`). When the keep path
-  changes, copy the old `downloads/` over first — filenames are sha256, so
-  `cp -n` is safe and idempotent.
+  cache — copy the old `downloads/` over first (`cp -n`, filenames are
+  sha256, idempotent).
 
 ## Verify-battery close leg (added 2026-10-17, D17)
 
