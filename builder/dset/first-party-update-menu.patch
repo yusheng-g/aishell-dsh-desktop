@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 8006e14bca..2a16fd5367 100644
+index 8006e14bca..31cfbca86f 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
-@@ -119,6 +119,12 @@ export const en = {
+@@ -119,6 +119,15 @@ export const en = {
    updateClose: 'Close',
    updateAcknowledge: 'OK',
    updateLater: 'Update later',
@@ -12,10 +12,13 @@ index 8006e14bca..2a16fd5367 100644
 +  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
 +  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
 +  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
++  // AI Shell distribution (D15, changelog task 2026-10-22): header for the
++  // optional feed changelog block in the update-available dialog.
++  updateWhatsNew: "What's new:",
    updateDownloading: 'Downloading {percent}%…',
    updateVerifying: 'Verifying update files…',
    updateInstalling: 'Preparing to restart…',
-@@ -290,6 +296,10 @@ export const zh = {
+@@ -290,6 +299,13 @@ export const zh = {
    updateClose: '关闭',
    updateAcknowledge: '确定',
    updateLater: '稍后更新',
@@ -23,11 +26,14 @@ index 8006e14bca..2a16fd5367 100644
 +  updateManualDownloadDetail: '此版本不支持自动安装更新。请到发布页下载新版本，并手动替换应用。',
 +  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
 +  updateBackgroundDownload: '正在后台下载更新，完成后将自动关闭并安装。',
++  // AI Shell distribution (D15, changelog task 2026-10-22): update-available
++  // dialog's optional changelog block header.
++  updateWhatsNew: '更新内容:',
    updateDownloading: '正在下载 {percent}%…',
    updateVerifying: '正在校验更新文件…',
    updateInstalling: '正在准备重启…',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 29f9251919..2bd3d9de6d 100644
+index 29f9251919..f7aa5b37ec 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -2,7 +2,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
@@ -52,7 +58,7 @@ index 29f9251919..2bd3d9de6d 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -393,10 +399,325 @@ async function main(): Promise<void> {
+@@ -393,10 +399,340 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -96,7 +102,10 @@ index 29f9251919..2bd3d9de6d 100644
 +  // (shellInstallerOwnsQuit: the click was the consent — the quit question
 +  // must not ask twice). Linux/Windows keep the packaged-launcher chain
 +  // inside checkAishellUpdates below.
-+  type AishellCheckResult = { update: { version: string, artifactUrl?: string, sha256?: string } | null, version: string, error: string | null }
++  // AI Shell distribution (D15, changelog task 2026-10-22): the optional
++  // feed changelog rides the check result; display-only, absent key = no
++  // block (one window one language — never the other language).
++  type AishellCheckResult = { update: { version: string, artifactUrl?: string, sha256?: string, changelog?: { en?: string, zh?: string } } | null, version: string, error: string | null }
 +  // One spawn handle per helper, passed (not re-imported): two concurrent
 +  // dynamic imports of the same mocked builtin race in the module runner —
 +  // the loser resolves the NATIVE module and escapes the test double
@@ -255,9 +264,16 @@ index 29f9251919..2bd3d9de6d 100644
 +      // launcher (same chain as the startup question and `aishell upgrade`);
 +      // 暂不 (updateLater) dismisses — the menu item remains the door back,
 +      // and no decline is recorded here (this was a user-initiated check).
++      // Changelog block (2026-10-22): the feed's optional changelog for the
++      // UI language heads the detail; a missing key hides the whole block
++      // (never the other language) and the detail is exactly today's.
++      const changelog = locale.id === 'zh-CN' ? result.update.changelog?.zh : result.update.changelog?.en
++      const detail = changelog === undefined
++        ? formatDesktopMessage(locale.messages.updateDownloadedDetail, { })
++        : `${locale.messages.updateWhatsNew}\n${changelog}\n\n${formatDesktopMessage(locale.messages.updateDownloadedDetail, { })}`
 +      const choice = await ordinaryMessageBox({ type: 'info', title: locale.messages.updateCheckTitle,
 +        message: formatDesktopMessage(locale.messages.updateDownloadedTitle, { version: result.update.version }),
-+        detail: formatDesktopMessage(locale.messages.updateDownloadedDetail, { }),
++        detail,
 +        buttons: [locale.messages.updateDownload, locale.messages.updateLater], cancelId: 1 })
 +      if (choice.response === 0) {
 +        // AI Shell distribution (D15 rev13): macOS runs the in-app chain
@@ -384,7 +400,7 @@ index 29f9251919..2bd3d9de6d 100644
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -802,6 +1123,14 @@ async function main(): Promise<void> {
+@@ -802,6 +1138,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -399,7 +415,7 @@ index 29f9251919..2bd3d9de6d 100644
      await openUpdatePrompt()
    })
  
-@@ -939,9 +1268,17 @@ async function main(): Promise<void> {
+@@ -939,9 +1283,17 @@ async function main(): Promise<void> {
  
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
      : join(process.resourcesPath, 'icon.png')
@@ -418,7 +434,7 @@ index 29f9251919..2bd3d9de6d 100644
      // The release has no separate build number; omit Electron's bundle version.
      version: '',
      copyright: '',
-@@ -960,14 +1297,23 @@ async function main(): Promise<void> {
+@@ -960,14 +1312,23 @@ async function main(): Promise<void> {
        { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
      : []
    const applicationItems = (): MenuItemConstructorOptions[] => [
@@ -450,7 +466,7 @@ index 29f9251919..2bd3d9de6d 100644
      // Command…" menu item is removed on every platform — the dist installs
      // the `aishell` command itself (NSIS PATH entry on Windows, install.sh
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index ffda22008b..764af57b09 100644
+index ffda22008b..7474a4fef7 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -2,8 +2,9 @@ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
@@ -518,7 +534,7 @@ index ffda22008b..764af57b09 100644
    const userData = mkdtempSync(join(tmpdir(), 'dsh-main-user-data-'))
    onTestFinished(() => { rmSync(userData, { recursive: true, force: true }) })
    harness.app.getPath.mockImplementation(name => name === 'userData' ? userData : `desktop-test-${name}`)
-@@ -619,6 +660,130 @@ describe('desktop main startup', () => {
+@@ -619,6 +660,197 @@ describe('desktop main startup', () => {
        .not.toContain(en.policyLoginRequired)
    })
  
@@ -540,6 +556,12 @@ index ffda22008b..764af57b09 100644
 +  }
 +  const menuCheckClick = (): void => {
 +    const checkUpdates = applicationMenuItems().find(item => item.label === en.checkUpdatesMenu)!.click as () => void
++    checkUpdates()
++  }
++
++  /** zh-locale variant of menuCheckClick (the label is the zh dictionary's). */
++  const menuCheckClickZh = (): void => {
++    const checkUpdates = applicationMenuItems().find(item => item.label === zh.checkUpdatesMenu)!.click as () => void
 +    checkUpdates()
 +  }
 +
@@ -646,10 +668,71 @@ index ffda22008b..764af57b09 100644
 +    expect(harness.app.quit).not.toHaveBeenCalled()
 +  })
 +
++  // AI Shell distribution (D15, changelog task 2026-10-22): the feed's
++  // optional changelog heads the update-available dialog's detail in the UI
++  // language; a missing key hides the block (never the other language).
++  // Platform win32 + no aishell.cmd + response 1 (暂不) keeps the install
++  // chains out of the way — this is a dialog-content test, not a chain test.
++  // uiLanguages (default en) stubs the OS languages BEFORE the boot: main()
++  // resolves its locale once at startup, so the spy must precede
++  // readyForUpdate (found when the zh case booted en-first and found no
++  // zh header — locale was already frozen).
++  const changelogDialog = async (update: object | null, uiLanguages: readonly string[] = ['en-US']): Promise<string | undefined> => {
++    const feed = macFeed(update)
++    const getLanguages = vi.spyOn(harness.app, 'getPreferredSystemLanguages').mockReturnValue([...uiLanguages])
++    try {
++      await bootAishellMenu(feed, 'win32')
++    } finally {
++      getLanguages.mockRestore()
++    }
++    let captured!: () => void
++    const dialogShown = new Promise<void>(resolve => { captured = () => resolve() })
++    let detail: string | undefined
++    harness.dialog.showMessageBox.mockImplementation((options: { message?: string, detail?: string }) => {
++      detail = options.detail
++      captured()
++      return Promise.resolve({ response: 1 })
++    })
++    ;(uiLanguages[0]?.toLowerCase().startsWith('zh') ? menuCheckClickZh : menuCheckClick)()
++    await dialogShown
++    await vi.advanceTimersByTimeAsync(0)
++    return detail
++  }
++
++  it('heads the update dialog detail with the feed changelog for the UI language', async () => {
++    const detail = await changelogDialog({ version: '0.0.1-alpha.9', url: 'ai-shell-win-x64.tar.gz',
++      artifactUrl: 'http://standin.example/pkg/latest/ai-shell-win-x64.tar.gz', sha256: 'a'.repeat(64),
++      changelog: { en: '- New: see what changed', zh: '- 新增:更新内容' } })
++    expect(detail).toBe(`${en.updateWhatsNew}\n- New: see what changed\n\n${en.updateDownloadedDetail}`)
++  })
++
++  it('picks the zh changelog when the UI language is zh-CN', async () => {
++    const detail = await changelogDialog({ version: '0.0.1-alpha.9', url: 'ai-shell-win-x64.tar.gz',
++      artifactUrl: 'http://standin.example/pkg/latest/ai-shell-win-x64.tar.gz', sha256: 'a'.repeat(64),
++      changelog: { en: '- New: see what changed', zh: '- 新增:更新内容' } }, ['zh-CN'])
++    expect(detail).toContain('更新内容:')
++    expect(detail).toContain('- 新增:更新内容')
++    expect(detail).not.toContain('What\'s new:')
++    expect(detail).not.toContain('- New: see what changed')
++  })
++
++  it('hides the changelog block entirely when the language key is missing', async () => {
++    const detail = await changelogDialog({ version: '0.0.1-alpha.9', url: 'ai-shell-win-x64.tar.gz',
++      artifactUrl: 'http://standin.example/pkg/latest/ai-shell-win-x64.tar.gz', sha256: 'a'.repeat(64),
++      changelog: { zh: '- 新增:更新内容' } })
++    expect(detail).toBe(en.updateDownloadedDetail)
++  })
++
++  it('renders exactly today\'s detail when the feed carries no changelog', async () => {
++    const detail = await changelogDialog({ version: '0.0.1-alpha.9', url: 'ai-shell-win-x64.tar.gz',
++      artifactUrl: 'http://standin.example/pkg/latest/ai-shell-win-x64.tar.gz', sha256: 'a'.repeat(64) })
++    expect(detail).toBe(en.updateDownloadedDetail)
++  })
++
    it.each([false, true])('retains anonymous production checks with popup permission %s', async (allow) => {
      configureTestAuthPopup(allow)
      harness.embeddedPolicy = { origin: 'https://policy.example.com', authentication: 'anonymous',
-@@ -1064,8 +1229,10 @@ describe('desktop main startup', () => {
+@@ -1064,8 +1296,10 @@ describe('desktop main startup', () => {
      if (template === undefined) throw new Error('application menu missing')
      expect(template.map(describeItem)).toEqual(['Desktop test', en.fileMenu, 'editMenu', 'windowMenu'])
      const application = template[0]!.submenu as MenuItemConstructorOptions[]
