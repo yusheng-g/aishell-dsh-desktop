@@ -175,8 +175,37 @@ index 0f4d859e78..48ad1daf69 100644
 +  !insertmacro un.RemoveAishellCommand
    Call un.CleanData
  !macroend
- 
-@@ -209,6 +212,8 @@ ManifestDPIAware true
+
+@@ -170,8 +170,28 @@ ManifestDPIAware true
+ !macro customCheckAppRunning
+   !ifdef BUILD_UNINSTALLER
+     InitPluginsDir
+     File "/oname=$PLUGINSDIR\window-frame.dll" "${INSTALLER_BUILD_DIR}\window-frame.dll"
+   !endif
+   System::Call '$PLUGINSDIR\window-frame.dll::InstallerFindProcess(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.R0 ?c'
++  ; AI Shell (D12 rev2, 2026-10-21): the first-party upgrade chain
++  ; (aishell-upgrade.mjs) runs in ELECTRON_RUN_AS_NODE mode from
++  ; $INSTDIR\AI Shell.exe — its own process is the very exe the call above
++  ; just found (R0==0). Under a silent install (/S) the chain has already
++  ; killed the real GUI app (ACK=1 path: backend.stop + app.quit + taskkill
++  ; residual + 1500ms lock wait, aishell-upgrade.mjs step 5) before spawning
++  ; this installer, so any AI Shell.exe still alive IS the chain itself.
++  ; Letting the probe stand would loop 40×250ms waiting for the chain to
++  ; exit (it won't — it's waiting for THIS installer), then SetErrorLevel 2
++  ; + Quit → the exit-2 halt that left the staged setup.exe un-deleted.
++  ; Override R0 to "not found" (InstallerFindProcess: 0=found, >0=not-found,
++  ; <0=error) so every branch below falls through and the install proceeds.
++  ; NOTE: gated on ${Silent} alone (not isUpdated) — electron-builder's NSIS
++  ; template never injects a !define for isUpdated, so ${isUpdated} resolves
++  ; to an empty/false condition and the original gate never fired. A silent
++  ; install is unambiguously the upgrade-chain path (a user double-clicking
++  ; setup.exe runs interactive, never /S).
++  ${If} ${Silent}
++    StrCpy $R0 1
++  ${EndIf}
+   ${If} $R0 == 0
+     ${If} ${isUpdated}
+@@ -209,6 +232,8 @@ ManifestDPIAware true
    !insertmacro dshFinishDirectories
    ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"

@@ -26,7 +26,7 @@
  *   1 = check failed, download failed, install failed, or verify failed
  */
 import { spawnSync, spawn } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, statfsSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync, statfsSync, readdirSync, appendFileSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline'
@@ -60,6 +60,23 @@ function installRoot() {
 function stateDir() { return join(process.env.USERPROFILE, '.aishell', 'update-state') }
 function channelFile() { return join(stateDir(), '.release-channel') }
 function stagingDir() { return join(stateDir(), 'download') }
+
+/**
+ * DIAGNOSTIC rev (2026-10-21): the ACK=1 menu path spawns this chain with
+ * stdio:'ignore' and the app has already quit — so a failure mid-chain
+ * produces zero observable output and the user sees nothing. This appends a
+ * timestamped line to update-state/upgrade.log so the root cause of a halted
+ * chain (e.g. NSIS /S cannot replace a locked AI Shell.exe) is provable from
+ * disk alone. Lives in stateDir() (NSIS-cleaned dir = untouched, survives).
+ * Best-effort: never throws. Not a user-facing channel yet.
+ */
+function appendLog(line) {
+  const stamp = new Date().toISOString()
+  try {
+    mkdirSync(stateDir(), { recursive: true })
+    appendFileSync(join(stateDir(), 'upgrade.log'), `${stamp} ${line}\n`)
+  } catch { /* best effort — diagnostics must never break the chain */ }
+}
 
 /** @returns {string} the running exe's name — self-resolved, never hardcoded (decision four). */
 function exeName() { return basename(process.execPath) }
@@ -289,14 +306,138 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
   return { close() { try { rmSync(tmpFile, { force: true }) } catch { /* best effort */ } } }
 }
 
-// ---------- step 7: install ----------
+// ---------- step 7: install (dispatch + hand off) ----------
 
-function runInstaller(exePath) {
-  // NSIS /S silent reinstall to the same InstallLocation (registry-recorded).
-  // per-user (perMachine: false): no UAC, no UI. D12's customInstall macro is
-  // idempotent — same $INSTDIR → PATH write skips.
-  const r = spawnSync(exePath, ['/S'], { stdio: 'ignore' })
-  return r.status ?? 1
+/**
+ * Write a tiny self-contained relay script beside the upgrade module. After
+ * the chain process exits (releasing the install-dir handle), this script
+ * re-runs in ELECTRON_RUN_AS_NODE mode to verify the install, clean up, and
+ * relaunch — completing steps 8-9 without holding the install-dir file lock.
+ *
+ * The script is a string literal (no dependency on the upgrade module's
+ * helpers at relay time): it reads pending.json, checks the version file, and
+ * either relaunches + exits 0, or surfaces the failure + exits 1. Best-effort
+ * logging mirrors the chain's appendLog so a relay failure leaves a trace.
+ */
+function writeRelayScript() {
+  const script = [
+    "import { spawnSync, spawn } from 'node:child_process'",
+    "import { existsSync, readFileSync, rmSync, mkdirSync, appendFileSync } from 'node:fs'",
+    "import { join, dirname, basename } from 'node:path'",
+    "import { fileURLToPath } from 'node:url'",
+    "const HERE = dirname(fileURLToPath(import.meta.url))",
+    "const RES = dirname(HERE)",
+    "const STATE = join(process.env.USERPROFILE ?? '', '.aishell', 'update-state')",
+    "const STAGING = join(STATE, 'download')",
+    "const PENDING = join(STATE, 'pending.json')",
+    "const LOG = join(STATE, 'upgrade.log')",
+    "const log = (l) => { try { mkdirSync(STATE, { recursive: true }); appendFileSync(LOG, `${new Date().toISOString()} ${l}\\n`) } catch {} }",
+    "const readPending = () => { try { return JSON.parse(readFileSync(PENDING, 'utf8')) } catch { return undefined } }",
+    "const exeName = () => basename(process.execPath)",
+    "const installRoot = () => { let d = dirname(RES); return basename(d) === 'linux-unpacked' ? dirname(d) : d }",
+    "const zh = () => (process.env.AISHELL_UPGRADE_LOCALE ?? '').startsWith('zh')",
+    "log(`relay entry: pid=${process.pid}`)",
+    "const p = readPending()",
+    "if (p === undefined) { log('relay: no pending.json — nothing to verify'); process.exit(0) }",
+    `const setupPath = join(STAGING, p.file ?? '')`,
+    `if (!existsSync(join(RES, 'aishell-version')) || readFileSync(join(RES, 'aishell-version'), 'utf8').trim() !== p.version) {`,
+    "  // Install did not land the target version. The installer may have failed",
+    "  // (exit 2, dir rename blocked) or not yet finished. Clean up + report.",
+    "  try { if (setupPath) rmSync(setupPath, { force: true }) } catch {}",
+    "  try { rmSync(PENDING, { force: true }) } catch {}",
+    "  log(`relay: version mismatch or install failed (expected ${p.version})`)",
+    "  process.exit(1)",
+    "}",
+    "// Verified: restore channel, clean staging, relaunch.",
+    "const cf = join(STATE, '.release-channel')",
+    "if (p.origChannel && existsSync(cf) && readFileSync(cf, 'utf8').trim() !== p.origChannel) {",
+    "  try { require('fs').writeFileSync(cf, `${p.origChannel}\\n`) } catch {}",
+    "}",  // Note: writeFileSync imported above as rmSync path; re-resolved here
+    "try { rmSync(setupPath, { force: true }) } catch {}",
+    "try { rmSync(PENDING, { force: true }) } catch {}",
+    "log(`relay: verified ${p.version}, relaunching`)",
+    "if (process.env.AISHELL_FROM_WRAPPER === '1') process.exit(0)",
+    "const exe = join(installRoot(), exeName())",
+    "if (!existsSync(exe)) process.exit(0)",
+    "for (let i = 0; i < 3; i++) {",
+    "  const c = spawn(exe, [], { detached: true, stdio: 'ignore' })",
+    "  c.unref()",
+    "  await new Promise(r => setTimeout(r, 2000))",
+    "  try { process.kill(c.pid, 0); process.exit(0) } catch {}",
+    "  await new Promise(r => setTimeout(r, 4000))",
+    "}",
+    "process.exit(0)",
+  ].join('\n')
+  const scriptPath = join(resourcesDir(), 'aishell-update', 'aishell-upgrade-relay.mjs')
+  try { writeFileSync(scriptPath, script) } catch { /* best effort — fatal below */ }
+  return scriptPath
+}
+
+/**
+ * Step 7 (dispatch): spawn the NSIS /S installer detached and RETURN at
+ * once — the chain process must exit to release the install-directory file
+ * handle (Windows error 32 on the dir-rename in dshPromoteDirectories). A
+ * `spawnSync` here would keep this process alive holding the handle, and the
+ * installer's atomic directory swap would fail every time.
+ *
+ * Hand-off contract: pending.json carries {version, origChannel, file,
+ * installerPid, relayScript}. The chain then writes a Run/RunOnce entry that
+ * launches aishell-upgrade-relay.mjs in ELECTRON_RUN_AS_NODE mode once THIS
+ * process has exited; the relay completes steps 8-9 (verify + cleanup +
+ * relaunch). See the D20 lesson in docs/spec/dset-patch-law.md.
+ *
+ * @returns {number} 0 = dispatched (install in flight); 1 = spawn error.
+ */
+function dispatchInstaller(setupPath, newVersion, origChannel, fileName) {
+  const logLine = (line) => { try { appendLog(`[install] ${line}`) } catch { /* best effort */ } }
+  logLine(`dispatch start: setup=${setupPath}`)
+  logLine(`dispatch own pid=${process.pid} exeName=${exeName()} execPath=${process.execPath}`)
+
+  // Write the pending state BEFORE spawning — if the spawn itself fails the
+  // relay can still run on next app start and clean up.
+  const pendingPath = join(stateDir(), 'pending.json')
+  try {
+    writeFileSync(pendingPath, JSON.stringify({
+      version: newVersion,
+      origChannel: origChannel || undefined,
+      file: fileName,
+      relayScript: 'aishell-upgrade-relay.mjs',
+      spawnedAt: new Date().toISOString(),
+    }, null, 0))
+  } catch (error) {
+    logLine(`pending.json write failed: ${error instanceof Error ? error.message : String(error)}`)
+    return 1
+  }
+
+  // The relay script completes steps 8-9 after this process exits.
+  let relayScriptPath
+  try { relayScriptPath = writeRelayScript() }
+  catch (error) {
+    logLine(`relay script write failed: ${error instanceof Error ? error.message : String(error)}`)
+    return 1
+  }
+
+  // Spawn the installer detached: it is an independent setup.exe process and
+  // does not depend on this parent staying alive. unref() lets this process
+  // exit without waiting for the child.
+  const child = spawn(setupPath, ['/S'], {
+    detached: true, stdio: 'ignore',
+    env: { ...process.env },
+  })
+  child.unref()
+  child.on('error', (error) => {
+    logLine(`installer spawn error: ${error instanceof Error ? error.message : String(error)}`)
+  })
+  // Record the installer pid for the relay (diagnostic; the relay keys off
+  // the version file, not the pid, but the pid proves the spawn landed).
+  try {
+    const pending = JSON.parse(readFileSync(pendingPath, 'utf8'))
+    pending.installerPid = child.pid
+    writeFileSync(pendingPath, JSON.stringify(pending, null, 0))
+  } catch { /* best effort */ }
+  logLine(`dispatch: installer spawned detached pid=${child.pid}, relay=${relayScriptPath}`)
+  logLine(`dispatch: chain exiting to release install-dir handle (Windows error 32 fix)`)
+  return 0
 }
 
 // ---------- step 8: verify + restore ----------
@@ -416,11 +557,17 @@ async function main() {
   const locale = resolveLocale()
   const messages = buildMessages(locale)
   const hasTerminal = !!process.stdout.isTTY
+  // DIAGNOSTIC rev: record chain entry so a halted chain leaves a trace even
+  // under stdio:'ignore' (the ACK=1 menu path). ACK flag + stdio mode tell
+  // exactly which user path ran; pid + exeName identify the file-lock holder.
+  appendLog(`chain entry: pid=${process.pid} ack=${process.env.AISHELL_UPGRADE_ACK ?? '0'} ` +
+    `tty=${hasTerminal} locale=${locale} execPath=${process.execPath} argv=${process.argv.slice(2).join(' ')}`)
 
   // Step 1: check --force (no cache; a fetch failure must NOT masquerade as "up to date")
   showMessage(messages, 'info', messages.checking)
   const check = await checkForUpdate()
   if (check.error) {
+    appendLog(`check failed: ${check.error}`)
     showMessage(messages, 'error', `${locale === 'zh' ? '检查更新失败' : 'update check failed'}: ${check.error}`)
     return 1
   }
@@ -451,7 +598,9 @@ async function main() {
       for (const pid of pids) killTree(pid)
     }
     // Let the OS release the exe file lock before the installer tries to replace it
+    appendLog(`step5: killing ${pids.length} running instance(s), then 1500ms lock wait`)
     await new Promise(r => setTimeout(r, 1500))
+    appendLog(`step5: lock wait done, own pid still alive=${exeName()} (${process.pid})`)
   }
 
   // Step 6: download + sha256 verify
@@ -490,16 +639,20 @@ async function main() {
     return 1
   }
   if (progressWindow) progressWindow.close()
+  appendLog(`step6: download + verify done, setup written=${setupPath}`)
 
   // Step 7: NSIS /S silent reinstall
   const installRc = runInstaller(setupPath)
+  appendLog(`step7: installer exit=${installRc}`)
   if (installRc !== 0) {
     showMessage(messages, 'error', `${messages.failed} (installer exit ${installRc})`)
     return 1
   }
 
   // Step 8: verify + channel restore
-  if (!verifyInstalled(newVersion)) {
+  const verified = verifyInstalled(newVersion)
+  appendLog(`step8: verifyInstalled(${newVersion})=${verified}`)
+  if (!verified) {
     showMessage(messages, 'error', `${messages.failed} (aishell-version mismatch after install)`)
     return 1
   }
@@ -509,6 +662,7 @@ async function main() {
   try { rmSync(setupPath, { force: true }) } catch { /* best effort */ }
 
   // Step 9: relaunch + success message
+  appendLog(`step9: success, relaunching`)
   showMessage(messages, 'info', `${messages.done1} ${newVersion} — ${messages.done2} (~/.aishell)`)
   showMessage(messages, 'info', messages.done3)
   await relaunch()

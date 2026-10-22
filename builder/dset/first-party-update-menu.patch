@@ -52,7 +52,7 @@ index caeb344a78..55af881340 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -393,10 +399,312 @@ async function main(): Promise<void> {
+@@ -393,10 +399,325 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -275,11 +275,11 @@ index caeb344a78..55af881340 100644
 +        // kill the Host and lose the user's running work (W-U15).
 +        if (process.platform === 'win32') {
 +          // Stripped-artifact guard BEFORE task protection: a missing
-+          // aishell.cmd degrades to the manual-download instruction (same
-+          // law as the Linux launcher guard below) — checking first avoids
-+          // locking the Host for an install that can never run.
-+          const cmd = join(process.resourcesPath, 'runtime', 'cli', 'bin', 'aishell.cmd')
-+          if (!existsSync(cmd)) {
++          // aishell-upgrade.mjs degrades to the manual-download instruction
++          // (same law as the Linux launcher guard below) — checking first
++          // avoids locking the Host for an install that can never run.
++          const upgradeModule = join(process.resourcesPath, 'aishell-update', 'aishell-upgrade.mjs')
++          if (!existsSync(upgradeModule)) {
 +            await ordinaryMessageBox({ type: 'info', title: locale.messages.updateManualDownloadTitle,
 +              message: locale.messages.updateManualDownloadTitle,
 +              detail: locale.messages.updateManualDownloadDetail,
@@ -312,17 +312,30 @@ index caeb344a78..55af881340 100644
 +            }
 +          }
 +          // Host stopped (or never running) → spawn the upgrade chain via
-+          // aishell.cmd. Node 20+ rejects spawn('.cmd') without shell=true
-+          // (CVE-2024-27980), so route through cmd.exe /c. Detached + unref:
-+          // the chain outlives this app's process. ACK=1 = consent to close
-+          // was given above (or no app was running). AISHELL_FROM_WRAPPER
-+          // stripped so the chain relaunches the new version (same law as the
-+          // Linux path's strip — see the comment on the else branch).
++          // cmd.exe /c start. Two problems this solves (both field-proven):
++          //   1. Quote trap: an earlier rev used `cmd /d /s /c "${cmd}" upgrade`
++          //      but cmd /s strips the outer quote pair, leaving the spaced
++          //      default install path (…\Programs\AI Shell\…) bare — cmd splits
++          //      at the space and exits 1, the chain never started.
++          //   2. Job kill: `spawn(process.execPath, …, { detached: true })` stays
++          //      in the Electron process's Job Object; app.quit() closes the Job
++          //      and the detached child is killed mid-download (died at ~65%).
++          // `start ""` creates a fully independent process that breaks away
++          // from the Job (field-proven: child survives parent exit). The first
++          // "" is the mandatory empty window title; each spaced arg quoted.
++          // Spawning process.execPath directly (not aishell.cmd) avoids the
++          // CVE-2024-27980 .cmd-without-shell gate and the cmd /s quote trap
++          // in one move. aishell-upgrade.mjs resolves its own stateDir from
++          // USERPROFILE, no DSH_HOME needed. Detached + unref: the chain
++          // outlives this app's process. ACK=1 = consent to close was given
++          // above (or no app was running). AISHELL_FROM_WRAPPER stripped so
++          // the chain relaunches the new version (same law as the Linux path).
 +          const { spawn } = await import('node:child_process')
-+          const child = spawn('cmd.exe', ['/d', '/s', '/c', `"${cmd}" upgrade`], {
++          const child = spawn('cmd.exe', ['/d', '/c', 'start', '""',
++            `"${process.execPath}"`, `"${upgradeModule}"`, 'upgrade'], {
 +            detached: true, stdio: ['ignore', 'ignore', 'ignore'],
 +            windowsVerbatimArguments: true,
-+            env: { ...process.env, AISHELL_UPGRADE_ACK: '1', AISHELL_FROM_WRAPPER: undefined } })
++            env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', AISHELL_UPGRADE_ACK: '1', AISHELL_FROM_WRAPPER: undefined } })
 +          child.unref()
 +          // Quit the Electron main process after spawning the detached upgrade
 +          // chain: backend.stop() halted the Host (the "重新连接中" the UI shows),
@@ -366,7 +379,7 @@ index caeb344a78..55af881340 100644
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -802,6 +1110,14 @@ async function main(): Promise<void> {
+@@ -802,6 +1123,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -381,7 +394,7 @@ index caeb344a78..55af881340 100644
      await openUpdatePrompt()
    })
  
-@@ -939,9 +1255,17 @@ async function main(): Promise<void> {
+@@ -939,9 +1268,17 @@ async function main(): Promise<void> {
  
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
      : join(process.resourcesPath, 'icon.png')
@@ -400,7 +413,7 @@ index caeb344a78..55af881340 100644
      // The release has no separate build number; omit Electron's bundle version.
      version: '',
      copyright: '',
-@@ -960,14 +1284,23 @@ async function main(): Promise<void> {
+@@ -960,14 +1297,23 @@ async function main(): Promise<void> {
        { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
      : []
    const applicationItems = (): MenuItemConstructorOptions[] => [
