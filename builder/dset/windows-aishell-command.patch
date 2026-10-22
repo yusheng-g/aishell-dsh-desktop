@@ -1,6 +1,6 @@
 diff --git a/apps/desktop/installer/aishell-path.nsh b/apps/desktop/installer/aishell-path.nsh
 new file mode 100644
-index 0000000000..5e1b0b2ec7
+index 0000000000..83b6f4cecc
 --- /dev/null
 +++ b/apps/desktop/installer/aishell-path.nsh
 @@ -0,0 +1,151 @@
@@ -156,7 +156,7 @@ index 0000000000..5e1b0b2ec7
 +
 +!endif ; AISHELL_PATH_NSH
 diff --git a/apps/desktop/scripts/installer.nsh b/apps/desktop/scripts/installer.nsh
-index 0f4d859e78..48ad1daf69 100644
+index 5961c071ba..14a32e5c83 100644
 --- a/apps/desktop/scripts/installer.nsh
 +++ b/apps/desktop/scripts/installer.nsh
 @@ -2,6 +2,8 @@
@@ -175,11 +175,8 @@ index 0f4d859e78..48ad1daf69 100644
 +  !insertmacro un.RemoveAishellCommand
    Call un.CleanData
  !macroend
-
-@@ -170,8 +170,28 @@ ManifestDPIAware true
- !macro customCheckAppRunning
-   !ifdef BUILD_UNINSTALLER
-     InitPluginsDir
+ 
+@@ -170,6 +173,26 @@ ManifestDPIAware true
      File "/oname=$PLUGINSDIR\window-frame.dll" "${INSTALLER_BUILD_DIR}\window-frame.dll"
    !endif
    System::Call '$PLUGINSDIR\window-frame.dll::InstallerFindProcess(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.R0 ?c'
@@ -205,7 +202,8 @@ index 0f4d859e78..48ad1daf69 100644
 +  ${EndIf}
    ${If} $R0 == 0
      ${If} ${isUpdated}
-@@ -209,6 +232,8 @@ ManifestDPIAware true
+       StrCpy $R1 0
+@@ -240,6 +263,8 @@ ManifestDPIAware true
    !insertmacro dshFinishDirectories
    ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
@@ -228,15 +226,89 @@ index ad60996b4a..7cf16d9a01 100644
    mkdirSync(join(destination, 'bin'), { recursive: true })
    copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 4f4b384d49..335b319960 100644
+index 07e72d5920..29f9251919 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -982,7 +982,7 @@ async function main(): Promise<void> {
+@@ -968,8 +968,12 @@ async function main(): Promise<void> {
        : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
      { type: 'separator' },
      { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
 -    ...process.platform === 'darwin' || SELF_DRAWN_CHROME
-+    ...process.platform === 'darwin'
-       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
+-      ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
++    // AI Shell distribution (aishell command): the upstream "Manage dsh
++    // Command…" menu item is removed on every platform — the dist installs
++    // the `aishell` command itself (NSIS PATH entry on Windows, install.sh
++    // symlink on Linux and macOS) and never routes through the upstream
++    // command-manager, whose macOS contract manages `dsh` for the official
++    // desktop. The manager instance stays wired for update coordination.
      ...development ? [
        { type: 'separator' as const },
+       { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
+diff --git a/apps/desktop/tests/expected/application-menu-en-US.json b/apps/desktop/tests/expected/application-menu-en-US.json
+index 4e3c981919..a897af2f4a 100644
+--- a/apps/desktop/tests/expected/application-menu-en-US.json
++++ b/apps/desktop/tests/expected/application-menu-en-US.json
+@@ -2,9 +2,6 @@
+   {
+     "label": "Check for Updates…"
+   },
+-  {
+-    "label": "Manage dsh Command…"
+-  },
+   {
+     "role": "hide",
+     "label": "Hide DeepSeek Harness"
+diff --git a/apps/desktop/tests/expected/application-menu-zh-CN.json b/apps/desktop/tests/expected/application-menu-zh-CN.json
+index f39b2d88ae..058b47b107 100644
+--- a/apps/desktop/tests/expected/application-menu-zh-CN.json
++++ b/apps/desktop/tests/expected/application-menu-zh-CN.json
+@@ -2,9 +2,6 @@
+   {
+     "label": "检查更新…"
+   },
+-  {
+-    "label": "管理 dsh 命令…"
+-  },
+   {
+     "role": "hide",
+     "label": "隐藏 DeepSeek Harness"
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index 13d8dfa92b..ffda22008b 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -973,7 +973,7 @@ describe('desktop main startup', () => {
+     expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
+     const application = handler(event, 'application', 48, 34)
+     expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
+-      '关于 DeepSeek Harness', 'separator', '检查更新…', '管理 dsh 命令…', 'separator', '退出',
++      '关于 DeepSeek Harness', 'separator', '检查更新…', 'separator', '退出',
+     ])
+     expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
+     expect(harness.popup.mock.lastCall![0].callback).toBeTypeOf('function')
+@@ -1012,7 +1012,7 @@ describe('desktop main startup', () => {
+     expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
+     const application = handler(event, 'application', 48, 34)
+     expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
+-      '关于 AI Shell', 'separator', '检查更新…', '管理 dsh 命令…', 'separator', '退出',
++      '关于 AI Shell', 'separator', '检查更新…', 'separator', '退出',
+     ])
+     expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
+     expect(harness.popup.mock.lastCall![0].callback).toBeTypeOf('function')
+@@ -1065,7 +1065,7 @@ describe('desktop main startup', () => {
+     expect(template.map(describeItem)).toEqual(['Desktop test', en.fileMenu, 'editMenu', 'windowMenu'])
+     const application = template[0]!.submenu as MenuItemConstructorOptions[]
+     expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual([
+-      'about', 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
++      'about', 'separator', en.checkUpdatesMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
+     ])
+     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
+   })
+@@ -1081,7 +1081,7 @@ describe('desktop main startup', () => {
+     const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+     handler(event, 'application', 48, 34)
+     expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
+-      '关于 AI Shell', 'separator', '检查更新…', '管理 dsh 命令…', 'separator', '退出',
++      '关于 AI Shell', 'separator', '检查更新…', 'separator', '退出',
+     ])
+     handler(event, 'edit', 104, 34)
+     const template = harness.menu.buildFromTemplate.mock.lastCall![0]

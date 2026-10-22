@@ -95,11 +95,13 @@ baseline is **the same spec file on the prior-D state**, not zero. History:
 8 as of D11 (2026-10-14); D12's same-day landing drifted it to 10
 (re-audited 2026-10-15 during the A3/D13 task, A/B identical); D17's landing
 (2026-10-17) re-verified the exact-block A/B method and confirmed the set is
-STILL 10 — 9 menu/brand-family + 1 D3 welcome-recovery. The 10:
+STILL 10 — 9 menu/brand-family + 1 D3 welcome-recovery; D12 rev3 (2026-10-22,
+mac aishell command) dropped it back to 8 — the two D11-era linux caption
+reds retired (the menu-entry expectations match again now the cliCommandMenu
+item is deleted on every platform). The 8:
 
 - 7 × D6 brand expectations ("DeepSeek Harness" → "AI Shell" strings:
   About ×4, Windows caption menu ×1, macOS file snapshots ×2)
-- 2 × D11-era Linux caption tests that D12's gate narrowing turned red
 - 1 × D3 welcome-path (readLocalePreference mock returns null without
   host.fetch; the recovery test waits on a fetch that never fires)
 

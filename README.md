@@ -147,7 +147,7 @@ Every change to official source is a single, minimal patch, enumerated in
 | D9 | windows-pnpm-js-entry | Windows + Linux: `runPnpm` substitutes `bin/pnpm.mjs` when `npm_execpath` points at a native pnpm binary (`.exe` / ELF) |
 | D10 | linux-menu-i18n | Linux native menu i18n: context menus and the in-page application menu's Quit label — Chromium's role defaults are English-only on Linux (menubar labels retired with D11) |
 | D11 | linux-chrome-theme | Linux self-drawn chrome: the Windows caption mechanism (hidden titlebar + overlay, in-page menus, measured-palette sync) rides on Linux, so the titlebar and menus follow the in-app theme |
-| D12 | windows-aishell-command | Windows auto-installs `aishell` on PATH via NSIS (the counterpart of Linux install.sh's `~/.local/bin`), retiring the manual "Manage dsh Command" menu item |
+| D12 | aishell-command | Auto-installs the `aishell` command on all platforms: Windows via the NSIS PATH entry, macOS via install.sh's symlink (`/usr/local/bin` when writable, else `~/.local/bin` as on Linux); the "Manage dsh Command" menu item is retired everywhere (it pointed at a broken template in AI Shell artifacts and duplicated the dist's own install) |
 | D13 | workspace-proxy | The `--proxy-auth` conditional gate: under Huawei Cloud Workspace's Set-Cookie-stripping reverse proxy, cookie auth and the browser-trust fence are skipped (the Host allow-list stays) — opt-in via the CLI flag; local direct-connect and the desktop App paths are unchanged |
 | D14 | mandatory-policy-off | `DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1` omits the mandatory-update policy from the packaged manifest — the distribution ships its own updater (A3) and must not bake a probe-able policy origin |
 | D15 | first-party-update-menu | The Application menu's "Check for Updates…" asks the distribution's own updater (A3) instead of the inert official one — async, so the menu never blocks; informs only — installs stay user-invoked (`aishell upgrade`); rev11 (mac first release) degrades the download action to a manual-download dialog when the packaged launcher is absent; rev13 (macOS) runs the whole upgrade in-app: pinned re-check, resumable curl download + streamed sha256 verify (osascript notifications), then the update module's `darwin-install` subcommand finishes mount/replace/relaunch after a consent-clean quit; the stripped-artifact manual-download fallback stays for Linux/Windows |
@@ -199,6 +199,15 @@ the same allocation the official DSH uses for `dsh` on macOS (PATH command
 launched through the command anymore: an upgrade from an earlier alpha
 rebinds `aishell` from the desktop exec to the CLI launcher (a behavior
 change — deliberate, documented here in both languages).
+
+All three desktop platforms install the command: Linux via install.sh's
+symlink into `~/.local/bin`, Windows via the NSIS user-PATH entry, macOS
+via install.sh's symlink (`/usr/local/bin` when writable, else
+`~/.local/bin` plus a shell-rc PATH line). On macOS, a machine upgrading
+from an earlier alpha (whose menu installed `dsh`) gets the legacy command
+retired automatically by ownership. **CLI `upgrade` is not supported on
+macOS yet** — running it there points you at the in-app menu upgrade (the
+menu chain performs the same download, verify, and replace).
 
 ```bash
 aishell web                 # boot the web profile: serves the web UI locally

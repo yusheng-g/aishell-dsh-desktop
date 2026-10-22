@@ -524,6 +524,28 @@ function injectUpdatePreChain(args) {
   record(`  update (pre-chain): aishell-version + aishell-update-src staged for the seal`)
 }
 
+/**
+ * D12 rev3 (mac aishell command): stage the dist CLI launcher for the dmg
+ * seal. The macOS .app is ad-hoc signed in one electron-builder call, so the
+ * launcher must sit in buildPaths.root/aishell-launcher-src BEFORE the chain
+ * runs — the D14 extraResources entry copies it into the bundle at
+ * resources/aishell-launcher/aishell, where install.sh symlinks the `aishell`
+ * command at it. Mac-only: Windows ships aishell.cmd through prepare-cli into
+ * runtime/cli/bin (D12 rev1), Linux injects the launcher post-build (the
+ * unpacked directory stays writable).
+ */
+function injectLauncherPreChain(args) {
+  if (!args.target.startsWith('mac-')) return
+  const targetRoot = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', args.target)
+  const launcherDir = join(targetRoot, 'aishell-launcher-src')
+  rmSync(launcherDir, { recursive: true, force: true })
+  mkdirSync(launcherDir, { recursive: true })
+  const dst = join(launcherDir, 'aishell')
+  cpSync(join(HERE, 'launcher', 'aishell'), dst)
+  chmodSync(dst, 0o755)
+  record('  launcher (pre-chain): aishell staged for the dmg seal (D12 rev3 mac leg)')
+}
+
 /** Replace icon files (extraResources level — no asar work needed for these). */
 function swapIcons(args, appDir) {
   const isWin = args.target === 'win-x64'
@@ -1007,6 +1029,7 @@ if (!args.resumePost) {
   writeDotenv(args)
   injectPayloadPreChain(args)  // Windows NSIS: payload before the chain (seals into the .exe)
   injectUpdatePreChain(args)   // Windows NSIS: A3 version file + updater module, same seal timing
+  injectLauncherPreChain(args) // macOS dmg: dist CLI launcher, same seal timing (D12 rev3)
   injectBrandAssets(args)     // Source-level brand swap: icons + installer PNGs + artifactName
   runOfficialChain(args)
 }

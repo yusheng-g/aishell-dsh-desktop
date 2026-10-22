@@ -131,7 +131,7 @@ docs/                 # 设计文档
 | D9 | windows-pnpm-js-entry | Windows + Linux:`runPnpm` 在 `npm_execpath` 指向原生 pnpm 二进制(`.exe` / ELF)时改用 `bin/pnpm.mjs` |
 | D10 | linux-menu-i18n | Linux 原生菜单中文化:右键菜单 + 页面内应用菜单的退出文案——Chromium 在 Linux 上只发英文(菜单栏文案随 D11 退场) |
 | D11 | linux-chrome-theme | Linux 自绘窗口外观:Windows 的标题栏机制(隐藏系统栏 + overlay、页面内菜单、量色同步)接到 Linux,标题栏和菜单栏跟随应用内主题 |
-| D12 | windows-aishell-command | Windows 经 NSIS 自动装 `aishell` 到 PATH(Linux install.sh 的 `~/.local/bin` 同款),撤掉手动的"管理 dsh 命令"菜单项 |
+| D12 | aishell-command | 三平台自动装 `aishell` 命令:Windows 经 NSIS 写 PATH,macOS 经 install.sh 装符号链(`/usr/local/bin` 可写直装,否则 `~/.local/bin` 同 Linux);"管理 dsh 命令"菜单项全平台撤掉(该菜单在 AI Shell 产物里指向坏模板,且与发行版自装命令职责重叠) |
 | D13 | workspace-proxy | `--proxy-auth` 条件闸:华为云 Workspace 反向代理剥 Set-Cookie 的场景下跳过 Cookie 鉴权与浏览器信任栏(保 Host 白名单),CLI 传参才生效——本地直连与桌面 App 路径不变 |
 | D14 | mandatory-policy-off | `DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1` 让产物 manifest 不再内嵌强制更新策略——发行版自带更新器(A3),不应焊死一个会被运行时反复探测的策略源 |
 | D15 | first-party-update-menu | Application 菜单的"Check for Updates…"改问发行版自有更新器(A3),不再走哑火的官方链——异步执行,菜单不阻塞;只告知不安装,安装永远由用户发起(`aishell upgrade`);rev11(mac 首发)在产物内无启动器时把下载动作降级为手动下载提示;rev13(macOS)把升级全程搬进应用内:钉版复查 + 断点续传下载 + 流式 sha256 校验(osascript 通知),再由更新模块的 `darwin-install` 子命令在干净退出后完成挂载/替换/重启;Linux/Windows 保留剥离产物的手动下载降级 |
@@ -176,6 +176,13 @@ PATH 上的 `aishell` 命令是 **CLI 入口**(方案 §1.5,路线 A5)——与�
 DSH 在 macOS 上对 `dsh` 的分配同构(PATH 命令 = CLI,桌面走图标/菜单)。
 桌面 GUI 不再从命令启动:从早期 alpha 升级会把 `aishell` 从桌面程序改绑
 到 CLI 启动器(行为变更,刻意为之,中英 README 成对说明)。
+
+三个桌面平台都装这条命令:Linux 经 install.sh 符号链到 `~/.local/bin`,
+Windows 经 NSIS 写入用户 PATH,macOS 经 install.sh 符号链(`/usr/local/bin`
+可写则直装,否则 `~/.local/bin` 并写 shell rc)。macOS 上从更早 alpha
+(菜单装的 `dsh`)升级的机器,安装器会按归属自动退役旧 `dsh` 命令。
+**macOS 的 CLI `upgrade` 暂不支持**——在 mac 上执行会提示改走应用内菜单
+升级(菜单升级链同样完成下载、校验与替换)。
 
 ```bash
 aishell web                 # 启动 web profile:本地起网页 UI 服务

@@ -27,7 +27,7 @@ index 8006e14bca..2a16fd5367 100644
    updateVerifying: '正在校验更新文件…',
    updateInstalling: '正在准备重启…',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index caeb344a78..55af881340 100644
+index 29f9251919..2bd3d9de6d 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -2,7 +2,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
@@ -441,11 +441,11 @@ index caeb344a78..55af881340 100644
 +    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))
 +      ? checkAishellUpdates()
 +      : openUpdatePrompt(true)) } },
-     ...process.platform === 'darwin'
-       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
-     ...development ? [
+     // AI Shell distribution (aishell command): the upstream "Manage dsh
+     // Command…" menu item is removed on every platform — the dist installs
+     // the `aishell` command itself (NSIS PATH entry on Windows, install.sh
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 13d8dfa92b..090b914f76 100644
+index ffda22008b..764af57b09 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -2,8 +2,9 @@ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
@@ -651,8 +651,8 @@ index 13d8dfa92b..090b914f76 100644
 +    // AI Shell distribution (D15 rev12): the About item routes to the dist's
 +    // own dialog on every platform (label + click), never the system role.
      expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual([
--      'about', 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
-+      en.aboutMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
+-      'about', 'separator', en.checkUpdatesMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
++      en.aboutMenu, 'separator', en.checkUpdatesMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
      ])
      expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
    })

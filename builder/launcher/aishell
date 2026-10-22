@@ -7,7 +7,9 @@
 # artifact's resources/, and exec the Electron binary in Node mode against
 # the asar's dsh-desktop-host CLI entry. The official template's exec line
 # is macOS-hardcoded ("$resources/../MacOS/DeepSeek Harness") and broken on
-# Linux artifacts; this launcher resolves the binary per layout instead.
+# Linux artifacts; this launcher resolves the binary per layout instead —
+# Linux unpacked (binary beside resources/) and macOS .app (Contents/MacOS/
+# named by productName), one probe apart (D12 rev3, mac leg 2026-10-22).
 #
 # Differences from the official launcher, all deliberate:
 #   1. DSH_HOME is pinned to $HOME/.aishell — the official data-directory
@@ -45,11 +47,24 @@ while [ -L "$launcher" ]; do
 done
 # This launcher ships at resources/aishell-launcher/aishell (two levels
 # shallower than the official runtime/cli/bin/dsh): one ".." reaches
-# resources/ itself; the Electron binary sits NEXT TO resources/ on the
-# Linux unpacked layout (renamed by the official chain to the app's
-# executable name).
+# resources/ itself — true for both the Linux unpacked layout and the macOS
+# .app bundle (Contents/Resources/aishell-launcher). The Electron binary
+# sits NEXT TO resources/ on Linux (renamed by the official chain to the
+# app's executable name); a macOS .app keeps it under ../MacOS/ named by
+# productName. One probe tells the layouts apart — neither fitting is a
+# loud failure, never a limp (a stripped or misplaced artifact must not
+# half-work).
 resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/.." && pwd -P)
-binary="$resources/../@deepseek-aidsh-desktop"
+if [ -x "$resources/../MacOS/AI Shell" ]; then
+  binary="$resources/../MacOS/AI Shell"
+  is_mac=1
+elif [ -x "$resources/../@deepseek-aidsh-desktop" ]; then
+  binary="$resources/../@deepseek-aidsh-desktop"
+  is_mac=0
+else
+  echo "aishell: no Electron binary beside $resources (expected MacOS/AI Shell or @deepseek-aidsh-desktop)" >&2
+  exit 1
+fi
 asar_cli="$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"
 
 # AI Shell data domain (see header note 1). $HOME must be set; the official
@@ -102,9 +117,20 @@ if [ -z "${DSH_UPDATE_CHECK_OFF-}" ] && [ "${1-}" != "upgrade" ]; then
     # --version: the number already printed (first line, per the field request);
     # run the check to completion here — the notice, when due, lands AFTER the
     # number (backgrounding would die with this shell's imminent exit), capped
-    # so a hung feed never stalls the query.
-    timeout 20 env ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
-      "$resources/aishell-update/aishell-update.mjs" check 2>/dev/null || true
+    # so a hung feed never stalls the query. macOS ships no GNU timeout: the
+    # poll-cap below is the same 20s-then-TERM semantics spelled portably
+    # (D12 rev3 mac leg) — stdout stays shared so the notice still lands.
+    if command -v timeout >/dev/null 2>&1; then
+      timeout 20 env ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+        "$resources/aishell-update/aishell-update.mjs" check 2>/dev/null || true
+    else
+      ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+        "$resources/aishell-update/aishell-update.mjs" check 2>/dev/null &
+      VERSION_CHECK_PID=$!
+      for _ in $(seq 1 20); do kill -0 "$VERSION_CHECK_PID" 2>/dev/null || break; sleep 1; done
+      kill "$VERSION_CHECK_PID" 2>/dev/null || true
+      wait "$VERSION_CHECK_PID" 2>/dev/null || true
+    fi
   else
     (
       ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
@@ -151,6 +177,17 @@ fi
 # rc rewrite (first install already wrote it; the symlink refresh below
 # keeps the command current).
 if [ "${1-}" = "upgrade" ]; then
+  # macOS guard (D12 rev3): the chain below is Linux-only by construction —
+  # flock, zenity, pgrep -f on the unpacked binary, the tar/linux-unpacked
+  # layout, ~/.aishell-app as the install root. The mac upgrade path is the
+  # in-app menu (D15's darwin-install chain: download + verify in-app, the
+  # module replaces /Applications/AI Shell.app after a clean quit). Point the
+  # user there; exit 0 — a redirect is not a failure (same class as
+  # "up to date").
+  if [ "$is_mac" = 1 ]; then
+    echo "aishell upgrade: on macOS, upgrade from the in-app menu (AI Shell → 检查更新 / Check for Updates…)." >&2
+    exit 0
+  fi
   # Global upgrade lock (settings-update-button task, 2026-10-21): one
   # upgrade chain at a time, across ALL entries — button, menu, CLI, and the
   # wrapper's startup ask. Two concurrent chains both rm-and-replace the

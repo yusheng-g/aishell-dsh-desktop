@@ -358,6 +358,14 @@ aishell/latest/<同名两套>                              ← 指向最新版;i
 > - §0 D 值定案为 6,§9 路由表增补"插件管理边界(内化)"一行;
 > - 验证电池扩容:在线 16 项(11 项存量 + 3 项 internalize + 2 项 restore)、断网 13 项(3 项 RPC 线上检查在 netns 隔离下跳过——模式限制)、升级路径 19 项。
 
+> 后续修订(2026-10-22,D12 rev3 mac aishell 命令落地):
+> - macOS 加入 CLI 形态:启动器加布局探测分支(`MacOS/AI Shell` vs Linux 的
+>   `@deepseek-aidsh-desktop`),随 dmg 走 pre-chain extraResources 封装
+>   (D14 rev2 mac 条目);install.sh darwin 分支装命令符号链并按 receipt 归属
+>   退役旧 alpha 菜单装的遗留 `dsh`;上游"管理 dsh 命令"菜单项全平台移除
+>   (D12 rev3)——三平台同一命令分配(PATH 命令 = CLI 入口),mac CLI
+>   `upgrade` 暂指向应用内菜单(D15 darwin-install 已覆盖 mac 桌面升级)。
+
 > 后续修订(2026-10-13,A5 CLI 形态落地,任务 a5-cli-form):
 > - §1.5 CLI 行与 §6 A5 行落地:启动器为产物级文件(`builder/launcher/aishell`,随产物发 `resources/aishell-launcher/`),照抄官方启动器骨架但自写 Linux exec 行(官方模板 exec 路径 macOS 写死,Linux 产物上是坏的;官方 PATH 安装 Linux 直接 EUNSUPPORTED——实测);数据域走官方 `DSH_HOME` 旋钮(修订自"HOME 注入",提交 498b6995);
 > - 预装双 profile:CLI 门卫(启动器每次调用)复用 D5 同一预装器模块处理 web profile(不加源码补丁,D 维持 8):fresh profile 预种子官方 web 模板 bundle、profile 级锁序列化并发首启、spec 漂移健康检查(§2.2"一致性是健康量"落地);

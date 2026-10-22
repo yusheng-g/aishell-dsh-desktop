@@ -310,8 +310,9 @@ Write-Check 'restore: aishell base re-selected in profile bundles' $reselected "
 if (-not ($restoredLog -and $reselected)) { exit 1 }
 
 # --- 6 aishell command: D12 auto-install on PATH + menu removed --------------
-# D12 removes the "Manage dsh Command…" menu item from Windows (the cliCommandMenu
-# gate narrows to darwin-only) and auto-installs the aishell command via NSIS:
+# D12 rev3 removes the "Manage dsh Command…" menu item on EVERY platform (the
+# dist installs the command itself: NSIS PATH entry on Windows, install.sh
+# symlink on Linux and macOS) and auto-installs the aishell command via NSIS:
 # aishell.cmd ships in resources/runtime/cli/bin/ and the install dir is prepended
 # to HKCU\Environment\Path. Checks mirror Linux verify.sh's aishell checks.
 $cmdDir = Join-Path $installDir 'resources\runtime\cli\bin'
@@ -355,14 +356,15 @@ $verOk = $LASTEXITCODE -eq 0 -and $verOut
 Write-Check 'aishell: aishell --version runs' $verOk "output: $($verOut | Select-Object -First 1)"
 if (-not $verOk) { exit 1 }
 
-# Menu removed: the cliCommandMenu gate in lib/main.js must NOT match win32.
-# D12 narrowed it to darwin-only; a stray 'darwin"||"win32' (or the upstream
-# 'darwin"||process.platform==="win32"') would mean D12's hunk didn't ship.
-$menuGateOk = $mainText -notmatch 'cliCommandMenu.*win32' -and $mainText -notmatch 'win32.*cliCommandMenu'
-# Also confirm the menu label string still exists (it's used on macOS) but the
-# win32 gate is gone: search for the gate pattern around cliCommandMenu.
-$hasCliCommandMenu = $mainText -match 'cliCommandMenu'
-Write-Check 'aishell: cliCommandMenu gate excludes win32' $menuGateOk "cliCommandMenu present (macOS): $hasCliCommandMenu; win32 gate removed: $menuGateOk"
+# Menu removed: no cliCommandMenu WIRING may survive in lib/main.js — D12 rev3
+# deleted the menu item on every platform (mac included: the dist installs
+# `aishell` itself, never routes through the upstream command-manager). The
+# locale table still DEFINES the cliCommandMenu keys (dormant command-manager
+# data, key-colon form `cliCommandMenu: "…"`); wiring always accesses them as
+# message-object properties (dot form `.cliCommandMenu`). Zero dot-access
+# occurrences = the menu construction is gone.
+$menuGateOk = $mainText -notmatch '\.cliCommandMenu'
+Write-Check 'aishell: cliCommandMenu wiring absent (all platforms)' $menuGateOk 'zero .cliCommandMenu dot-access in lib/main.js (locale-table keys may remain)'
 if (-not $menuGateOk) { exit 1 }
 
 Write-Host "verify-win: base checks passed"

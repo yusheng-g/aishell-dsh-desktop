@@ -3,8 +3,9 @@
 #
 # Usage: bash uninstall.sh [--purge-data]
 #
-#   default:  removes the app (~/.aishell-app), the launcher, and the PATH
-#             lines the installer added. User data (~/.aishell: credentials,
+#   default:  removes the app (Linux ~/.aishell-app, macOS /Applications or
+#             ~/Applications AI Shell.app), the launcher, and the PATH lines
+#             the installer added. User data (~/.aishell: credentials,
 #             sessions, plugin profile) is KEPT — and when a terminal is
 #             available, the user is ASKED whether to delete it too
 #             (declining, or no answer, keeps it).
@@ -49,6 +50,46 @@ if [ "$PURGE_DATA" = 0 ] && [ -d "$DATA_DIR" ]; then
 fi
 
 # Running app must stop before its files can be removed.
+if [ "$(uname -s)" = "Darwin" ]; then
+  # ─── macOS leg (D12 rev3) ────────────────────────────────────────────────
+  # The app lives in /Applications (or ~/Applications when the user could not
+  # write it); the CLI is a symlink in /usr/local/bin or ~/.local/bin. Kill by
+  # bundle path — the macOS counterpart of the Linux pgrep line below.
+  pkill -f "AI Shell.app/Contents/MacOS" 2>/dev/null || true
+  sleep 1
+
+  APP="/Applications/AI Shell.app"
+  [ -d "$APP" ] || APP="$HOME/Applications/AI Shell.app"
+  rm -rf "$APP"
+
+  # The command symlinks: remove only OUR shape — a symlink whose target
+  # points INTO the bundle (readlink text, works for dangling links too: the
+  # bundle above may already be gone). A regular file or a foreign symlink
+  # at the same path stays (ownership checked by target, the same law as the
+  # legacy-dsh retirement; a dangling foreign link is NOT ours to remove).
+  for cmd in "/usr/local/bin/aishell" "$LAUNCHER"; do
+    if [ -L "$cmd" ] && readlink "$cmd" | grep -q "AI Shell.app"; then
+      rm -f "$cmd"
+    fi
+  done
+
+  # Undo the PATH lines the ~/.local/bin fallback may have written.
+  for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/aishell-path.fish"; do
+    [ -f "$rc" ] || continue
+    sed -i '/# aishell-installer PATH/d; /export PATH="\$HOME\/.local\/bin:\$PATH"/d' "$rc"
+  done
+
+  if [ "$PURGE_DATA" = 1 ]; then
+    rm -rf "$DATA_DIR"
+    echo "Removed: $APP, aishell command, PATH lines, ~/.aishell (data purged)"
+  else
+    echo "Removed: $APP, aishell command, PATH lines"
+    [ -d "$DATA_DIR" ] && echo "Kept:    ~/.aishell (credentials and history; delete manually or re-run with --purge-data)"
+  fi
+  echo "Uninstalled. (This terminal keeps its old PATH; others pick the change up immediately.)"
+  exit 0
+fi
+
 pkill -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
 sleep 1
 

@@ -10,9 +10,10 @@
 #
 # macOS arm64 + x64 (dmg contract, docs/mac-build-guide.md §8): downloads
 # ai-shell-mac-<arch>.dmg, verifies the sha256 sidecar, mounts it, copies
-# AI Shell.app into /Applications (or ~/Applications when not writable), and
-# clears the download quarantine. The first mac release ships no `aishell`
-# CLI (the launcher is Linux-layout-bound) — the app is the only entry.
+# AI Shell.app into /Applications (or ~/Applications when not writable),
+# clears the download quarantine, and installs the `aishell` CLI command
+# (D12 rev3: /usr/local/bin when the user can write it, else ~/.local/bin
+# with an rc PATH line — the same command allocation Linux and Windows use).
 #
 # Artifact naming contract (builder/cli.mjs):
 #   ai-shell-<target>.tar.gz   (linux-x64 / linux-arm64, tar directory form)
@@ -51,14 +52,68 @@ fetch() {
   done
 }
 
+# Make the 'aishell' command usable immediately and on future logins:
+# add ~/.local/bin to PATH in the shell profile when it is missing. Idempotent
+# (guarded by the marker comment) and only touches ~/.profile / ~/.bashrc,
+# never system files. Defined before the platform branches — the macOS leg
+# calls it too (the ~/.local/bin fallback of the D12 rev3 command install;
+# macOS's default shell is zsh, so the zsh rc handling below is exactly the
+# mac case).
+ensure_path() {
+  # Already in PATH (e.g. Debian/Ubuntu skel .profile adds ~/.local/bin
+  # automatically — that's why some machines "just work"): nothing to do.
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*) PATH_INHERITED=1; return 0 ;;
+  esac
+  local marker='# aishell-installer PATH'
+  local line='export PATH="$HOME/.local/bin:$PATH"'
+  # Which rc files to write depends on the user's login shell: zsh never
+  # reads .profile/.bashrc, so a bash-only write leaves zsh users with no
+  # PATH even in NEW terminals (found on an openEuler arm64 box where the
+  # user's shell was zsh — install looked fine, `aishell: command not found`
+  # in every terminal). $SHELL survives the curl|bash pipe and reports the
+  # invoking user's login shell.
+  local login_shell="${SHELL:-/bin/sh}"
+  local rcs=()
+  case "$login_shell" in
+    */zsh)
+      rcs=("$HOME/.zshrc" "$HOME/.profile")
+      ;;
+    */fish)
+      rcs=()
+      ;;
+    *)
+      # bash / sh / dash / anything POSIX: .profile (login) + .bashrc (interactive)
+      rcs=("$HOME/.profile" "$HOME/.bashrc")
+      ;;
+  esac
+  for rc in "${rcs[@]}"; do
+    [ -f "$rc" ] || touch "$rc"
+    grep -qF "$marker" "$rc" || printf '\n%s\n%s\n' "$marker" "$line" >> "$rc"
+  done
+  if [[ "$login_shell" == */fish ]]; then
+    # fish is not POSIX-sh; write its native form instead.
+    local fish_rc="$HOME/.config/fish/aishell-path.fish"
+    mkdir -p "$(dirname "$fish_rc")"
+    printf '# aishell-installer PATH\nfish_add_path "$HOME/.local/bin"\n' > "$fish_rc"
+    echo "note: fish shell detected — wrote $fish_rc"
+  fi
+  # Current session: export so the running shell's children see it too.
+  # (This cannot reach the PARENT shell — a child process can never modify
+  # its parent's environment. That's why the usage note below says "new
+  # terminals"; for the CURRENT one the user exports by hand or rehashes.)
+  export PATH="$HOME/.local/bin:$PATH"
+  echo "note: 'aishell' command ready in new terminals (rc written for $(basename "$login_shell"))"
+}
+
 # ─── macOS branch (dmg install contract, mac-build-guide §8) ──────────────
 # Everything below `exit 0` in this branch is macOS-only; the Linux flow
-# follows unchanged. No ~/.aishell-app layout, no launcher, no PATH write:
-# the first mac release has no `aishell` CLI (the packaged launcher resolves
-# the Linux unpacked layout), and the app bundle must not carry installer
-# state (the A3 updater's installRoot() walk ends at the bundle's Resources/,
-# so .release-channel would be signature-hostile AND wiped by every app
-# update — its channel() already falls back to 'latest' when absent).
+# follows unchanged. No ~/.aishell-app layout and no installer state inside
+# the bundle (the A3 updater's installRoot() walk ends at the bundle's
+# Resources/, so .release-channel would be signature-hostile AND wiped by
+# every app update — its channel() already falls back to 'latest' when
+# absent). The CLI command is a PATH symlink OUTSIDE the bundle (D12 rev3):
+# nothing dist-owned lives inside the .app except what the packager sealed.
 if [ "$(uname -s)" = "Darwin" ]; then
   case "${AISHELL_TARGET:-}" in
     mac-x64|mac-arm64) TARGET="$AISHELL_TARGET" ;;
@@ -150,8 +205,54 @@ if [ "$(uname -s)" = "Darwin" ]; then
   # re-installed here would carry it; harmless when absent.
   xattr -dr com.apple.quarantine "$DEST_DIR/AI Shell.app" 2>/dev/null || true
 
+  # D12 rev3 (mac aishell command): retire a legacy `dsh` command the
+  # pre-alpha.33 menu could install. Ownership is decided by the receipt the
+  # upstream command-manager wrote next to the link: its "launcher" records
+  # the target, and a target inside THIS bundle (or a predecessor at the
+  # same path) means OUR install owned it — remove link + receipt together.
+  # An official DSH desktop's dsh points elsewhere and stays untouched
+  # (coexistence, plan §1.5); a foreign file with no receipt also stays.
+  LEGACY_DSH="/usr/local/bin/dsh"
+  LEGACY_RECEIPT="/usr/local/bin/.dsh-desktop-command.json"
+  if [ -L "$LEGACY_DSH" ] && [ -f "$LEGACY_RECEIPT" ]; then
+    if grep -q 'AI Shell.app' "$LEGACY_RECEIPT" 2>/dev/null; then
+      rm -f "$LEGACY_DSH" "$LEGACY_RECEIPT"
+      echo "note: removed the legacy 'dsh' command installed by an earlier AI Shell alpha (replaced by 'aishell')."
+    fi
+  fi
+
+  # The CLI command (D12 rev3): symlink the dist launcher out of the bundle
+  # onto the PATH. /usr/local/bin first — on the default PATH, admin-group
+  # writable (the standard per-user lane on macOS), zero rc edits. When the
+  # user cannot write it (non-admin), fall back to ~/.local/bin + ensure_path
+  # — the same Linux allocation. Symlink, never copy: the launcher resolves
+  # its own symlink chain back to the bundle (the official command
+  # installation symlinks for exactly this reason); a copied file would find
+  # no artifact. The target path is stable across menu-driven upgrades (the
+  # A3 darwin-install chain replaces /Applications/AI Shell.app in place).
+  CLI_SRC="$DEST_DIR/AI Shell.app/Contents/Resources/aishell-launcher/aishell"
+  if [ ! -f "$CLI_SRC" ]; then
+    echo "note: this build ships no CLI launcher — skipping the 'aishell' command (app-only install)." >&2
+  else
+    BIN_DIR="/usr/local/bin"
+    if [ -w "$BIN_DIR" ]; then
+      ln -sfn "$CLI_SRC" "$BIN_DIR/aishell"
+      echo "note: 'aishell' command installed at $BIN_DIR/aishell"
+    else
+      mkdir -p "$HOME/.local/bin"
+      ln -sfn "$CLI_SRC" "$HOME/.local/bin/aishell"
+      ensure_path
+      echo "note: /usr/local/bin is not writable — 'aishell' installed at ~/.local/bin/aishell"
+    fi
+    # Coexistence note (plan §1.5), same as the Linux leg.
+    if command -v dsh >/dev/null 2>&1; then
+      echo "note: detected the official 'dsh' command ($(command -v dsh)) — AI Shell ('aishell') and DSH ('dsh') coexist: separate commands, separate data (~/.aishell vs ~/.dsh)."
+    fi
+  fi
+
   echo "Installed."
   echo "Open AI Shell from Launchpad or $DEST_DIR — the first launch may take a moment (plugin preinstall)."
+  echo "Command line: aishell web (start the web form) · aishell --version · upgrades: AI Shell menu → Check for Updates…"
   exit 0
 fi
 
@@ -429,57 +530,6 @@ fi
 
 # Remember which release this install came from (the tarball path on OBS).
 printf '%s\n' "$CHANNEL" > "$INSTALL_DIR/.release-channel"
-
-# Make the 'aishell' command usable immediately and on future logins:
-# add ~/.local/bin to PATH in the shell profile when it is missing. Idempotent
-# (guarded by the marker comment) and only touches ~/.profile / ~/.bashrc,
-# never system files.
-ensure_path() {
-  # Already in PATH (e.g. Debian/Ubuntu skel .profile adds ~/.local/bin
-  # automatically — that's why some machines "just work"): nothing to do.
-  case ":$PATH:" in
-    *":$HOME/.local/bin:"*) PATH_INHERITED=1; return 0 ;;
-  esac
-  local marker='# aishell-installer PATH'
-  local line='export PATH="$HOME/.local/bin:$PATH"'
-  # Which rc files to write depends on the user's login shell: zsh never
-  # reads .profile/.bashrc, so a bash-only write leaves zsh users with no
-  # PATH even in NEW terminals (found on an openEuler arm64 box where the
-  # user's shell was zsh — install looked fine, `aishell: command not found`
-  # in every terminal). $SHELL survives the curl|bash pipe and reports the
-  # invoking user's login shell.
-  local login_shell="${SHELL:-/bin/sh}"
-  local rcs=()
-  case "$login_shell" in
-    */zsh)
-      rcs=("$HOME/.zshrc" "$HOME/.profile")
-      ;;
-    */fish)
-      rcs=()
-      ;;
-    *)
-      # bash / sh / dash / anything POSIX: .profile (login) + .bashrc (interactive)
-      rcs=("$HOME/.profile" "$HOME/.bashrc")
-      ;;
-  esac
-  for rc in "${rcs[@]}"; do
-    [ -f "$rc" ] || touch "$rc"
-    grep -qF "$marker" "$rc" || printf '\n%s\n%s\n' "$marker" "$line" >> "$rc"
-  done
-  if [[ "$login_shell" == */fish ]]; then
-    # fish is not POSIX-sh; write its native form instead.
-    local fish_rc="$HOME/.config/fish/aishell-path.fish"
-    mkdir -p "$(dirname "$fish_rc")"
-    printf '# aishell-installer PATH\nfish_add_path "$HOME/.local/bin"\n' > "$fish_rc"
-    echo "note: fish shell detected — wrote $fish_rc"
-  fi
-  # Current session: export so the running shell's children see it too.
-  # (This cannot reach the PARENT shell — a child process can never modify
-  # its parent's environment. That's why the usage note below says "new
-  # terminals"; for the CURRENT one the user exports by hand or rehashes.)
-  export PATH="$HOME/.local/bin:$PATH"
-  echo "note: 'aishell' command ready in new terminals (rc written for $(basename "$login_shell"))"
-}
 
 # The three entries of the dual-form product (plan §1.5): menu icon for the
 # desktop, `aishell` for the CLI. Terminal-to-GUI is `aishell web` (the web
