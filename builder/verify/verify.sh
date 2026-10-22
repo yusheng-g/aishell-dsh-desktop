@@ -138,13 +138,13 @@ if [ -n "$PREV_APP" ]; then
   note "== upgrade path: seeding profile from the previous build =="
   launch_app "$PREV_APP"
   deadline=$((SECONDS + 180))
-  until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
+  until grep -qE "aishell web: http|dsh web: http" "$LOG" 2>/dev/null; do
     if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "upgrade: OLD app exited before Host ready"; break; fi
     [ $SECONDS -ge $deadline ] && { bad "upgrade: OLD app Host not ready"; break; }
     sleep 3
   done
   stop_app; unset VERIFY_APP_PID
-  if grep -q 'aishell web: http' "$LOG"; then ok "upgrade: previous build seeded the profile"; fi
+  if grep -qE "aishell web: http|dsh web: http" "$LOG"; then ok "upgrade: previous build seeded the profile"; fi
 fi
 
 # ---- 1 smoke + 2 preinstall: first launch ----
