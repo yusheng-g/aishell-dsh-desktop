@@ -1164,6 +1164,20 @@ CLINJ
   else
     bad "update: wrapper sed extraction mismatch (zh=[$CL_ZH] en=[$CL_EN])"
   fi
+  # Preview math leg (3-button rework, 2026-10-22 owner UX review): a
+  # MULTI-line changelog must preview at CL_PREVIEW_LINES (3) with the
+  # remainder counted — the construction is driven with the wrapper's own
+  # pipeline (literal \n → real newlines → count/join) against a 5-line
+  # fixture: preview must hold exactly lines 1-3 re-joined, more=2.
+  CL5='- l1\n- l2\n- l3\n- l4\n- l5'
+  CL5_TOTAL="$(printf '%s' "$CL5" | sed 's/\\n/\n/g' | awk 'END{print NR}')"
+  CL5_PREVIEW="$(printf '%s' "$CL5" | sed 's/\\n/\n/g' | awk -v n=3 'NR<n {printf "%s\\n", $0} NR==n {print $0}')"
+  CL5_MORE=$((CL5_TOTAL - 3))
+  if [ "$CL5_TOTAL" = "5" ] && [ "$CL5_PREVIEW" = '- l1\n- l2\n- l3' ] && [ "$CL5_MORE" = "2" ]; then
+    ok "update: changelog preview math (3-of-5 lines, more=2, literal-nu roundtrip)"
+  else
+    bad "update: preview math wrong (total=$CL5_TOTAL preview=[$CL5_PREVIEW] more=$CL5_MORE)"
+  fi
   # Control leg: strip the field from EVERY feed the module can read —
   # the pinned channel dir (OLD_DIR: the installed app's .release-channel
   # points here, found live on the first battery run: the leg stripped

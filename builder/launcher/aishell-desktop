@@ -101,35 +101,84 @@ detect_language() {
 # 1 (declined), 2 (no asking surface — fell back to a notification).
 # CHANGELOG (optional, 2026-10-22): pre-extracted for the dialog's language
 # by the caller; empty → exactly today's text (fail-open, no mixed content).
+# Long changelogs (owner UX review, same day): the question dialog shows a
+# PREVIEW (first lines) only — a 12-line body stretched the 420px question
+# box into an ugly tall strip. The full text lives behind a third button
+# (zenity --extra-button): rc 1 + the button's label on stdout (zenity's
+# documented extra-button contract), opening a --text-info window with
+# scrollbars, then re-asking.
+CL_PREVIEW_LINES=3
 ask_upgrade() {
   new_version="$1"
   lang="$(detect_language)"
+  # changelog preview math. The extracted CHANGELOG carries LITERAL
+  # backslash-n (single-line JSON semantics — the same form zenity's
+  # --text consumes), so counting/cutting lines must first turn them into
+  # real newlines, then re-join the kept lines back into the literal form.
+  # awk both ways (sed 's/$/\\n/' on head output would double-separate —
+  # every real newline AND an appended literal one); the build-time gate
+  # forbids '\' in values so the split cannot cut anything else.
+  cl_total=0; cl_preview="$CHANGELOG"; cl_more=0
+  if [ -n "$CHANGELOG" ]; then
+    cl_total="$(printf '%s' "$CHANGELOG" | sed 's/\\n/\n/g' | awk 'END{print NR}')"
+    if [ "$cl_total" -gt "$CL_PREVIEW_LINES" ]; then
+      cl_preview="$(printf '%s' "$CHANGELOG" | sed 's/\\n/\n/g' | awk -v n="$CL_PREVIEW_LINES" 'NR<n {printf "%s\\n", $0} NR==n {print $0}')"
+      cl_more=$((cl_total - CL_PREVIEW_LINES))
+    fi
+  fi
   if [ "$lang" = zh ]; then
     # zh: the menu path names the menu as the UI shows it (应用 → 检查更新…,
     # locale.ts: application/checkUpdatesMenu) — never a mixed English fragment.
     ask_title="AI Shell 更新"
     ask_text="发现新版本 <b>${new_version}</b>(当前 ${LOCAL_VERSION})。\n"
-    if [ -n "$CHANGELOG" ]; then
-      ask_text="${ask_text}\n更新内容:\n${CHANGELOG}\n"
+    if [ -n "$cl_preview" ]; then
+      ask_text="${ask_text}\n更新内容:\n${cl_preview}\n"
+      if [ "$cl_more" -gt 0 ]; then
+        ask_text="${ask_text}…(其余 ${cl_more} 条,点「查看更新内容」)\n"
+      fi
     fi
     ask_text="${ask_text}\n是否现在升级?\n选择「暂不升级」后本版本不再询问;可随时通过\n菜单 应用 → 检查更新… 重新选择。\n\n你的数据与凭据不受升级影响。"
     ask_ok="现在升级"
     ask_cancel="暂不升级"
+    ask_extra="查看更新内容"
+    cl_header="更新内容"
   else
     ask_title="AI Shell Update"
     ask_text="New version <b>${new_version}</b> found (current ${LOCAL_VERSION}).\n"
-    if [ -n "$CHANGELOG" ]; then
-      ask_text="${ask_text}\nWhat's new:\n${CHANGELOG}\n"
+    if [ -n "$cl_preview" ]; then
+      ask_text="${ask_text}\nWhat's new:\n${cl_preview}\n"
+      if [ "$cl_more" -gt 0 ]; then
+        ask_text="${ask_text}…(${cl_more} more, click \"View changelog\")\n"
+      fi
     fi
     ask_text="${ask_text}\nUpgrade now?\nIf you choose \"Not now\", this version will not be asked about again; you can\nre-check anytime via the menu Application → Check for Updates…\n\nYour data and credentials are not affected by the upgrade."
     ask_ok="Upgrade now"
     ask_cancel="Not now"
+    ask_extra="View changelog"
+    cl_header="What's new"
   fi
   if command -v zenity >/dev/null 2>&1; then
-    zenity --question --width=420 --title="$ask_title" \
-      --text="$ask_text" \
-      --ok-label="$ask_ok" --cancel-label="$ask_cancel" 2>/dev/null
-    return $?
+    while :; do
+      extra_out="$(zenity --question --width=420 --title="$ask_title" \
+        --text="$ask_text" \
+        --ok-label="$ask_ok" --extra-button="$ask_extra" --cancel-label="$ask_cancel" 2>/dev/null)"
+      ask_rc=$?
+      # rc 0 = upgrade chosen; rc 1 + stdout == extra label = view changelog
+      # (zenity's extra-button contract: rc 1 with the label on stdout —
+      # distinct from a plain cancel/X, which prints nothing); rc 1 empty =
+      # decline. The comparison is label-exact and the label is script-owned,
+      # so a translated collision cannot happen.
+      if [ "$ask_rc" = 0 ]; then
+        return 0
+      elif [ "$ask_rc" = 1 ] && [ "$extra_out" = "$ask_extra" ] && [ -n "$CHANGELOG" ]; then
+        # Full changelog window (scrollable, its own close button). Closing
+        # it falls through to the re-ask above (the while loop).
+        printf '%s' "$CHANGELOG" | zenity --text-info --width=500 --height=400 \
+          --title="$cl_header — $new_version" 2>/dev/null || true
+        continue
+      fi
+      return 1
+    done
   fi
   # No zenity: a notification carries the news; it cannot grant consent,
   # so nothing installs. The user's door back is the command (or D14 menu).
