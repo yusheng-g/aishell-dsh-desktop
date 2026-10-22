@@ -146,10 +146,10 @@ index d1a949c493..bad6d9aeb5 100644
  // AI Shell distribution: claim a single-instance lock key distinct from the
 diff --git a/apps/desktop/src/aishell-update-bridge.ts b/apps/desktop/src/aishell-update-bridge.ts
 new file mode 100644
-index 0000000000..996b539f97
+index 0000000000..448d35ff78
 --- /dev/null
 +++ b/apps/desktop/src/aishell-update-bridge.ts
-@@ -0,0 +1,347 @@
+@@ -0,0 +1,357 @@
 +/** AI Shell distribution (settings-update-button): the first-party updater drives the official update indicator. */
 +
 +import { spawn } from 'node:child_process'
@@ -319,10 +319,20 @@ index 0000000000..996b539f97
 +    }
 +  }
 +
-+  /** One background check: silent on failure, never surfaces an error phase. */
++  /**
++   * One background check: silent on failure, never surfaces an error phase.
++   * Known-outcome states (available, ready) hold: a focus-triggered re-check
++   * (the official window-on-focus hook fires on every dialog close) would
++   * flip the button to checking and back with zero information gain — the
++   * UI flicker the official coordinator never shows, because it holds its
++   * candidate instead of re-asking. The background TIMER still refreshes
++   * these states through the module's cache TTL; only the redundant
++   * phase-flip is barred.
++   */
 +  async backgroundCheck(): Promise<void> {
 +    if (this.disposed || !this.enabled) return
 +    if (BUSY_PHASES.has(this.state.phase) && this.state.phase !== 'checking') return
++    if (this.state.phase === 'available' || this.state.phase === 'ready') return
 +    await this.runCheck(false)
 +  }
 +
@@ -499,10 +509,10 @@ index 0000000000..996b539f97
 +}
 diff --git a/apps/desktop/tests/aishell-update-bridge.spec.ts b/apps/desktop/tests/aishell-update-bridge.spec.ts
 new file mode 100644
-index 0000000000..652acaa742
+index 0000000000..0eb6bff91d
 --- /dev/null
 +++ b/apps/desktop/tests/aishell-update-bridge.spec.ts
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,252 @@
 +/** Bridge unit tests: phase machine, concurrency guards, staging recovery, fail-open. */
 +
 +import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -612,6 +622,24 @@ index 0000000000..652acaa742
 +    bridge.open()
 +    await vi.waitFor(() => expect(rec.last.phase).toBe('error'))
 +    expect(rec.last.failedOperation).toBe('check')
++    bridge.dispose()
++  })
++
++  it('available and ready hold against background (focus) triggers — no checking flicker', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.checkResult = { version: '0.0.1-alpha.1', update: { version: '0.0.1-alpha.2' }, error: null }
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    bridge.open()
++    await vi.waitFor(() => expect(rec.last.phase).toBe('available'))
++    const phasesBefore = rec.phases().length
++    // The official window-on-focus hook fires on every dialog close; a burst
++    // of them must not flip the button to checking and back.
++    await bridge.backgroundCheck()
++    await bridge.backgroundCheck()
++    await bridge.backgroundCheck()
++    expect(rec.phases()).toHaveLength(phasesBefore) // zero new states
++    expect(rec.last.phase).toBe('available')
 +    bridge.dispose()
 +  })
 +
