@@ -95,13 +95,20 @@ and ellipsis. Either section may be omitted (that language's users simply
 see no changelog block); omit the whole file and the feed carries no
 `changelog` field — nothing blocks the release. The field rides
 `update.json` into the startup ask and the menu check dialog, in the UI
-language of each surface. Display form (owner-reviewed, 2026-10-22): the
-startup ask with a changelog is ONE scrollable, user-resizable text
-window (full changelog above the question, height capped — write as much
-as the release genuinely needs, the window handles it); the menu check
-dialog shows the full text in its detail area. Re-running the build for
-the same version (sibling target, `--force`) re-reads the file — it is
-the authority, so edits land and deleting it removes the field.
+language of each surface. Platform reach: every build path goes through
+`builder/cli.mjs` writeFeed — Linux `release.sh build` and Windows
+`release-win.ps1 build` alike (both invoke the same `node builder/cli.mjs
+--dist <V> --target <T>`), so a Windows-built version directory's
+update.json carries the identical changelog with zero extra steps;
+only a raw official-chain build outside this repo's builder (not a
+distribution build) would lack it. Display form (owner-reviewed,
+2026-10-22): the startup ask with a changelog is ONE scrollable,
+user-resizable text window (full changelog above the question, height
+capped — write as much as the release genuinely needs, the window
+handles it); the menu check dialog shows the full text in its detail
+area. Re-running the build for the same version (sibling target,
+`--force`) re-reads the file — it is the authority, so edits land and
+deleting it removes the field.
 
 Post-build spot checks (independent of the builder's own log): tarball
 `aishell-version` == V; asar manifest version == the official base
