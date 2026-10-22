@@ -311,6 +311,33 @@ function Invoke-Publish {
   }
 
   # Version dir (the hand-test staging area) — three-piece set.
+  # FEED MERGE LAW (owner decision 2026-10-22, after the win-x64 upload
+  # clobbered the multi-platform feed): update.json is a SHARED channel
+  # file. Before uploading, pull the remote copy and merge — this target's
+  # entry overwrites its own platform slot, every OTHER platform's entry
+  # is preserved verbatim. Never upload a single-target feed over a
+  # multi-target remote.
+  $feedPath = Join-Path $outDir 'update.json'
+  $localFeed = Get-Content $feedPath -Raw | ConvertFrom-Json
+  $remoteRaw = ''
+  try { $remoteRaw = (Invoke-WebRequest -Uri "$ObsPublic/$Version/update.json" -TimeoutSec 30 -UseBasicParsing).Content } catch { }
+  if ($remoteRaw) {
+    try {
+      $remoteFeed = $remoteRaw | ConvertFrom-Json
+      if ($remoteFeed.version -eq $Version -and $remoteFeed.targets) {
+        $merged = @{}
+        foreach ($p in $remoteFeed.targets.PSObject.Properties) {
+          if ($p.Name -eq 'win-x64') { continue }  # this build's entry wins its own slot
+          $merged[$p.Name] = $p.Value
+        }
+        foreach ($p in $localFeed.targets.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+        $localFeed.targets = [PSCustomObject]$merged
+        $localFeed.releasedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+        $localFeed | ConvertTo-Json -Depth 5 | Set-Content $feedPath -Encoding utf8NoBOM
+        Write-Host "publish: feed merged with remote (kept: $(($merged.Keys | Where-Object { $_ -ne 'win-x64' }) -join ', '))"
+      }
+    } catch { Write-Host "publish: WARNING — remote feed unreadable, uploading local as-is" }
+  }
   foreach ($f in @('ai-shell-win-x64-setup.exe', 'ai-shell-win-x64-setup.exe.sha256', 'update.json')) {
     $src = Join-Path $outDir $f
     $th = if ($f -like '*.exe') { '-threshold=419430400' } else { '' }
