@@ -205,8 +205,13 @@ function Invoke-Build {
 
   # Tag gate (release-tag law): no tag, no build. Multi-platform note: the
   # other side's tag on the same version is authoritative — checkout the tag
-  # and build from it, never re-tag.
+  # and build from it, never re-tag. The checkout detaches HEAD; remember the
+  # branch we started from and restore it afterwards (a repo left detached
+  # after a build surprises the operator and invites stray commits).
   $distTag = "v$Version"
+  $startedBranch = git rev-parse --abbrev-ref HEAD
+  $wasDetached = ($startedBranch -eq 'HEAD')
+  $detachedForBuild = $false
   $remoteTag = git ls-remote origin "refs/tags/$distTag"
   if ($remoteTag) {
     Write-Host "build: tag $distTag exists on origin (multi-platform release) — building from the tagged commit"
@@ -215,6 +220,7 @@ function Invoke-Build {
     if ($head -ne $tagCommit) {
       git checkout $distTag
       if ($LASTEXITCODE -ne 0) { throw "checkout $distTag failed" }
+      $detachedForBuild = $true
     }
   } elseif ($Tag) {
     git tag -a $distTag -m "dist release $Version (win-x64)"
@@ -236,7 +242,22 @@ function Invoke-Build {
   try {
     node builder/cli.mjs --dist $Version --target win-x64
     if ($LASTEXITCODE -ne 0) { throw "builder/cli.mjs failed — see builder\out\build-log.txt" }
-  } finally { Pop-Location }
+  } finally {
+    Pop-Location
+    # Restore the working branch the build detached us from. Only when the
+    # operator was ON a branch before (started detached = leave as-is) and
+    # the working tree carries no uncommitted changes (never destroy work).
+    if ($detachedForBuild -and -not $wasDetached) {
+      $dirty = git status --porcelain
+      if (-not $dirty) {
+        git switch $startedBranch
+        if ($LASTEXITCODE -eq 0) { Write-Host "build: restored branch $startedBranch (was detached at $distTag for the build)" }
+        else { Write-Host "build: WARNING — could not switch back to ${startedBranch}: git switch exited $LASTEXITCODE" }
+      } else {
+        Write-Host "build: WARNING — left detached at $distTag (uncommitted changes present; not switching back automatically)"
+      }
+    }
+  }
 }
 
 # ---------- battery ----------
