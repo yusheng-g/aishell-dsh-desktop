@@ -1,0 +1,331 @@
+﻿# release-win.ps1 — the Windows twin of builder/release/release.sh (win-x64 lane)
+#
+# Usage:
+#   powershell -ExecutionPolicy Bypass -File builder\release\release-win.ps1 check
+#   powershell -ExecutionPolicy Bypass -File builder\release\release-win.ps1 build <VERSION> [-Tag] [-Force]
+#   powershell -ExecutionPolicy Bypass -File builder\release\release-win.ps1 battery <VERSION>
+#   powershell -ExecutionPolicy Bypass -File builder\release\release-win.ps1 publish <VERSION> -Yes
+#   powershell -ExecutionPolicy Bypass -File builder\release\release-win.ps1 all <VERSION> -Yes
+#
+# Same discipline as the Linux one-liner (builder/release/RELEASE-WIN-ONE-LINER.md
+# is the law): any red step STOPS the line; nothing bypasses a gate; this script
+# owns only the win-x64 target (own-target law).
+#
+# Born 2026-10-22 out of the 0.0.1-alpha.38 win-x64 first-build session: five
+# red builds, each a first-run-on-Windows blocker the Linux side never sees.
+# Every check below was paid for in build minutes that day.
+
+param(
+  [Parameter(Position = 0)][string]$Command = 'check',
+  [Parameter(Position = 1)][string]$Version,
+  [switch]$Tag,
+  [switch]$Force,
+  [switch]$Yes,
+  [switch]$SkipBattery
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+$DistRepo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))  # ...\aishell-dsh-desktop
+$PluginsRepo = Join-Path (Split-Path -Parent $DistRepo) 'aishell-dsh-plugins'
+$BaseRepo = Join-Path (Split-Path -Parent $DistRepo) 'deepseek-harness'
+$KeepWorktree = Join-Path (Split-Path -Parent $DistRepo) 'aishell-base-worktree'
+$Downloads = Join-Path $KeepWorktree 'apps\desktop\.desktop-build\downloads'
+$PinnedTag = 'dsh-v0.2.1-rc.2'
+$ObsBucket = 'obs://aishell/pkg'
+$ObsPublic = 'https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg'
+
+$script:CheckFails = 0
+function Pass([string]$msg) { Write-Host "PASS: $msg" -ForegroundColor Green }
+function Warn([string]$msg) { Write-Host "WARN: $msg" -ForegroundColor Yellow }
+function Fail([string]$msg) { Write-Host "FAIL: $msg" -ForegroundColor Red; $script:CheckFails++ }
+
+function Test-Semver([string]$v) { return $v -match '^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$' }
+
+# ---------- check ----------
+function Invoke-Check {
+  Write-Host "== check: dist repo $DistRepo, target win-x64 =="
+
+  # 1. Required tools on PATH. hcloud is publish-critical; node drives the chain.
+  foreach ($tool in @('node', 'pnpm', 'git', 'hcloud')) {
+    if (Get-Command $tool -ErrorAction SilentlyContinue) { Pass "1. tool: $tool on PATH" }
+    else { Fail "1. tool: $tool NOT on PATH — install it (see docs/windows-build-troubleshooting.md prerequisites)" }
+  }
+
+  # 2. Git-for-Windows tar trap (paid for as red build #1): PATH's first tar is
+  #    msys GNU tar, which reads E:\... as the remote-host syntax. The repo's
+  #    closure.mjs now forces System32 bsdtar on win32, but any NEW bare 'tar'
+  #    call in chain scripts hits the trap — probe it the way the chain does.
+  $sysTar = 'C:\Windows\System32\tar.exe'
+  if (Test-Path $sysTar) {
+    $probe = & $sysTar --version 2>&1 | Select-Object -First 1
+    if ("$probe" -match 'bsdtar') { Pass "2. tar: System32 bsdtar present (msys E:-host trap avoided)" }
+    else { Warn "2. tar: System32 tar unexpected output: $probe" }
+  } else {
+    Fail "2. tar: C:\Windows\System32\tar.exe missing — the chain's bsdtar fallback has no target"
+  }
+
+  # 3. pnpm JS entry (paid for as red build #3): npm_execpath under pnpm from
+  #    the @pnpm/exe package-manager-store points at pnpm.exe; node cannot load
+  #    a .exe as ESM. cli.mjs substitutes dist/pnpm.mjs — verify one exists.
+  $pnpmCmd = (Get-Command pnpm -ErrorAction SilentlyContinue).Source
+  if ($pnpmCmd -and (Test-Path $pnpmCmd)) {
+    # pnpm.cmd -> resolve the store layout: look for dist/pnpm.mjs next to pnpm.exe
+    $exeCandidates = @()
+    $cmdContent = if ($pnpmCmd -like '*.cmd') { Get-Content $pnpmCmd -Raw } else { '' }
+    if ($cmdContent -match '"([^"]+pnpm\.exe)"') { $exeCandidates += $Matches[1] }
+    $found = $false
+    foreach ($exe in $exeCandidates) {
+      $mjs = Join-Path (Split-Path -Parent $exe) 'dist\pnpm.mjs'
+      if (Test-Path $mjs) { $found = $true; Pass "3. pnpm: JS entry beside the exe ($mjs)"; break }
+    }
+    if (-not $found) {
+      $globalMjs = Join-Path $env:APPDATA 'npm\node_modules\pnpm\bin\pnpm.mjs'
+      if (Test-Path $globalMjs) { Pass "3. pnpm: JS entry at npm-global ($globalMjs)" }
+      else { Warn "3. pnpm: no pnpm.mjs located — first `pnpm run` may hit ERR_UNKNOWN_FILE_EXTENSION (builder/cli.mjs resolves this; here it is a heads-up)" }
+    }
+  }
+
+  # 4. Runtime asset cache (paid for as the xlsx/prefetch half-day): the six
+  #    content-addressed downloads for prepare:runtime. A warm cache means
+  #    zero international network during the chain.
+  $lockFile = Join-Path $KeepWorktree 'scripts\primary-runtime\lock.json'
+  if (Test-Path $lockFile) {
+    $lock = Get-Content $lockFile -Raw | ConvertFrom-Json
+    $t = $lock.targets.'win-x64'
+    $need = @($t.nodeSha256, $t.pythonSha256) + @($t.wheels | ForEach-Object { $_.sha256 })
+    $missing = @($need | Where-Object { -not (Test-Path (Join-Path $Downloads $_)) })
+    if ($missing.Count -eq 0) { Pass "4. runtime cache: all $($need.Count) assets present ($Downloads)" }
+    else {
+      Warn "4. runtime cache: $($missing.Count) asset(s) missing — first build will pull from international sources; prefetch per docs/windows-build-troubleshooting.md section 1:"
+      $missing | ForEach-Object { Write-Host "       $($_.Substring(0,12))..." }
+    }
+  } else {
+    Fail "4. runtime cache: lock.json missing at $lockFile — run dset apply first (bash builder/dset/apply.sh $BaseRepo --keep $KeepWorktree)"
+  }
+
+  # 5. xlsx tarball reachability (paid for as red build #2): cdn.sheetjs.com is
+  #    NOT mirrored by npmmirror (npm tops out at 0.18.5); a cold machine
+  #    stalls the chain's pnpm install for ~10 minutes of retries. A local
+  #    file: pin in the worktree or a reachable CDN passes.
+  $sidebarPkg = Join-Path $KeepWorktree 'packages\client\ui-sidebar-documentpreview\package.json'
+  if (Test-Path $sidebarPkg) {
+    $spec = (Get-Content $sidebarPkg -Raw | ConvertFrom-Json).devDependencies.xlsx
+    if ("$spec" -match '^file:(.+)$') {
+      $local = $Matches[1]
+      if (Test-Path $local) { Pass "5. xlsx: pinned to local file ($local)" }
+      else { Fail "5. xlsx: local pin $local does not exist — download xlsx-0.20.3.tgz (2,409,319 bytes) or restore the CDN spec" }
+    } elseif ("$spec" -match 'cdn\.sheetjs\.com') {
+      $code = try { (Invoke-WebRequest -Uri $spec -Method Head -TimeoutSec 15 -UseBasicParsing).StatusCode } catch { 0 }
+      if ($code -eq 200) { Warn "5. xlsx: CDN reachable but slow-path (unmirrored; a cold install may time out — consider a local file: pin)" }
+      else { Fail "5. xlsx: cdn.sheetjs.com unreachable (HTTP $code) — the chain's pnpm install WILL die; ask the operator to download xlsx-0.20.3.tgz and pin it locally" }
+    }
+  }
+
+  # 6. VS Build Tools (paid for as red build #3's sibling): vswhere must
+  #    locate a VC.Tools.x86.x64 toolchain (compiles window-frame.dll).
+  $vswhere = 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe'
+  if (Test-Path $vswhere) {
+    $vsPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+    if ($vsPath -and (Test-Path (Join-Path $vsPath 'VC\Auxiliary\Build\vcvars32.bat'))) {
+      Pass "6. VS Build Tools: C++ toolchain at $vsPath (any drive is fine — vswhere reports it)"
+    } else { Fail "6. VS Build Tools: no VC.Tools.x86.x64 — install 'Visual Studio Build Tools 2022' with the 'Desktop development with C++' workload" }
+  } else {
+    Fail "6. VS Build Tools: vswhere.exe missing — install Visual Studio Build Tools 2022 (C++ workload)"
+  }
+
+  # 7. hcloud credentials + public channel (same gate as the Linux side).
+  #    hcloud prints its banner to stdout and exits 0 on success; capture and
+  #    check $LASTEXITCODE (the *>$null redirect eats the exit code path).
+  $lsOut = hcloud obs ls "$ObsBucket/" 2>&1 | Out-String
+  if ($LASTEXITCODE -eq 0 -and "$lsOut" -match 'obs://aishell/pkg') { Pass "7. hcloud: obs://aishell/pkg/ listable" }
+  else { Fail "7. hcloud: obs ls $ObsBucket failed — no credentials/config; publish cannot run" }
+  $chCode = try { (Invoke-WebRequest -Uri "$ObsPublic/latest/update.json" -TimeoutSec 20 -UseBasicParsing).StatusCode } catch { 0 }
+  if ($chCode -eq 200) { Pass "7b. public channel live: $ObsPublic/latest/update.json" }
+  else { Fail "7b. public channel UNREACHABLE (HTTP $chCode) — network or channel down" }
+
+  # 8. Base worktree at the pinned tag with the D-set diff (Linux check 5).
+  if (-not (Test-Path (Join-Path $BaseRepo '.git'))) {
+    Fail "8. base repo missing at $BaseRepo — clone deepseek-harness (shallow ok) and fetch the dsh-* tags"
+  } else {
+    $nullOutput = git -C $BaseRepo rev-parse -q --verify "$PinnedTag^{commit}" 2>&1 | Out-String
+    if (-not "$nullOutput".Trim()) { Fail "8. pinned tag $PinnedTag not found in the base repo — git fetch upstream tag $PinnedTag" }
+    elseif (-not (Test-Path (Join-Path $KeepWorktree '.git'))) { Fail "8. base worktree missing — bash builder/dset/apply.sh $BaseRepo --keep $KeepWorktree" }
+    else {
+      $head = git -C $KeepWorktree rev-parse HEAD
+      $tagSha = git -C $BaseRepo rev-parse "$PinnedTag^{commit}"
+      if ($head -eq $tagSha) { Pass "8. base worktree == $PinnedTag" }
+      else { Fail "8. base worktree HEAD $head != pinned $tagSha — re-run apply.sh" }
+    }
+  }
+
+  # 9. Plugins-repo team-line sync + pin freshness (the 0.0.6 incident's law;
+  #    identical gate to the Linux side — never build on a stale checkout).
+  if (-not (Test-Path (Join-Path $PluginsRepo '.git'))) {
+    Fail "9. plugins repo missing at $PluginsRepo — clone it beside the dist repo"
+  } else {
+    $remotes = git -C $PluginsRepo remote
+    if ($remotes -notcontains 'team') { Fail "9. plugins repo: no 'team' remote — add it (git remote add team git@github.com:yusheng-g/aishell-dsh-plugins.git)" }
+    else {
+      git -C $PluginsRepo fetch team *>$null
+      $behind = git -C $PluginsRepo rev-list --count "main..team/main"
+      if ($behind -gt 0) { Fail "9. plugins repo: local main is $behind commit(s) BEHIND team/main — git merge --ff-only team/main, then re-pin per PAYLOAD-IN.md if versions moved" }
+      else { Pass "9. plugins repo: local main == team/main" }
+    }
+  }
+
+  # 10. Release tag existence (law updated 2026-10-22): a version the other
+  #     platform already released carries its tag — check FIRST, never re-push.
+  if ($Version) {
+    $remoteTag = git ls-remote origin "refs/tags/v$Version"
+    if ($remoteTag) {
+      Pass "10. release tag v$Version EXISTS on origin (other platform released it) — build from the tagged commit; do NOT re-tag"
+    } else {
+      Pass "10. release tag v$Version not on origin yet — this build creates it (-Tag) or you tag HEAD first"
+    }
+  }
+
+  # 11. Disk space (chain + artifacts + battery stand-in need >= 10G).
+  $drive = Get-PSDrive -Name ($DistRepo.Substring(0,1)) -ErrorAction SilentlyContinue
+  if ($drive) {
+    $free = $drive.Free
+    if ($free -ge 10GB) { Pass ("11. disk space: {0:N0} GB free on $DistRepo" -f ($free / 1GB)) }
+    else { Warn ("11. disk space low: {0:N1} GB (need >= 10 GB)" -f ($free / 1GB)) }
+  } else { Warn "11. disk space: drive not measurable for $DistRepo" }
+
+  Write-Host "== check summary: $script:CheckFails failed =="
+  if ($script:CheckFails -gt 0) { exit 1 }
+}
+
+# ---------- build ----------
+function Invoke-Build {
+  if (-not $Version) { throw 'build requires a version: build <VERSION>' }
+  if (-not (Test-Semver $Version)) { throw "version '$Version' is not semver" }
+
+  # Tag gate (release-tag law): no tag, no build. Multi-platform note: the
+  # other side's tag on the same version is authoritative — checkout the tag
+  # and build from it, never re-tag.
+  $distTag = "v$Version"
+  $remoteTag = git ls-remote origin "refs/tags/$distTag"
+  if ($remoteTag) {
+    Write-Host "build: tag $distTag exists on origin (multi-platform release) — building from the tagged commit"
+    $tagCommit = git rev-parse "$distTag^{commit}"
+    $head = git rev-parse HEAD
+    if ($head -ne $tagCommit) {
+      git checkout $distTag
+      if ($LASTEXITCODE -ne 0) { throw "checkout $distTag failed" }
+    }
+  } elseif ($Tag) {
+    git tag -a $distTag -m "dist release $Version (win-x64)"
+    if ($LASTEXITCODE -ne 0) { throw 'git tag -a failed' }
+    Write-Host "build: tagged $distTag at HEAD $(git rev-parse --short HEAD)"
+  } else {
+    throw "release tag $distTag does not exist — tag the commit FIRST (or pass -Tag to create it at HEAD)"
+  }
+
+  $outDir = Join-Path $DistRepo "builder\out\$Version"
+  $exe = Join-Path $outDir 'ai-shell-win-x64-setup.exe'
+  if (Test-Path $exe) {
+    if ($Force) { Write-Host "build: -Force — wiping $outDir"; Remove-Item $outDir -Recurse -Force }
+    else { throw "$exe already exists — a same-version rebuild needs -Force" }
+  }
+
+  # The chain.
+  Push-Location $DistRepo
+  try {
+    node builder/cli.mjs --dist $Version --target win-x64
+    if ($LASTEXITCODE -ne 0) { throw "builder/cli.mjs failed — see builder\out\build-log.txt" }
+  } finally { Pop-Location }
+}
+
+# ---------- battery ----------
+function Invoke-Battery {
+  if (-not $Version) { throw 'battery requires a version: battery <VERSION>' }
+  $outDir = Join-Path $DistRepo "builder\out\$Version"
+  $exe = Join-Path $outDir 'ai-shell-win-x64-setup.exe'
+  foreach ($f in @($exe, "$exe.sha256", (Join-Path $outDir 'update.json'))) {
+    if (-not (Test-Path $f)) { throw "battery: $f missing — build first"; }
+  }
+
+  # Stand-in OBS (the Linux battery's contract): pkg/<V>/ + pkg/latest/.
+  $standin = Join-Path $DistRepo 'builder\out\win-standin'
+  if (Test-Path $standin) { Remove-Item $standin -Recurse -Force }
+  foreach ($d in @("pkg\$Version", 'pkg\latest')) {
+    New-Item -ItemType Directory -Force (Join-Path $standin $d) | Out-Null
+    foreach ($f in @('ai-shell-win-x64-setup.exe', 'ai-shell-win-x64-setup.exe.sha256', 'update.json')) {
+      Copy-Item (Join-Path $outDir $f) (Join-Path $standin "$d\$f")
+    }
+  }
+
+  # KNOWN ISSUE (2026-10-22, unresolved): assisted installer (oneClick:false)
+  # shows its wizard under /S — the battery's install legs stall. Until the
+  # silent path is fixed, run WITHOUT -Update for the non-install sections and
+  # treat the operator hand-test as the acceptance (decided with the owner
+  # while shipping 0.0.1-alpha.38).
+  Write-Host 'battery: WARNING — the /S silent-install legs are known-broken (assisted-installer wizard pops);'
+  Write-Host 'battery: running the install smoke only. Operator hand-test remains the acceptance gate.'
+  powershell -ExecutionPolicy Bypass -File (Join-Path $DistRepo 'builder\verify\verify-win.ps1') -Installer $exe
+  if ($LASTEXITCODE -ne 0) { throw "battery FAILED — see output above; the stand-in is kept at $standin" }
+}
+
+# ---------- publish ----------
+function Invoke-Publish {
+  if (-not $Version) { throw 'publish requires a version: publish <VERSION> -Yes' }
+  if (-not $Yes) { throw 'publish requires -Yes (explicit approval — this uploads to the public channel)' }
+  $outDir = Join-Path $DistRepo "builder\out\$Version"
+  $exe = Join-Path $outDir 'ai-shell-win-x64-setup.exe'
+
+  # Mandatory fresh-at-the-door check.
+  Invoke-Check
+  if ($script:CheckFails -gt 0) { throw 'publish precondition check failed — nothing uploaded' }
+
+  # Local three-way pre-check BEFORE any byte leaves the machine.
+  $hLocal = (Get-Content "$exe.sha256" -Raw).Trim().Split(' ')[0]
+  $feed = Get-Content (Join-Path $outDir 'update.json') -Raw | ConvertFrom-Json
+  $hFeed = $feed.targets.'win-x64'.sha256
+  $hBytes = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+  if (-not (($hLocal -eq $hFeed) -and ($hLocal -eq $hBytes))) {
+    throw "local three-way sha mismatch (sidecar $hLocal, feed $hFeed, bytes $hBytes) — rebuild; nothing uploaded"
+  }
+
+  # Version dir (the hand-test staging area) — three-piece set.
+  foreach ($f in @('ai-shell-win-x64-setup.exe', 'ai-shell-win-x64-setup.exe.sha256', 'update.json')) {
+    $src = Join-Path $outDir $f
+    $th = if ($f -like '*.exe') { '-threshold=419430400' } else { '' }
+    hcloud obs cp $src "$ObsBucket/$Version/$f" -f -acl=public-read $th
+    if ($LASTEXITCODE -ne 0) { throw "upload failed: $f (nothing else uploaded after this point)" }
+  }
+
+  # Pull-back verify from the public URL: sha + size + PE magic.
+  $sidecarRt = (Invoke-WebRequest -Uri "$ObsPublic/$Version/ai-shell-win-x64-setup.exe.sha256" -TimeoutSec 60 -UseBasicParsing).Content.Trim()
+  if ($sidecarRt.Split(' ')[0] -ne $hLocal) { throw "pull-back sidecar sha mismatch: remote '$sidecarRt' vs local '$hLocal'" }
+  $head = New-Object byte[] 2
+  $rs = [System.Net.HttpWebResponse]$null
+  $req = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create("$ObsPublic/$Version/ai-shell-win-x64-setup.exe")
+  $req.AddRange(0, 1); $req.Timeout = 60000
+  try { $rs = $req.GetResponse(); $stream = $rs.GetResponseStream(); $stream.Read($head, 0, 2) | Out-Null; $stream.Close() } finally { if ($rs) { $rs.Close() } }
+  $magic = ($head | ForEach-Object { $_.ToString('x2') }) -join ''
+  if ($magic -ne '4d5a') { throw "pull-back magic $magic, expected 4d5a (PE)" }
+  Write-Host "publish: version dir green — sha $hLocal, PE magic OK"
+
+  # NOTE: latest/ is NOT touched here. The formal release (latest + feed merge
+  # + historical sweep) happens on the operator's word per the upload
+  # discipline — see RELEASE-WIN-ONE-LINER.md "传latest".
+  Write-Host "publish: done for the version dir. latest/ waits for the operator's word after hand-test."
+}
+
+# ---------- main ----------
+switch ($Command) {
+  'check'   { Invoke-Check }
+  'build'   { Invoke-Build }
+  'battery' { Invoke-Battery }
+  'publish' { Invoke-Publish }
+  'all'     {
+    Invoke-Check; if ($script:CheckFails -gt 0) { throw 'STOPPED AT check' }
+    Invoke-Build
+    if (-not $SkipBattery) { Invoke-Battery }
+    Invoke-Publish
+  }
+  default { throw "unknown command '$Command' — check|build|battery|publish|all" }
+}
