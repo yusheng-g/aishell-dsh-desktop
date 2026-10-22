@@ -92,6 +92,30 @@ const isSealedTarget = t => t === 'win-x64' || t === 'mac-x64' || t === 'mac-arm
 const log = []
 function record(line) { log.push(line); console.log(line) }
 
+/**
+ * Locate a node-loadable pnpm JS entry (pnpm.mjs) for npm_execpath, so
+ * package-target.ts's spawn(node, [npm_execpath, ...]) never receives the
+ * native pnpm.exe. Search order mirrors the ways pnpm reaches PATH on
+ * Windows: the Node install's bundled copy, the npm-global prefix, and the
+ * @pnpm/exe package-manager-store (npm_execpath itself points there when
+ * pnpm.cmd from the store runs the chain). Returns undefined when only a
+ * native entry exists (non-Windows installs keep their env value as-is).
+ */
+function resolvePnpmMjs() {
+  const candidates = []
+  const envPath = process.env.npm_execpath
+  if (envPath?.endsWith('.exe')) {
+    // dist/pnpm.mjs sits beside the .exe in @pnpm/exe's store layout
+    candidates.push(join(dirname(envPath), 'pnpm.mjs'), join(dirname(envPath), 'dist', 'pnpm.mjs'))
+  }
+  candidates.push(
+    join(dirname(process.execPath), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'),
+    join(process.env.APPDATA ?? '', 'npm', 'node_modules', 'pnpm', 'bin', 'pnpm.mjs'),
+  )
+  for (const c of candidates) if (c && existsSync(c)) return c
+  return undefined
+}
+
 // ---------- step 1: prepared base worktree ----------
 function prepareBase(args) {
   record(`[1/5] dset apply: base ${args.base} -> ${args.keep}`)
@@ -344,9 +368,11 @@ function runOfficialChain(args) {
   // On Windows, pnpm.cmd sets npm_execpath to pnpm.exe (a native binary).
   // package-target.ts does spawn(node, [npm_execpath, ...args]) — node cannot
   // load a .exe as an ESM module (ERR_UNKNOWN_FILE_EXTENSION). Fix: point
-  // npm_execpath at the JS entry (bin/pnpm.mjs) so node can require it.
-  const pnpmMjs = join(dirname(process.execPath), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
-  const npmExecpath = existsSync(pnpmMjs) ? pnpmMjs : process.env.npm_execpath
+  // npm_execpath at the JS entry (pnpm.mjs) so node can require it. The entry
+  // lives in different places depending on how pnpm was installed: the Node
+  // install's own node_modules, the npm-global prefix, or the @pnpm/exe
+  // package-manager-store (whose dist/ carries pnpm.mjs beside the .exe).
+  const npmExecpath = resolvePnpmMjs() ?? process.env.npm_execpath
 
   const env = {
     ...process.env,

@@ -1,4 +1,4 @@
-# AI Shell Windows NSIS verification suite — design §10 checks.
+﻿# AI Shell Windows NSIS verification suite — design §10 checks.
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File builder/verify/verify-win.ps1 -Installer <path-to-setup.exe>

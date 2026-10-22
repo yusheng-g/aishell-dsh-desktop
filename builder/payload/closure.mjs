@@ -41,6 +41,15 @@ const HERE = dirname(fileURLToPath(import.meta.url))
  * (Windows) / /bin/sh (Linux), which resolves extensions and PATH correctly.
  */
 function execSync(cmd, args, opts = {}) {
+  // Windows + shell:true resolves through cmd.exe, where PATH's first `tar`
+  // is Git's msys GNU tar: it reads `E:\...` as the remote-host `host:file`
+  // syntax ("Cannot connect to E"). Guard at the wrapper so every tar call
+  // site inherits it: on win32, force System32's bsdtar (no host:file
+  // parsing, no msys path translation) with forward-slash arguments.
+  if (process.platform === 'win32' && cmd === 'tar') {
+    cmd = 'C:\\Windows\\System32\\tar.exe'
+    args = args.map(a => (typeof a === 'string' ? a.split('\\').join('/') : a))
+  }
   const r = spawnSync(cmd, args, { ...opts, shell: true, encoding: opts.encoding ?? 'utf8' })
   if (r.error) throw r.error
   if (r.status !== 0) {
