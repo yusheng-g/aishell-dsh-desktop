@@ -131,6 +131,10 @@ test('parseReleaseChangelog rejects each authoring violation naming file and lin
     ['## en\n- back\\slash\n', 'forbidden character'],
     ['## en\n- <b>markup</b>\n', 'forbidden character'],
     ['## en\n- amp & sand\n', 'forbidden character'],
+    // '}' in the OTHER language's value truncates the wrapper's key-order
+    // scan ([^}]* crosses the sibling value) — gate and extractor lockstep.
+    ['## en\n- templates support {var} placeholders\n', 'forbidden character'],
+    ['## zh\n- 中文}花括号\n', 'forbidden character'],
     ['## en\n- emoji 🎉 here\n', 'forbidden character'],
     [`## en\n- ${'x'.repeat(CHANGELOG_MAX_LINE_CHARS + 1)}\n`, 'line over'],
     [`## en\n${Array.from({ length: CHANGELOG_MAX_LINES + 1 }, (_, i) => `- line ${i}`).join('\n')}\n`, 'has 13 lines'],

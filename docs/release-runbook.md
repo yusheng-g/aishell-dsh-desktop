@@ -86,14 +86,18 @@ jargon), the release owner reviews. Format:
 
 Hard gates enforced at build time (a red build names the file + line):
 each section ≤ 12 bullet lines, each line ≤ 120 chars (code points), and
-NO `"` `\` `<` `>` `&` characters (quotes/backslashes break the startup
-dialog's sed extraction; `<` `>` `&` break zenity's Pango rendering).
+NO `"` `\` `<` `>` `&` `}` characters (quotes/backslashes break the
+startup dialog's sed extraction; `<` `>` `&` break zenity's Pango
+rendering; a `}` in one language's value truncates the sed scan and
+silently suppresses the OTHER language's block).
 Allowed beyond ASCII: CJK text/punctuation/fullwidth forms, em/en dashes,
 and ellipsis. Either section may be omitted (that language's users simply
 see no changelog block); omit the whole file and the feed carries no
 `changelog` field — nothing blocks the release. The field rides
 `update.json` into the startup ask dialog and the menu check dialog, in
-the UI language of each surface.
+the UI language of each surface. Re-running the build for the same
+version (sibling target, `--force`) re-reads the file — it is the
+authority, so edits land and deleting it removes the field.
 
 Post-build spot checks (independent of the builder's own log): tarball
 `aishell-version` == V; asar manifest version == the official base

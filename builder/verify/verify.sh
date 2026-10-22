@@ -1022,13 +1022,24 @@ else:
       || cp "$UPDATE_DIR/pkg/latest/update.json" "$OLD_DIR/update.json"
     # Changelog legs (2026-10-22, changelog-update task): inject a marker
     # changelog into EVERY feed the scenario serves (both stand-in channel
-    # dirs + the old dir's refreshed copy), the same sed mechanism as the
-    # sha256 mutation below. The bytes must be changelog-gate-legal (no
-    # quotes/backslashes/markup chars) — these strings are also the
-    # assertion targets of the module-JSON leg.
+    # dirs + the old dir's refreshed copy). Python json load/dump, NOT the
+    # sed line-prepend form (found in check, 2026-10-22): a real built feed
+    # already carries its own changelog field from builder/release/
+    # changelog/<V>.md, so prepending creates a DUPLICATE key — JSON's
+    # last-wins rule keeps the real copy, the marker silently vanishes, and
+    # both marker legs red spuriously (reproduced: duplicate-key parse keeps
+    # the second value). Load/replace/overwrite is idempotent whatever the
+    # feed already carries. The marker bytes must stay changelog-gate-legal
+    # (no quotes/backslashes/braces/markup chars) — they are the assertion
+    # targets of the module-JSON leg.
     for CL_FEED in "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$UPDATE_DIR/pkg/latest/update.json" "$OLD_DIR/update.json"; do
       [ -f "$CL_FEED" ] || continue
-      sed -i 's/^{/{"changelog":{"en":"- New: verify changelog en","zh":"- 新增:更新日志校验"},/' "$CL_FEED"
+      python3 - "$CL_FEED" <<'CLINJ'
+import json, sys
+feed = json.load(open(sys.argv[1]))
+feed["changelog"] = {"en": "- New: verify changelog en", "zh": "- 新增:更新日志校验"}
+json.dump(feed, open(sys.argv[1], "w"))
+CLINJ
     done
     # re-stamp the version inside the tarball: full extract, overwrite the
     # one-line version file, re-tar, recompute the sidecar. The feed sha256
@@ -1183,10 +1194,17 @@ CLPY
   fi
   # Restore the injected feeds for the downstream legs (staging/upgrade
   # assertions read these feeds too; leaving them stripped would change
-  # what the later legs exercise).
+  # what the later legs exercise). Same python load/replace form as the
+  # setup injection above — duplicate-key-safe on feeds that carry their
+  # own changelog.
   for CL_FEED in "$UPDATE_DIR/pkg/$FEED_VERSION/update.json" "$UPDATE_DIR/pkg/latest/update.json" "$OLD_DIR/update.json"; do
     [ -f "$CL_FEED" ] || continue
-    sed -i 's/^{/{"changelog":{"en":"- New: verify changelog en","zh":"- 新增:更新日志校验"},/' "$CL_FEED"
+    python3 - "$CL_FEED" <<'CLINJ'
+import json, sys
+feed = json.load(open(sys.argv[1]))
+feed["changelog"] = {"en": "- New: verify changelog en", "zh": "- 新增:更新日志校验"}
+json.dump(feed, open(sys.argv[1], "w"))
+CLINJ
   done
 
   # V-update-upgrade: the full chain — pinned channel download, sha256,

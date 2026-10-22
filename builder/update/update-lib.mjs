@@ -26,15 +26,22 @@ export const FEED_FORMAT = 1
  * builder/release/changelog/<version>.md, not at parse time): the startup
  * wrapper extracts the field with sed from single-line JSON and renders it
  * through zenity's Pango markup, so the value domain must exclude quote,
- * backslash, and markup metacharacters by construction — a stray one breaks
- * extraction or rendering, which is why the gate is structural, not style.
- * Line/length budgets keep the 420px dialog readable.
+ * backslash, brace, and markup metacharacters by construction — a stray one
+ * breaks extraction or rendering, which is why the gate is structural, not
+ * style. Line/length budgets keep the 420px dialog readable.
  */
 export const CHANGELOG_MAX_LINES = 12
 export const CHANGELOG_MAX_LINE_CHARS = 120
 
 /** Characters a changelog line must never carry (the sed/Pango gate). */
-const CHANGELOG_FORBIDDEN = new Set(['"', '\\', '<', '>', '&'])
+// '}' is forbidden with the others (found in check, 2026-10-22): the startup
+// wrapper's sed extraction scans `[^}]*` across the changelog OBJECT to be
+// key-order-independent, so a '}' inside the OTHER language's value truncates
+// the scan before the target key and silently suppresses this language's
+// block (reproduced: en carrying "{var}" emptied the zh extraction). The
+// gate and the extractor stay in lockstep — one allowed '}' is one silent
+// missing block.
+const CHANGELOG_FORBIDDEN = new Set(['"', '\\', '<', '>', '&', '}'])
 
 /**
  * One allowed-character class: printable ASCII (minus the forbidden set),
@@ -100,7 +107,7 @@ export function parseReleaseChangelog(text, sourceName) {
     if (!line.startsWith('- ')) return { error: `${sourceName}:${lineNumber}: not a bullet (expected "- "): ${line.slice(0, 40)}` }
     const bullet = line.slice(2)
     const bad = changelogOffendingChar(bullet)
-    if (bad !== undefined) return { error: `${sourceName}:${lineNumber}: forbidden character ${JSON.stringify(bad)} (quote/backslash/markup chars break the startup dialog)` }
+    if (bad !== undefined) return { error: `${sourceName}:${lineNumber}: forbidden character ${JSON.stringify(bad)} (quote/backslash/brace/markup chars break the startup dialog)` }
     // Code-point length (not UTF-16 units): a CJK bullet reads ~2 columns.
     if (Array.from(bullet).length > CHANGELOG_MAX_LINE_CHARS) return { error: `${sourceName}:${lineNumber}: line over ${CHANGELOG_MAX_LINE_CHARS} chars` }
     changelog[section].push(line)

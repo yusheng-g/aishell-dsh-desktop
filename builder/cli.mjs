@@ -1136,6 +1136,12 @@ function writeFeed(args) {
     ...(changelog === undefined ? {} : { changelog }) }
   // Merge-with-disk: preserve targets recorded by earlier runs of the same
   // version that this run did not rebuild (e.g. linux first, win later).
+  // The changelog is re-applied AFTER the merge (found in check, 2026-10-22):
+  // `{ ...prior }` carries the prior run's changelog forward verbatim, which
+  // silently reverted the file-is-the-authority rule — a sibling-target rerun
+  // never picked up a newly added file, an owner-reviewed edit never landed,
+  // and deleting the file (the documented rollback) left the field in place.
+  // Deleting the key when the file is absent is the same law's other half.
   if (existsSync(feedPath)) {
     try {
       const prior = JSON.parse(readFileSync(feedPath, 'utf8'))
@@ -1144,6 +1150,8 @@ function writeFeed(args) {
           if (targets[target] === undefined && typeof entry?.url === 'string') targets[target] = entry
         }
         feed = { ...prior, releasedAt: feed.releasedAt, targets: { ...targets } }
+        if (changelog === undefined) delete feed.changelog
+        else feed.changelog = changelog
       }
     } catch { /* corrupt prior feed → overwrite whole (this run is the authority) */ }
   }
