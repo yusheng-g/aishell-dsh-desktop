@@ -72,16 +72,26 @@ choice:
 Before (or during) the build, author
 `builder/release/changelog/<V>.md` — the release agent drafts both
 languages from this version's git log (user-perspective bullets, no dev
-jargon), the release owner reviews. Format:
+jargon), the release owner reviews. Format (owner-reviewed 2026-10-23):
+each bullet opens with a verb-prefix from the fixed five-class list
+below — the past-tense pair Added/Fixed mirrors VS Code release notes
+("New:" was retired: an adjective breaking the verb series); zh uses the
+matching 动词. Never mix dev commit jargon (feat:/fix:) into user copy.
 
 ```markdown
 ## en
-- New: …
-- Fix: …
+- Added: …      (new capability)
+- Fixed: …      (bug repaired)
+- Improved: …   (optimization, better behavior)
+- Changed: …    (behavior change users must know)
+- Removed: …    (rare; feature retired)
 
 ## zh
 - 新增:…
 - 修复:…
+- 优化:…
+- 变更:…
+- 移除:…
 ```
 
 Hard gates enforced at build time (a red build names the file + line):
