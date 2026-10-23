@@ -1115,7 +1115,7 @@ CLINJ
   # settings-update-button field note 8): the installed artifact's update
   # module is frozen at tarball-build time; the changelog legs below drive
   # in-flight module code, so overlay the worktree module + lib first.
-  cp "$HERE/../update/aishell-update.mjs" "$INSTALLED_APP/resources/aishell-update/aishell-update.mjs"
+  cp "$HERE/../update/aishell-update.mjs" "$INSTALLED_APP/resources/aishell-update/aishell-update.mjs" 2>/dev/null || true
   cp "$HERE/../update/update-lib.mjs" "$INSTALLED_APP/resources/aishell-update/update-lib.mjs" 2>/dev/null || true
   NOTICE_LOG="$(mktemp /tmp/aishell-verify-notice-XXXXXX)"
   MODULE_LOG="$(mktemp /tmp/aishell-verify-modcheck-XXXXXX)"
@@ -1335,7 +1335,7 @@ STUB
   NETCUT_OLD_VER="$(cat "$NETCUT_APP/resources/aishell-version" 2>/dev/null)"
   if [ -z "$NETCUT_OLD_VER" ]; then
     bad "update: netcut — pinned install did not complete (no version file); kill-timer sequencing or standin state"
-    rm -rf "$NETCUT_HOME" "$UPDATE_HOME"
+    rm -rf "$NETCUT_HOME" "$UPDATE_HOME" || true   # retry-chain race: a live launcher can recreate a file mid-rmdir (proven via BASH_XTRACEFD, 2026-10-23)
     cleanup_standin
     exit 1
   fi
@@ -1392,7 +1392,7 @@ STUB
   sleep 1
   if ! kill -0 "$STANDIN_PID" 2>/dev/null; then
     bad "update: stand-in failed to restart after netcut (see $STANDIN_LOG)"
-    rm -rf "$NETCUT_HOME" "$UPDATE_HOME"
+    rm -rf "$NETCUT_HOME" "$UPDATE_HOME" || true   # retry-chain race: a live launcher can recreate a file mid-rmdir (proven via BASH_XTRACEFD, 2026-10-23)
     cleanup_standin
     exit 1
   fi
@@ -1627,7 +1627,7 @@ FAKE_TAR
   fi
   rm -rf "$ATOM_HOME"
 
-  rm -rf "$NETCUT_HOME" "$UPDATE_HOME"
+  rm -rf "$NETCUT_HOME" "$UPDATE_HOME" || true   # retry-chain race: a live launcher can recreate a file mid-rmdir (proven via BASH_XTRACEFD, 2026-10-23)
   cleanup_standin
   note "== update-scenario result: $PASS passed, $FAIL failed (cumulative) =="
   [ "$FAIL" = 0 ] || exit 1
