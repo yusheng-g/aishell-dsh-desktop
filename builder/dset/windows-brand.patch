@@ -255,3 +255,14 @@ index 5d9d4607c7..8006e14bca 100644
    updateAvailable: '发现新版本 {version}',
    updateDetail: '下载完成后，可安装并重启应用。',
    installAndRestart: '安装并重启',
+diff --git a/apps/desktop/package.json b/apps/desktop/package.json
+--- a/apps/desktop/package.json
++++ b/apps/desktop/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@deepseek-ai/dsh-desktop",
+-  "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
++  "description": "AI Shell Desktop",
+   "version": "0.2.1-rc.2",
+   "private": true,
+   "license": "MIT",
