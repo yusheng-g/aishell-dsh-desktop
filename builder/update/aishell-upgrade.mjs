@@ -78,6 +78,21 @@ function appendLog(line) {
   } catch { /* best effort — diagnostics must never break the chain */ }
 }
 
+/**
+ * Write the install-failed marker the progress window polls. For a LATE chain
+ * failure (checksum fail, dispatch fail) the window is still on screen —
+ * writing this file flips it to the fail state (holds + shows the failure)
+ * instead of a separate MessageBox. The window is spawned at step 6 and rides
+ * a cmd-start breakaway, so it survives the chain's exit and reads this marker
+ * on its next poll (≤300ms). Best-effort: the chain still returns 1 / exits.
+ */
+function signalProgressFailed() {
+  try {
+    mkdirSync(stagingDir(), { recursive: true })
+    writeFileSync(join(stagingDir(), 'install-failed'), String(Date.now()))
+  } catch { /* best effort — the log still records the failure */ }
+}
+
 /** @returns {string} the running exe's name — self-resolved, never hardcoded (decision four). */
 function exeName() { return basename(process.execPath) }
 
@@ -331,8 +346,18 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
   // a previous session would close the window the moment it reaches the
   // installing state (the window checks it only while installing).
   try { rmSync(join(dirname(progressFile), 'install-done'), { force: true }) } catch { /* absent — clean */ }
+  // Same law for the fail marker: a stale install-failed from a previous
+  // session would flip the window to the fail state on its first poll. The
+  // window-side timestamp guard below is defense in depth for the race where
+  // a write from a dying older chain lands after this unlink.
+  try { rmSync(join(dirname(progressFile), 'install-failed'), { force: true }) } catch { /* absent — clean */ }
   // The install-done marker lives beside progress.txt; the relay writes it.
   const doneFile = join(dirname(progressFile), 'install-done')
+  // The install-failed marker: a late failure (checksum fail, dispatch fail,
+  // relay install-fail) writes this instead of install-done. The window reads
+  // it in BOTH download and installing phases and switches to a fail state —
+  // one continuous window: download → install → fail, no separate MessageBox.
+  const failedFile = join(dirname(progressFile), 'install-failed')
   const ps1 = [
     'Add-Type -AssemblyName System.Windows.Forms',
     '$f = New-Object System.Windows.Forms.Form',
@@ -346,6 +371,19 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
     '$installing = $false',
     '$installStart = [DateTime]::MinValue',
     '$lastWrite = [DateTime]::UtcNow',
+    // Fail-state (2026-10-23, the silent-exit field report): a late failure
+    // (checksum fail, dispatch fail, relay install-fail) writes install-failed
+    // instead of install-done. The window switches to a fail state — bar
+    // stops, label turns to the fail text, title gains a [FAIL] tag — and
+    // HOLDS so the user sees the failure (the relay/chain has stdio:ignore, no
+    // other channel reaches the user). A 60s timeout after the fail display
+    // closes the window so it never pins a dialog on a user who walked away.
+    '$failShown = $false',
+    '$failTime = [DateTime]::MinValue',
+    // $bootTime anchors the fail marker's timestamp guard (same law as the
+    // install-done guard): a stale install-failed from a PREVIOUS session
+    // predates this window's spawn and must never flip us to the fail state.
+    '$bootTime = [DateTime]::UtcNow',
     'while (-not $f.IsDisposed) {',
     '  try { $v = [int](Get-Content $env:AISHELL_PROG_FILE -ErrorAction SilentlyContinue) } catch { $v = -1 }',
     '  if ($v -ge 0 -and $v -lt 100 -and $v -gt $b.Value) { $b.Value = $v; $sawReal = $true; $lastWrite = [DateTime]::UtcNow }',
@@ -361,6 +399,30 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
     // A 100 with no prior real value is a LEGACY file (this session's writes
     // all carry $v -lt 100 until the terminal 100): ignore it, keep polling.
     '  elseif ($v -ge 100 -and -not $sawReal) { $v = -1 }',
+    // Fail detection (download AND installing phases): the chain or relay
+    // writes install-failed on a late failure. Checked BEFORE the done/close
+    // logic so a fail marker always wins over a concurrent done marker.
+    // Timestamp guard: LastWriteTimeUtc >= $bootTime rejects stale markers.
+    '  if (-not $failShown) {',
+    '    $failed = Get-Item $env:AISHELL_PROG_FAILED -ErrorAction SilentlyContinue',
+    '    if ($failed -and $failed.LastWriteTimeUtc -ge $bootTime) {',
+    '      $failShown = $true',
+    '      $failTime = [DateTime]::UtcNow',
+    '      $b.Style = [System.Windows.Forms.ProgressBarStyle]::Continuous',
+    '      if ($env:AISHELL_PROG_FAIL_TEXT) { $l.Text = $env:AISHELL_PROG_FAIL_TEXT }',
+    // Title gains a [FAIL] tag (ASCII — a Unicode mark like ✗ broke the
+    // PowerShell double-quoted string parser under the test's ps1 extraction,
+    // so keep the title mutation ASCII-safe).
+    '      $f.Text = "[FAIL] " + $env:AISHELL_PROG_TITLE',
+    '    }',
+    '  }',
+    // Fail state: HOLD for 60s so the user reads the failure, then close.
+    // Suppresses the done-close, chain-death-close, and stall-close below —
+    // once the fail state is shown, none of those should yank the window.
+    '  if ($failShown) {',
+    '    if ((([DateTime]::UtcNow) - $failTime).TotalSeconds -ge 60) { $f.Close(); break }',
+    '    [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300; continue',
+    '  }',
     // Relay-done close: the relay writes install-done after BOTH verdicts.
     // Timestamp guard: a stale marker from a PREVIOUS session predates this
     // session's install start and must not close the window.
@@ -409,8 +471,10 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
       AISHELL_PROG_TITLE: messages.title,
       AISHELL_PROG_TEXT: `${messages.upgrading} ${newVersion}…`,
       AISHELL_PROG_INSTALL_TEXT: messages.installing ?? `${messages.upgrading} ${newVersion}…`,
+      AISHELL_PROG_FAIL_TEXT: messages.failShort ?? `${messages.failed}`,
       AISHELL_PROG_FILE: progressFile,
       AISHELL_PROG_DONE: doneFile,
+      AISHELL_PROG_FAILED: failedFile,
       AISHELL_PROG_CHAIN_PID: String(process.pid) },
   })
   child.unref()
@@ -458,8 +522,15 @@ function writeRelayScript() {
     "// on a dead relay. Stale markers from prior sessions are cleared here",
     "// (same session-ownership law as progress.txt).",
     "const PROG_DONE = join(STAGING, 'install-done')",
+    "// PROG_FAILED: on a relay install-fail the relay writes THIS instead of",
+    "// PROG_DONE so the progress window switches to its fail state (holds and",
+    "// shows the failure) rather than closing and hiding the failure. Cleared",
+    "// here for the same session-ownership reason as PROG_DONE.",
+    "const PROG_FAILED = join(STAGING, 'install-failed')",
     "try { rmSync(PROG_DONE, { force: true }) } catch {}",
+    "try { rmSync(PROG_FAILED, { force: true }) } catch {}",
     "const signalDone = () => { try { writeFileSync(PROG_DONE, String(Date.now())) } catch {} }",
+    "const signalFailed = () => { try { writeFileSync(PROG_FAILED, String(Date.now())) } catch {} }",
     "const log = (l) => { try { mkdirSync(STATE, { recursive: true }); appendFileSync(LOG, `${new Date().toISOString()} ${l}\\n`) } catch {} }",
     "const exeName = (exe) => basename(exe);",
     "// RELAUNCH_ENV: this relay runs under ELECTRON_RUN_AS_NODE=1 (the watcher",
@@ -491,9 +562,15 @@ function writeRelayScript() {
     "  if (!installed) {",
     "    // Install did not land the target version (installer exit 2, dir-rename",
     "    // blocked, or not yet finished). Clean up + report the failure.",
+    "    // Write the FAILED marker (not done) so the progress window switches to",
+    "    // its fail state and HOLDS — the relay runs detached + stdio:ignore, so",
+    "    // this file marker is the ONLY channel that reaches the user. Writing",
+    "    // signalDone() here would close the window and hide the failure (the",
+    "    // 2026-10-23 silent-exit field report: user saw the bar vanish with no",
+    "    // message). The window holds 60s on the fail state then self-closes.",
     "    try { if (p.file) rmSync(setupPath, { force: true }) } catch {}",
     "    try { rmSync(PENDING, { force: true }) } catch {}",
-    "    signalDone()",
+    "    signalFailed()",
     "    log(`relay: version mismatch or install failed (expected ${p.version})`)",
     "    process.exit(1)",
     "  }",
@@ -716,6 +793,10 @@ function buildMessages(locale) {
     askNote: zh ? '正在运行的任务将被中断' : 'running tasks will be interrupted',
     cancelled: zh ? '已取消，当前版本保持不变' : 'Cancelled — the current install is unchanged',
     failed: zh ? '升级失败，当前版本保持不变' : 'Upgrade failed — the current install is unchanged',
+    // One-line fail label for the progress window's fail state (replaces the
+    // installing marquee text). The fuller failed/dispatch-fail messages stay
+    // for the early-fail MessageBox paths where the window does not exist.
+    failShort: zh ? '升级失败，当前版本保持不变' : 'Upgrade failed — current install unchanged',
     checksumFailed: zh ? '校验失败，下载已丢弃' : 'checksum mismatch — download discarded',
     done1: zh ? '已升级到' : 'Upgraded to',
     done2: zh ? '数据与凭据不受影响' : 'user data untouched',
@@ -726,16 +807,29 @@ function buildMessages(locale) {
 // ---------- UI helpers ----------
 
 function showMessage(messages, type, text) {
-  // ACK=1 (menu path, detached + stdio:ignore): NEVER block on a MessageBox —
-  // the detached child has no visible window, so a synchronous MessageBox.Show
-  // waits forever for an OK click that never comes, freezing the chain at the
-  // "closing running app" step (field-diagnosed: app showed "重新连接中",
-  // upgrade chain never reached download). Console output is non-blocking;
-  // it goes to stdio:ignore (invisible) but the chain keeps moving. The
-  // progress window (spawnProgressWindow) is the visible UI for ACK=1 paths.
+  // ACK=1 (menu path, detached + stdio:ignore). Two sub-cases:
+  //  - EARLY failure (check fail, disk-full) hits here BEFORE the progress
+  //    window is spawned (step 6) — there is no visible UI at all, and the
+  //    chain is about to return 1 / exit, so a synchronous MessageBox is safe
+  //    (it blocks until the user clicks OK, then the process ends — exactly
+  //    the "tell the user" behavior we want). This is the only ACK=1 path that
+  //    reaches showMessage('error',…) now: late failures (checksum/dispatch/
+  //    relay) write the install-failed marker and let the progress window show
+  //    the failure instead.
+  //  - INFO messages (checking, downloading…): the progress window is the
+  //    visible UI for these, so console (stdio:ignore, invisible) is fine and
+  //    non-blocking — never block the chain on an info MessageBox.
   if (process.env.AISHELL_UPGRADE_ACK === '1') {
-    if (type === 'error') console.error(text)
-    else console.log(text)
+    if (type === 'error') {
+      try {
+        spawnSync('powershell', ['-NoProfile', '-Command',
+          'Add-Type -AssemblyName System.Windows.Forms;' +
+          '[void][System.Windows.Forms.MessageBox]::Show($env:AISHELL_MSG_TEXT, $env:AISHELL_MSG_TITLE, 0, 16)',
+        ], { env: { ...process.env, AISHELL_MSG_TEXT: text, AISHELL_MSG_TITLE: messages.title } })
+      } catch { /* best effort — the chain still returns 1 */ }
+      return
+    }
+    console.log(text)
     return
   }
   if (process.stdout.isTTY) {
@@ -839,8 +933,12 @@ async function main() {
     writeFileSync(join(stagingDir(), 'ready.json'), JSON.stringify({ version: newVersion, url: downloadUrl, sha256, file: fileName, at: new Date().toISOString() }))
   } catch (err) {
     if (hasTerminal) process.stdout.write('\n')
-    if (progressWindow) progressWindow.close()
-    showMessage(messages, 'error', `${messages.checksumFailed}: ${err instanceof Error ? err.message : String(err)}`)
+    // Late failure with a progress window on screen: flip the window to its
+    // fail state (it holds + shows the failure) rather than closing it and
+    // surfacing a separate MessageBox. The window survives the chain's exit
+    // via its cmd-start breakaway and reads this marker on its next poll.
+    if (progressWindow) { signalProgressFailed(); appendLog(`step6: download/verify failed — ${err instanceof Error ? err.message : String(err)}`) }
+    else showMessage(messages, 'error', `${messages.checksumFailed}: ${err instanceof Error ? err.message : String(err)}`)
     return 1
   }
   if (progressWindow) progressWindow.close()
@@ -857,7 +955,11 @@ async function main() {
   const dispatchRc = dispatchInstaller(setupPath, newVersion, origChannel, fileName)
   appendLog(`step7: dispatch exit=${dispatchRc}`)
   if (dispatchRc !== 0) {
-    showMessage(messages, 'error', `${messages.failed} (dispatch error)`)
+    // Late failure: the progress window is on screen (installing state). Flip
+    // it to the fail state rather than a separate MessageBox; same channel as
+    // the checksum-fail and relay install-fail paths — one continuous window.
+    if (progressWindow) signalProgressFailed()
+    else showMessage(messages, 'error', `${messages.failed} (dispatch error)`)
     return 1
   }
   // The watcher launches the relay once the installer exits. The chain's job

@@ -199,3 +199,92 @@ ls -la builder/out/<V>/    # exe (~281MB) + .sha256 + update.json
   **D9 rev2**（含 MANIFEST 更新）；lifecycle.nsh 的三处 silent 守卫**未
   持久化**（诊断证明它们防御的场景并不存在，写入 patch 只会固化噪音）；
   xlsx 本地钉保持环境准备项（§4，机器相关路径不进 patch）。
+
+---
+
+## 附录 A. 国内网络 prefetch 脚本（复制即用）
+
+> 背景：官方链的 `prepare:runtime`（`apps/desktop/scripts/prepare-runtime.ts`）
+> 下载 Node / Python / wheels 三类资产时**不认 `ELECTRON_MIRROR` / `DSH_DESKTOP_NPM_REGISTRY`
+> 镜像变量**，直连 `nodejs.org` / `github.com` / `files.pythonhosted.org`。
+> 国内构建机上这几步几乎必超时或截断（Python 截断后 sha 不匹配，报得很
+> 隐蔽）。内容寻址缓存绕过它：链按 sha256 校验，文件名就是 sha，放在
+> `apps/desktop/.desktop-build/downloads/<sha256>`——从国内镜像下字节相同
+> 的副本放进去，链会跳过网络。首次 prefetch 后，后续构建该步骤零网络。
+
+**所有 sha 现取，不硬抄**（版本升级即失效）：lock.json 的 `win-x64` target
+在 `nodeVersion 24.21.0 / pythonVersion 3.12.14 / pythonRelease 20260901`
+时取出的值见下；lock.json 动了就重跑 §4 开头那段 `node -e` 重新取。
+
+```bash
+#!/bin/bash
+# win-x64 runtime prefetch — 把 6 个资产下到 prepare:runtime 的内容寻址缓存
+# 用法： bash prefetch-win-runtime.sh
+DOWNLOADS=/c/Users/WangZhaosen/project/test/aishell-base-worktree/apps/desktop/.desktop-build/downloads
+mkdir -p "$DOWNLOADS"
+
+# Node（华为云镜像——文件名用完整名，不是 lock 里的短名 win-x64.zip）
+curl -fL --retry 3 -o "$DOWNLOADS/158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541" \
+  "https://mirrors.huaweicloud.com/nodejs/v24.21.0/node-v24.21.0-win-x64.zip"
+
+# Python（npmmirror 镜像——别直连 github，会截断导致 sha 不匹配；URL 的 + 编码 %2B）
+curl -fL --retry 3 --max-time 300 -o "$DOWNLOADS/7c45c9622400d578709a9b2cddbe8124cc21d382409d9f13406d706d28e31b14" \
+  "https://registry.npmmirror.com/-/binary/python-build-standalone/20260901/cpython-3.12.14%2B20260901-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+
+# 4 wheels（华为云 PyPI——路径 /packages/<hash-prefix>/<file>，不能猜，下表是探测过的）
+curl -fL --retry 3 -o "$DOWNLOADS/86945f2ee6d10cdfd67bcb4069c1662dd711f7e2a4343db5cecec06b87cf31aa" \
+  "https://repo.huaweicloud.com/repository/pypi/packages/2d/57/8aeaf160312f7f489dea47ab61e430b5cb051f59a98ae68b7133ce8fa06a/numpy-2.3.5-cp312-cp312-win_amd64.whl"
+curl -fL --retry 3 -o "$DOWNLOADS/536232a5fe26dd989bd633e7a0c450705fdc86a207fec7254a55e9a22950fe43" \
+  "https://repo.huaweicloud.com/repository/pypi/packages/75/08/67cc404b3a966b6df27b38370ddd96b3b023030b572283d035181854aac5/pandas-3.0.1-cp312-cp312-win_amd64.whl"
+curl -fL --retry 3 -o "$DOWNLOADS/a2b55dd6b2a4c4b7d87ffa56bdb33fdc5fdb9a462173861a7bc097f17d91cb09" \
+  "https://repo.huaweicloud.com/repository/pypi/packages/45/89/da2f7971a317f83d807fdd4065c0af40208e59e692cc43d315a71a0e96d1/pillow-12.3.0-cp312-cp312-win_amd64.whl"
+curl -fL --retry 3 -o "$DOWNLOADS/3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c" \
+  "https://repo.huaweicloud.com/repository/pypi/packages/3a/5b/6ed903e4e6278a020c8a6f0dbbe78030d041840a6b4a64ea441a1e414077/lxml-6.1.3-cp312-cp312-win_amd64.whl"
+
+# 验证全部 6 个 sha（任一不匹配说明下载截断或版本对不上）
+echo "=== sha 验证 ==="
+OK=0; FAIL=0
+for sha in 158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541 \
+           7c45c9622400d578709a9b2cddbe8124cc21d382409d9f13406d706d28e31b14 \
+           86945f2ee6d10cdfd67bcb4069c1662dd711f7e2a4343db5cecec06b87cf31aa \
+           536232a5fe26dd989bd633e7a0c450705fdc86a207fec7254a55e9a22950fe43 \
+           a2b55dd6b2a4c4b7d87ffa56bdb33fdc5fdb9a462173861a7bc097f17d91cb09 \
+           3e9a00d1c2c30936f7add097c41afc5da6556c580909104aafd382cac92a855c; do
+  actual=$(sha256sum "$DOWNLOADS/$sha" 2>/dev/null | cut -d' ' -f1)
+  if [ "$actual" = "$sha" ]; then echo "OK   ${sha:0:12}..."; OK=$((OK+1))
+  else echo "FAIL ${sha:0:12}... (got ${actual:-missing})"; FAIL=$((FAIL+1)); fi
+done
+echo "结果: $OK OK, $FAIL FAIL"
+[ "$FAIL" = 0 ] && echo "✅ 缓存就绪，可以构建" || echo "❌ 有失败项，见上文"
+```
+
+**加速**：6 个资产串行 ~2 分钟；改并行（每个 curl 后台 `&` + 末尾 `wait`）
+可压到 ~30 秒。
+
+**Python 兜底源**（npmmirror 不可用时，均验证过 200）：
+- `https://gh-proxy.com/https://github.com/astral-sh/python-build-standalone/releases/download/20260901/cpython-3.12.14+20260901-x86_64-pc-windows-msvc-install_only_stripped.tar.gz`
+- `https://ghproxy.net/https://github.com/...`（同上格式）
+
+**wheels 路径探测法**（lock.json 升级后用此重找路径，pillow 包名小写）：
+```bash
+curl -sS "https://repo.huaweicloud.com/repository/pypi/simple/numpy/" | grep -oiE 'href="[^"]*2.3.5-cp312[^"]*win_amd64[^"]*"'
+```
+
+---
+
+## 附录 B. 常见下载地址速查（国内镜像）
+
+| 资产 | 官方源（国内慢/超时） | 国内镜像（验证可用） | 备注 |
+|---|---|---|---|
+| Node 运行时 | `nodejs.org/dist/v24.21.0/node-v24.21.0-win-x64.zip` | `mirrors.huaweicloud.com/nodejs/v24.21.0/node-v24.21.0-win-x64.zip` | 文件名是完整名，非短名 `win-x64.zip` |
+| Python 运行时 | `github.com/astral-sh/python-build-standalone/releases/...` | `registry.npmmirror.com/-/binary/python-build-standalone/20260901/...` | 别直连 github（截断→sha 不匹配）；`+` 编码 `%2B` |
+| Python wheels | `files.pythonhosted.org/packages/...` | `repo.huaweicloud.com/repository/pypi/packages/<hash-prefix>/<file>` | 路径带 hash 前缀，simple index 探测；pillow 小写 |
+| Electron zip | `github.com/electron/electron/releases/...` | cli.mjs 已内置 `ELECTRON_MIRROR=npmmirror`，自动 | 可用 `@electron/get` 的 `downloadArtifact` 预热 |
+| electron-builder 工具链 | github releases（NSIS/winCodeSign/7zip） | npmmirror 有同步 | 预热到 `%LOCALAPPDATA%\electron-builder\Cache\`（§4） |
+| npm 依赖 | `registry.npmjs.org` | `registry.npmmirror.com` | cli.mjs 已内置 `DSH_DESKTOP_NPM_REGISTRY`；交互 pnpm 见 §4 |
+| SheetJS xlsx | `cdn.sheetjs.com`（npmmirror **无**同步） | 无——改 `file:` 本地钉（§4） | 网络问题最多试 1-2 镜像即上报，用户有代理秒下 |
+
+> 一句话：Node/Python/wheels 走附录 A 脚本预热进内容寻址缓存；Electron/pnpm
+> 走已内置镜像变量；xlsx 是唯一无国内镜像的，走本地钉。三类全就绪后构建零
+> 国际网络依赖。
+

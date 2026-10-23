@@ -83,6 +83,17 @@ for patch in $AISHELL_PATCHES; do
 done
 echo "D-set apply: $APPLIED applied, $SKIPPED skipped (already present)"
 
+# Patch fingerprint stamp: records the exact patch set this worktree now
+# carries. release-win.ps1 check item 13 compares it against the current
+# builder/dset/*.patch contents — a mismatch means the patches changed
+# after this apply and the worktree must be rebuilt before building.
+{
+  for patch in $AISHELL_PATCHES; do
+    sum=$(sha256sum "$HERE/$patch.patch" | cut -d' ' -f1)
+    echo "$patch $sum"
+  done
+} > "$WORKTREE/.aishell-patch-stamp"
+
 echo
 echo "Prepared base worktree: $WORKTREE"
 echo "D-set audit (must equal builder/dset/MANIFEST.md):"

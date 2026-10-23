@@ -92,7 +92,7 @@ function Invoke-Check {
   #    zero international network during the chain.
   $lockFile = Join-Path $KeepWorktree 'scripts\primary-runtime\lock.json'
   if (Test-Path $lockFile) {
-    $lock = Get-Content $lockFile -Raw | ConvertFrom-Json
+    $lock = Get-Content $lockFile -Raw -Encoding UTF8 | ConvertFrom-Json
     $t = $lock.targets.'win-x64'
     $need = @($t.nodeSha256, $t.pythonSha256) + @($t.wheels | ForEach-Object { $_.sha256 })
     $missing = @($need | Where-Object { -not (Test-Path (Join-Path $Downloads $_)) })
@@ -111,7 +111,7 @@ function Invoke-Check {
   #    file: pin in the worktree or a reachable CDN passes.
   $sidebarPkg = Join-Path $KeepWorktree 'packages\client\ui-sidebar-documentpreview\package.json'
   if (Test-Path $sidebarPkg) {
-    $spec = (Get-Content $sidebarPkg -Raw | ConvertFrom-Json).devDependencies.xlsx
+    $spec = (Get-Content $sidebarPkg -Raw -Encoding UTF8 | ConvertFrom-Json).devDependencies.xlsx
     if ("$spec" -match '^file:(.+)$') {
       $local = $Matches[1]
       if (Test-Path $local) { Pass "5. xlsx: pinned to local file ($local)" }
@@ -194,6 +194,52 @@ function Invoke-Check {
     else { Warn ("11. disk space low: {0:N1} GB (need >= 10 GB)" -f ($free / 1GB)) }
   } else { Warn "11. disk space: drive not measurable for $DistRepo" }
 
+  # 12. Dist-repo freshness: HEAD must equal origin/twb after a fetch —
+  #     building from a stale branch ships yesterday's fixes missing (the
+  #     same class as the plugins check item 9, one repo closer to home).
+  #     git fetch writes progress to stderr; route through cmd so it cannot
+  #     become a terminating NativeCommandError under ErrorActionPreference.
+  & cmd /d /c "git fetch origin 2>nul" | Out-Null
+  $fetchOk = ($LASTEXITCODE -eq 0)
+  if ($fetchOk) {
+    $head = git rev-parse HEAD
+    $remote = git rev-parse origin/twb
+    if ($head -eq $remote) { Pass "12. dist repo: HEAD == origin/twb ($($head.Substring(0,8)))" }
+    else {
+      $behind = git rev-list --count "HEAD..origin/twb"
+      $ahead = git rev-list --count "origin/twb..HEAD"
+      Fail "12. dist repo: HEAD != origin/twb (behind $behind / ahead $ahead) — the build source must equal the remote authority exactly; pull --rebase AND push your local commits, then re-run check"
+    }
+  } else { Warn "12. dist repo: git fetch origin failed (network?) — could not verify freshness" }
+
+  # 13. Patch-set freshness: the worktree's patch stamp must match the
+  #     CURRENT builder/dset/*.patch contents. apply.sh writes the stamp on
+  #     every run; a mismatch means patches changed after the last apply and
+  #     the worktree lacks them — the build would ship without those fixes,
+  #     green all the way (found while cutting 0.0.1-alpha.39: teammate
+  #     patch commits landed and nothing gated the stale worktree).
+  $stampPath = Join-Path $KeepWorktree '.aishell-patch-stamp'
+  if (-not (Test-Path $stampPath)) {
+    Fail "13. patch stamp: $stampPath missing — re-run: bash builder/dset/apply.sh $BaseRepo --keep $KeepWorktree (writes the stamp)"
+  } else {
+    $stamp = Get-Content $stampPath
+    $drift = @()
+    foreach ($line in $stamp) {
+      $name, $sum = $line.Split(' ', 2)
+      $patchFile = Join-Path $DistRepo "builder\dset\$name.patch"
+      if (-not (Test-Path $patchFile)) { $drift += "$name.patch deleted since apply"; continue }
+      $current = (Get-FileHash $patchFile -Algorithm SHA256).Hash.ToLower()
+      if ($current -ne $sum) { $drift += "$name.patch changed since apply" }
+    }
+    if ($drift.Count -eq 0) { Pass "13. patch set: worktree stamp matches current builder/dset ($($stamp.Count) patches)" }
+    else {
+      Fail "13. patch set STALE — worktree lacks patch changes made after its last apply:"
+      $drift | ForEach-Object { Write-Host "       $_" }
+      Write-Host "       rebuild the worktree (cache-preserving, BUILD-WIN.md section 3):"
+      Write-Host "         mv $Downloads <tmp>; rm -rf $KeepWorktree; bash builder/dset/apply.sh $BaseRepo --keep $KeepWorktree; mv <tmp> back"
+    }
+  }
+
   Write-Host "== check summary: $script:CheckFails failed =="
   if ($script:CheckFails -gt 0) { exit 1 }
 }
@@ -222,12 +268,25 @@ function Invoke-Build {
       if ($LASTEXITCODE -ne 0) { throw "checkout $distTag failed" }
       $detachedForBuild = $true
     }
-  } elseif ($Tag) {
-    git tag -a $distTag -m "dist release $Version (win-x64)"
-    if ($LASTEXITCODE -ne 0) { throw 'git tag -a failed' }
-    Write-Host "build: tagged $distTag at HEAD $(git rev-parse --short HEAD)"
   } else {
-    throw "release tag $distTag does not exist — tag the commit FIRST (or pass -Tag to create it at HEAD)"
+    # No REMOTE tag: a LOCAL tag pointing at HEAD is equally valid (the
+    # operator may have tagged by hand before invoking this script; found
+    # live cutting 0.0.1-alpha.39 — both the -Tag branch and the error
+    # branch mishandled it). Use it; otherwise -Tag creates it at HEAD.
+    $localTagCommit = git rev-parse -q --verify "$distTag^{commit}" 2>$null
+    if ($localTagCommit) {
+      $head = git rev-parse HEAD
+      if ($head -ne "$localTagCommit") {
+        throw "local tag $distTag points at $($localTagCommit.Substring(0,8)) but HEAD is $($head.Substring(0,8)) — build from the tagged commit (checkout $distTag) or re-tag HEAD"
+      }
+      Write-Host "build: local tag $distTag already at HEAD — using it"
+    } elseif ($Tag) {
+      git tag -a $distTag -m "dist release $Version (win-x64)"
+      if ($LASTEXITCODE -ne 0) { throw 'git tag -a failed' }
+      Write-Host "build: tagged $distTag at HEAD $(git rev-parse --short HEAD)"
+    } else {
+      throw "release tag $distTag does not exist — tag the commit FIRST (or pass -Tag to create it at HEAD)"
+    }
   }
 
   $outDir = Join-Path $DistRepo "builder\out\$Version"
@@ -301,9 +360,36 @@ function Invoke-Publish {
   Invoke-Check
   if ($script:CheckFails -gt 0) { throw 'publish precondition check failed — nothing uploaded' }
 
+  # Tag race gate (found live cutting 0.0.1-alpha.39): the build-time check
+  # verified no remote tag, but a teammate pushed one DURING the build window
+  # (same version, other platform, first). The local tag then pointed at a
+  # different commit and the push bounced. At publish time, re-resolve: if a
+  # remote tag exists, it is authoritative (tag honesty law) — verify our
+  # build commit carries it in its history; if not, this build predates the
+  # teammate's tag and the divergence needs the operator, not a push.
+  $remoteTagNow = git ls-remote origin "refs/tags/v$Version"
+  if ($remoteTagNow) {
+    $remoteTagObj = ($remoteTagNow | Select-Object -First 1).Split("`t")[0]
+    # cmd-wrapped: git's stderr (the "From github.com..." progress line) under
+    # ErrorActionPreference=Stop becomes a terminating NativeCommandError that
+    # kills publish at the tag gate (same class as verify-win's taskkill wrap).
+    & cmd /d /c "git fetch origin refs/tags/v$Version --force >nul 2>&1" | Out-Null
+    $tagCommit = git rev-parse "v$Version^{commit}" 2>$null
+    $buildCommit = git rev-parse HEAD
+    # is-ancestor signals via EXIT CODE (silent on success); assigning its
+    # output captures nothing and made $carries always falsy — the gate threw
+    # on a perfectly good ancestry (found live cutting 39). cmd-wrapped so the
+    # stderr redirect cannot trip NativeCommandError under EAP=Stop.
+    & cmd /d /c "git merge-base --is-ancestor $tagCommit $buildCommit >nul 2>&1"
+    if ($LASTEXITCODE -ne 0) {
+      throw "publish: remote tag v$Version (pushed by another platform during our build window) is NOT an ancestor of this build's commit — do NOT push; adopt the remote tag locally (git tag -d v$Version; git fetch origin tag v$Version --force) and confirm the build content is tag-equivalent before uploading"
+    }
+    Write-Host "publish: remote tag v$Version verified — this build carries it in history (tag-equivalent)"
+  }
+
   # Local three-way pre-check BEFORE any byte leaves the machine.
   $hLocal = (Get-Content "$exe.sha256" -Raw).Trim().Split(' ')[0]
-  $feed = Get-Content (Join-Path $outDir 'update.json') -Raw | ConvertFrom-Json
+  $feed = Get-Content (Join-Path $outDir 'update.json') -Raw -Encoding UTF8 | ConvertFrom-Json
   $hFeed = $feed.targets.'win-x64'.sha256
   $hBytes = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
   if (-not (($hLocal -eq $hFeed) -and ($hLocal -eq $hBytes))) {
@@ -318,25 +404,40 @@ function Invoke-Publish {
   # is preserved verbatim. Never upload a single-target feed over a
   # multi-target remote.
   $feedPath = Join-Path $outDir 'update.json'
-  $localFeed = Get-Content $feedPath -Raw | ConvertFrom-Json
+  $localFeed = Get-Content $feedPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  # Remote read: PS 5.1 hands binary-ish responses back as byte[], and a
+  # Chinese changelog in the feed makes the ANSI decode die inside
+  # ConvertFrom-Json — the catch used to swallow that and upload local
+  # AS-IS, wiping the other platforms' entries (live incident, alpha.39:
+  # the merge never ran and Linux's entries were lost; recovered from the
+  # version dir's sidecars). Decode bytes to UTF-8 text BEFORE parsing, and
+  # fail LOUD when the merge cannot run instead of silently uploading.
   $remoteRaw = ''
-  try { $remoteRaw = (Invoke-WebRequest -Uri "$ObsPublic/$Version/update.json" -TimeoutSec 30 -UseBasicParsing).Content } catch { }
+  try {
+    $rt = (Invoke-WebRequest -Uri "$ObsPublic/$Version/update.json" -TimeoutSec 30 -UseBasicParsing).Content
+    $remoteRaw = if ($rt -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($rt) } else { "$rt" }
+  } catch { }
   if ($remoteRaw) {
-    try {
-      $remoteFeed = $remoteRaw | ConvertFrom-Json
-      if ($remoteFeed.version -eq $Version -and $remoteFeed.targets) {
-        $merged = @{}
-        foreach ($p in $remoteFeed.targets.PSObject.Properties) {
-          if ($p.Name -eq 'win-x64') { continue }  # this build's entry wins its own slot
-          $merged[$p.Name] = $p.Value
-        }
-        foreach ($p in $localFeed.targets.PSObject.Properties) { $merged[$p.Name] = $p.Value }
-        $localFeed.targets = [PSCustomObject]$merged
-        $localFeed.releasedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
-        $localFeed | ConvertTo-Json -Depth 5 | Set-Content $feedPath -Encoding utf8NoBOM
-        Write-Host "publish: feed merged with remote (kept: $(($merged.Keys | Where-Object { $_ -ne 'win-x64' }) -join ', '))"
+    $remoteFeed = $null
+    try { $remoteFeed = $remoteRaw | ConvertFrom-Json } catch { }
+    if ($remoteFeed -eq $null) {
+      throw "publish: remote feed exists but is unreadable — REFUSING to upload the local feed (it would wipe the other platforms); fix the encoding/parsing, then re-run"
+    }
+    if ($remoteFeed.version -eq $Version -and $remoteFeed.targets) {
+      $merged = @{}
+      foreach ($p in $remoteFeed.targets.PSObject.Properties) {
+        if ($p.Name -eq 'win-x64') { continue }  # this build's entry wins its own slot
+        $merged[$p.Name] = $p.Value
       }
-    } catch { Write-Host "publish: WARNING — remote feed unreadable, uploading local as-is" }
+      foreach ($p in $localFeed.targets.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+      $localFeed.targets = [PSCustomObject]$merged
+      $localFeed.releasedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+      # PS 5.1 has no utf8NoBOM encoding enum (PS7-only) — write via .NET for
+      # a BOM-less UTF-8 feed (a BOM would ride the first byte of update.json;
+      # node JSON.parse tolerates it, but the Linux feed law keeps feeds BOM-free).
+      [System.IO.File]::WriteAllText($feedPath, ($localFeed | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
+      Write-Host "publish: feed merged with remote (kept: $(($merged.Keys | Where-Object { $_ -ne 'win-x64' }) -join ', '))"
+    }
   }
   foreach ($f in @('ai-shell-win-x64-setup.exe', 'ai-shell-win-x64-setup.exe.sha256', 'update.json')) {
     $src = Join-Path $outDir $f
@@ -346,7 +447,12 @@ function Invoke-Publish {
   }
 
   # Pull-back verify from the public URL: sha + size + PE magic.
-  $sidecarRt = (Invoke-WebRequest -Uri "$ObsPublic/$Version/ai-shell-win-x64-setup.exe.sha256" -TimeoutSec 60 -UseBasicParsing).Content.Trim()
+  # Invoke-WebRequest .Content on a binary-ish file under PS 5.1 returns a
+  # byte[] (not a string) — decode explicitly (found live: the pull-back
+  # threw "[System.Byte] cannot be trimmed" and failed a green upload).
+  $rtBytes = (Invoke-WebRequest -Uri "$ObsPublic/$Version/ai-shell-win-x64-setup.exe.sha256" -TimeoutSec 60 -UseBasicParsing).Content
+  $sidecarRt = if ($rtBytes -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($rtBytes) } else { "$rtBytes" }
+  $sidecarRt = $sidecarRt.Trim()
   if ($sidecarRt.Split(' ')[0] -ne $hLocal) { throw "pull-back sidecar sha mismatch: remote '$sidecarRt' vs local '$hLocal'" }
   $head = New-Object byte[] 2
   $rs = [System.Net.HttpWebResponse]$null
