@@ -94,6 +94,14 @@ matching 动词. Never mix dev commit jargon (feat:/fix:) into user copy.
 - 移除:…
 ```
 
+Bullet ORDER (owner-reviewed 2026-10-23): bullets are ordered by class
+— Added first, then Fixed, Improved, Changed, Removed — same-class items
+adjacent, most user-relevant first within a class. The mechanism accepts
+any order (each surface renders the block verbatim; publish merges whole
+blocks, never mixes per-bullet), so the deterministic layout is a
+drafting convention, not a runtime rule: git-log order is commit
+chronology, not user relevance — reorder when drafting.
+
 Hard gates enforced at build time (a red build names the file + line):
 each section ≤ 12 bullet lines, each line ≤ 120 chars (code points), and
 NO `"` `\` `<` `>` `&` `}` characters (quotes/backslashes break the
