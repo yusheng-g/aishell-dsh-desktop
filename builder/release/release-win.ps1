@@ -417,17 +417,16 @@ function Invoke-Publish {
       throw "publish: remote feed exists but is unreadable — REFUSING to upload the local feed (it would wipe the other platforms); fix the encoding/parsing, then re-run"
     }
     if ($remoteFeed.version -eq $Version -and $remoteFeed.targets) {
-        $merged = @{}
-        foreach ($p in $remoteFeed.targets.PSObject.Properties) {
-          if ($p.Name -eq 'win-x64') { continue }  # this build's entry wins its own slot
-          $merged[$p.Name] = $p.Value
-        }
-        foreach ($p in $localFeed.targets.PSObject.Properties) { $merged[$p.Name] = $p.Value }
-        $localFeed.targets = [PSCustomObject]$merged
-        $localFeed.releasedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
-        $localFeed | ConvertTo-Json -Depth 5 | Set-Content $feedPath -Encoding utf8NoBOM
-        Write-Host "publish: feed merged with remote (kept: $(($merged.Keys | Where-Object { $_ -ne 'win-x64' }) -join ', '))"
+      $merged = @{}
+      foreach ($p in $remoteFeed.targets.PSObject.Properties) {
+        if ($p.Name -eq 'win-x64') { continue }  # this build's entry wins its own slot
+        $merged[$p.Name] = $p.Value
       }
+      foreach ($p in $localFeed.targets.PSObject.Properties) { $merged[$p.Name] = $p.Value }
+      $localFeed.targets = [PSCustomObject]$merged
+      $localFeed.releasedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+      $localFeed | ConvertTo-Json -Depth 5 | Set-Content $feedPath -Encoding utf8NoBOM
+      Write-Host "publish: feed merged with remote (kept: $(($merged.Keys | Where-Object { $_ -ne 'win-x64' }) -join ', '))"
     }
   }
   foreach ($f in @('ai-shell-win-x64-setup.exe', 'ai-shell-win-x64-setup.exe.sha256', 'update.json')) {
