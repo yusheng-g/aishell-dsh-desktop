@@ -534,15 +534,27 @@ function dispatchInstaller(setupPath, newVersion, origChannel, fileName) {
 }
 
 /**
- * Spawn a detached PowerShell watcher that waits for the NSIS installer
- * process to exit, then launches the relay in ELECTRON_RUN_AS_NODE mode to
- * complete steps 8-9 (verify + cleanup + relaunch).
+ * Spawn a PowerShell watcher that waits for the NSIS installer process to
+ * exit, then launches the relay in ELECTRON_RUN_AS_NODE mode to complete
+ * steps 8-9 (verify + cleanup + relaunch).
  *
  * Why a separate watcher (not "next app start"): the upgrade is an immediate
  * scene — the user clicked 下载更新 and expects the app to restart when done.
  * The watcher bridges the gap between "chain exited" and "relay runs" so the
  * hand-off is seamless. It is powershell.exe (never loads the install-dir
  * exe), so it holds no handle that would block the directory rename.
+ *
+ * Job-breakaway spawn (2026-10-23, the no-relaunch incident): this chain
+ * process runs as the packaged exe in node persona — a child of Electron's
+ * Job Object. A `spawn('powershell', …, { detached: true })` from here does
+ * NOT escape that Job: when this chain exits, Windows closes the Job and
+ * kills the watcher before its script ever runs (matrix-proven 2026-10-23:
+ * node->node detached SURVIVES the parent's exit, node->powershell detached
+ * dies with zero script output, cmd-start-wrapped powershell survives —
+ * the same law D15's menu path discovered for the chain itself). The
+ * watcher therefore rides `cmd.exe /d /c start "" powershell …` — `start`
+ * creates a process outside the Job (the D15 quote law applies: the first
+ * `""` is the mandatory empty window title; each spaced argument quoted).
  *
  * The watcher uses Wait-Process -Id <pid> (precise, not process-name matching
  * which can false-match on a generic setup.exe name). The pid is read from
@@ -579,12 +591,16 @@ function spawnWatcher(locale) {
   ].join('\n')
   const tmpFile = join(tmpdir(), `aishell-watcher-${Date.now()}.ps1`)
   try { writeFileSync(tmpFile, ps1) } catch { return }
-  const child = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
-    detached: true, stdio: 'ignore',
+  // Job-breakaway channel (see docblock): cmd start creates the watcher
+  // outside this process's Job Object. windowsVerbatimArguments keeps cmd's
+  // own quote handling intact (the D15 law — the same form the menu path
+  // uses to spawn this very chain).
+  const child = spawn('cmd.exe', ['/d', '/c', 'start', '""', 'powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
+    detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
     env: { ...process.env, AISHELL_UPGRADE_LOCALE: locale },
   })
   child.unref()
-  appendLog(`[watcher] spawned detached pid=${child.pid}, waiting for installer pid (from pending.json)`)
+  appendLog(`[watcher] spawned via cmd-start (Job breakaway) pid=${child.pid}, waiting for installer pid (from pending.json)`)
 }
 
 // ---------- step 8-9: now in the relay (aishell-upgrade-relay.mjs) ----------
