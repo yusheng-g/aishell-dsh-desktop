@@ -638,9 +638,14 @@ $u9b = $upgradeText -match 'AISHELL_PROG_CHAIN_PID'
 # build the literal char-safe and regex-escape it.
 $u9cLit = 'elseif (' + [char]36 + 'v -ge 100) { ' + [char]36 + 'v = -1 }'
 $u9c = $upgradeText -match [regex]::Escape($u9cLit)
+# u9e: the fail-state mechanism (2026-10-23 silent-exit field report). A late
+# failure (checksum/dispatch/relay install-fail) must write install-failed so
+# the progress window flips to a fail state and HOLDS — not close silently.
+$u9e = ($upgradeText -match 'AISHELL_PROG_FAILED') -and ($upgradeText -match 'signalProgressFailed') -and ($upgradeText -match 'signalFailed')
 Write-Check 'U9: progress window not detached-spawned (WinForms loop lives)' $u9a 'spawnProgressWindow spawn carries no detached:true'
 Write-Check 'U9: window watches the chain pid (death-close law)' $u9b 'AISHELL_PROG_CHAIN_PID present'
 Write-Check 'U9: legacy-100 immunity (first-poll poison guard)' $u9c 'elseif ($v -ge 100) { $v = -1 } present'
+Write-Check 'U9: fail-state mechanism (late failure shown, not silent-exit)' $u9e 'install-failed marker + signal helpers present'
 # And the behavioral gate: run the incident smoke test against the deployed module.
 $u9exe = if (Get-Command node -ErrorAction SilentlyContinue) { 'node' } else { $null }
 if ($u9exe) {
