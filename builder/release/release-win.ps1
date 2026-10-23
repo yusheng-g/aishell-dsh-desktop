@@ -432,7 +432,10 @@ function Invoke-Publish {
       foreach ($p in $localFeed.targets.PSObject.Properties) { $merged[$p.Name] = $p.Value }
       $localFeed.targets = [PSCustomObject]$merged
       $localFeed.releasedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
-      $localFeed | ConvertTo-Json -Depth 5 | Set-Content $feedPath -Encoding utf8NoBOM
+      # PS 5.1 has no utf8NoBOM encoding enum (PS7-only) — write via .NET for
+      # a BOM-less UTF-8 feed (a BOM would ride the first byte of update.json;
+      # node JSON.parse tolerates it, but the Linux feed law keeps feeds BOM-free).
+      [System.IO.File]::WriteAllText($feedPath, ($localFeed | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
       Write-Host "publish: feed merged with remote (kept: $(($merged.Keys | Where-Object { $_ -ne 'win-x64' }) -join ', '))"
     }
   }
