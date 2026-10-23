@@ -370,7 +370,10 @@ function Invoke-Publish {
   $remoteTagNow = git ls-remote origin "refs/tags/v$Version"
   if ($remoteTagNow) {
     $remoteTagObj = ($remoteTagNow | Select-Object -First 1).Split("`t")[0]
-    git fetch origin "refs/tags/v$Version" --force *>$null 2>&1
+    # cmd-wrapped: git's stderr (the "From github.com..." progress line) under
+    # ErrorActionPreference=Stop becomes a terminating NativeCommandError that
+    # kills publish at the tag gate (same class as verify-win's taskkill wrap).
+    & cmd /d /c "git fetch origin refs/tags/v$Version --force >nul 2>&1" | Out-Null
     $tagCommit = git rev-parse "v$Version^{commit}" 2>$null
     $buildCommit = git rev-parse HEAD
     $carries = git merge-base --is-ancestor $tagCommit $buildCommit 2>$null
