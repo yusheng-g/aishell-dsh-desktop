@@ -204,10 +204,16 @@ function Invoke-Check {
   if ($fetchOk) {
     $head = git rev-parse HEAD
     $remote = git rev-parse origin/twb
+    $behind = git rev-list --count "HEAD..origin/twb"
+    $ahead = git rev-list --count "origin/twb..HEAD"
     if ($head -eq $remote) { Pass "12. dist repo: HEAD == origin/twb ($($head.Substring(0,8)))" }
-    else {
-      $behind = git rev-list --count "HEAD..origin/twb"
+    elseif ($behind -gt 0) {
       Fail "12. dist repo: HEAD is $behind commit(s) BEHIND origin/twb — run: git pull --rebase origin twb (then re-run check; a new worktree apply may follow if patches moved)"
+    }
+    elseif ($ahead -gt 0) {
+      Pass "12. dist repo: HEAD is $ahead commit(s) AHEAD of origin/twb (local work not yet pushed — push before publish)" }
+    else {
+      Fail "12. dist repo: HEAD and origin/twb diverged — rebase onto origin/twb and resolve"
     }
   } else { Warn "12. dist repo: git fetch origin failed (network?) — could not verify freshness" }
 
