@@ -146,10 +146,10 @@ index d1a949c493..bad6d9aeb5 100644
  // AI Shell distribution: claim a single-instance lock key distinct from the
 diff --git a/apps/desktop/src/aishell-update-bridge.ts b/apps/desktop/src/aishell-update-bridge.ts
 new file mode 100644
-index 0000000000..448d35ff78
+index 0000000000..ec5e6b64de
 --- /dev/null
 +++ b/apps/desktop/src/aishell-update-bridge.ts
-@@ -0,0 +1,357 @@
+@@ -0,0 +1,378 @@
 +/** AI Shell distribution (settings-update-button): the first-party updater drives the official update indicator. */
 +
 +import { spawn } from 'node:child_process'
@@ -257,6 +257,14 @@ index 0000000000..448d35ff78
 +}
 +
 +const BUSY_PHASES: ReadonlySet<DesktopUpdateState['phase']> = new Set(['checking', 'downloading', 'verifying', 'installing'])
++
++/**
++ * Background-trigger (focus/timer) minimum spacing. The module's own cache
++ * TTL gates the network ask; this gates the PHASE FLIP. A short floor keeps
++ * discovery snappy (a genuinely new focus after 60s may check) while a
++ * dialog-close burst (sub-second) can never flip the button.
++ */
++const BACKGROUND_CHECK_MIN_INTERVAL_MS = 60_000
 +const NETWORK_WORDS = /\b(?:ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|network|timeout|aborted)\b/iu
 +
 +/**
@@ -275,6 +283,13 @@ index 0000000000..448d35ff78
 +export class AishellUpdateBridge {
 +  private state: DesktopUpdateState = { phase: 'idle' }
 +  private disposed = false
++  /**
++   * Monotonic deadline for the NEXT background check (focus/timer triggers).
++   * The official schedule's law: unforced checks are throttled by a deadline
++   * so a burst of window-focus events (every dialog close fires one) cannot
++   * flip the phase machine at event rate. Manual opens bypass it.
++   */
++  private nextBackgroundCheckAt = -Infinity
 +  private checkOperation: Promise<void> | undefined
 +  private downloadKill: (() => void) | undefined
 +  private installSpawned = false
@@ -321,18 +336,24 @@ index 0000000000..448d35ff78
 +
 +  /**
 +   * One background check: silent on failure, never surfaces an error phase.
-+   * Known-outcome states (available, ready) hold: a focus-triggered re-check
-+   * (the official window-on-focus hook fires on every dialog close) would
-+   * flip the button to checking and back with zero information gain — the
-+   * UI flicker the official coordinator never shows, because it holds its
-+   * candidate instead of re-asking. The background TIMER still refreshes
-+   * these states through the module's cache TTL; only the redundant
-+   * phase-flip is barred.
++   * Two anti-flicker laws (field report 2026-10-22: closing the About or
++   * Check-for-Updates dialog made the button blink, because the official
++   * window-on-focus hook fires on EVERY dialog close):
++   * - Known-outcome states (available, ready) hold — the information is
++   *   already on screen; re-checking flips checking and back for nothing.
++   * - Everything else honors a monotonic deadline — the official schedule's
++   *   throttle, ported: an unforced check that lands before the deadline is
++   *   a no-op, so focus bursts cannot run the phase machine at event rate.
++   *   The 10-minute TIMER arrives past the deadline and checks normally;
++   *   manual opens (menu, button) bypass it, exactly as the official
++   *   schedule's force flag does.
 +   */
 +  async backgroundCheck(): Promise<void> {
 +    if (this.disposed || !this.enabled) return
 +    if (BUSY_PHASES.has(this.state.phase) && this.state.phase !== 'checking') return
 +    if (this.state.phase === 'available' || this.state.phase === 'ready') return
++    if (Date.now() < this.nextBackgroundCheckAt) return
++    this.nextBackgroundCheckAt = Date.now() + BACKGROUND_CHECK_MIN_INTERVAL_MS
 +    await this.runCheck(false)
 +  }
 +
@@ -509,10 +530,10 @@ index 0000000000..448d35ff78
 +}
 diff --git a/apps/desktop/tests/aishell-update-bridge.spec.ts b/apps/desktop/tests/aishell-update-bridge.spec.ts
 new file mode 100644
-index 0000000000..0eb6bff91d
+index 0000000000..833589b80a
 --- /dev/null
 +++ b/apps/desktop/tests/aishell-update-bridge.spec.ts
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,268 @@
 +/** Bridge unit tests: phase machine, concurrency guards, staging recovery, fail-open. */
 +
 +import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -640,6 +661,22 @@ index 0000000000..0eb6bff91d
 +    await bridge.backgroundCheck()
 +    expect(rec.phases()).toHaveLength(phasesBefore) // zero new states
 +    expect(rec.last.phase).toBe('available')
++    bridge.dispose()
++  })
++
++  it('idle holds against a focus burst — the deadline throttle bars event-rate flips', async () => {
++    const rec = new Recorder()
++    const platform = new FakePlatform()
++    platform.checkResult = { version: '0.0.1-alpha.1', update: null, error: null }
++    const bridge = new AishellUpdateBridge(rec.publish, platform, true, 600_000)
++    // First background check runs (past -Infinity deadline): idle, no update.
++    await bridge.backgroundCheck()
++    const afterFirst = rec.phases().length
++    expect(rec.last.phase).toBe('idle')
++    // A dialog-close burst (each close = one focus = one backgroundCheck):
++    for (let i = 0; i < 5; i++) await bridge.backgroundCheck()
++    expect(rec.phases()).toHaveLength(afterFirst) // zero phase flips in the burst
++    expect(rec.last.phase).toBe('idle')
 +    bridge.dispose()
 +  })
 +
