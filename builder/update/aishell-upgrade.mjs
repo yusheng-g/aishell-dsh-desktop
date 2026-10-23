@@ -310,6 +310,16 @@ async function downloadWithProgress(url, expectedSha256, onProgress) {
  * install dispatch (the Windows error-32 fix) long before the window's
  * terminal-100 — an exit-time self-cleanup in the script is the only
  * cleanup that actually runs on the happy path.
+ *
+ * Install-phase hold (2026-10-23, the silent-gap field report): the terminal
+ * 100 used to close the window while the NSIS installer still ran (~30s of
+ * no-feedback dark time before the relaunch). The Linux chain's law — the
+ * zenity window "must outlive the whole chain" and HOLDS at 100 through
+ * verify+replace — now applies here: at 100 the window switches to an
+ * installing state (marquee bar + "installing…" text) and stays until the
+ * relay writes the done marker (relay script writes install-done for BOTH
+ * verdicts — verified or failed — so the window never hangs past the
+ * relay). The chain-death and 15-min stall closes remain as backstops.
  */
 function spawnProgressWindow(messages, newVersion, progressFile) {
   // Kill the previous session's file BEFORE spawning: the window's first
@@ -317,6 +327,12 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
   // the window-side legacy-100 immunity below is defense in depth for the
   // race where a write from a dying older chain lands after this unlink.
   try { rmSync(progressFile, { force: true }) } catch { /* absent — clean */ }
+  // Same session-ownership law for the relay's done marker: a stale one from
+  // a previous session would close the window the moment it reaches the
+  // installing state (the window checks it only while installing).
+  try { rmSync(join(dirname(progressFile), 'install-done'), { force: true }) } catch { /* absent — clean */ }
+  // The install-done marker lives beside progress.txt; the relay writes it.
+  const doneFile = join(dirname(progressFile), 'install-done')
   const ps1 = [
     'Add-Type -AssemblyName System.Windows.Forms',
     '$f = New-Object System.Windows.Forms.Form',
@@ -327,20 +343,41 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
     '$l = New-Object System.Windows.Forms.Label; $l.Width = 380; $l.Left = 20; $l.Top = 50; $l.Text = $env:AISHELL_PROG_TEXT',
     '$f.Controls.Add($b); $f.Controls.Add($l); $f.Show() | Out-Null',
     '$sawReal = $false',
+    '$installing = $false',
+    '$installStart = [DateTime]::MinValue',
     '$lastWrite = [DateTime]::UtcNow',
     'while (-not $f.IsDisposed) {',
     '  try { $v = [int](Get-Content $env:AISHELL_PROG_FILE -ErrorAction SilentlyContinue) } catch { $v = -1 }',
     '  if ($v -ge 0 -and $v -lt 100 -and $v -gt $b.Value) { $b.Value = $v; $sawReal = $true; $lastWrite = [DateTime]::UtcNow }',
-    '  elseif ($v -ge 100 -and $sawReal) { Start-Sleep -Milliseconds 500; $f.Close(); break }',
+    // Terminal 100: DO NOT close — switch to the installing state (Linux
+    // hold-at-100 law). Marquee animation + installing text; the window now
+    // waits for the relay's done marker (or the backstops below).
+    '  elseif ($v -ge 100 -and $sawReal -and -not $installing) {',
+    '    $installing = $true',
+    '    $installStart = [DateTime]::UtcNow',
+    '    $b.Style = [System.Windows.Forms.ProgressBarStyle]::Marquee',
+    '    if ($env:AISHELL_PROG_INSTALL_TEXT) { $l.Text = $env:AISHELL_PROG_INSTALL_TEXT }',
+    '  }',
     // A 100 with no prior real value is a LEGACY file (this session's writes
     // all carry $v -lt 100 until the terminal 100): ignore it, keep polling.
-    '  elseif ($v -ge 100) { $v = -1 }',
-    // Chain-death close: the window dies with its chain (the Linux fifo-EOF
-    // law). Probe failure (Get-Process threw) NEVER closes — file protocol
-    // only, the pre-fix behavior.
+    '  elseif ($v -ge 100 -and -not $sawReal) { $v = -1 }',
+    // Relay-done close: the relay writes install-done after BOTH verdicts.
+    // Timestamp guard: a stale marker from a PREVIOUS session predates this
+    // session's install start and must not close the window.
+    '  if ($installing) {',
+    '    $done = Get-Item $env:AISHELL_PROG_DONE -ErrorAction SilentlyContinue',
+    '    if ($done -and $done.LastWriteTimeUtc -ge $installStart) { Start-Sleep -Milliseconds 400; $f.Close(); break }',
+    '  }',
+    // Chain-death close (DOWNLOAD phase only): the window dies with its chain
+    // — a chain that dies mid-download (checksum fail, netcut) leaves
+    // progress.txt frozen below 100 and a file-only window would hang forever.
+    // Mirrors the Linux fifo-EOF law. In the INSTALL phase this law is
+    // SUPPRESSED: the chain exits at the install dispatch BY DESIGN (the
+    // Windows error-32 fix), so chain death there is expected — the relay's
+    // done marker and the stall close own the window from that point.
     '  $chainAlive = $true',
     '  if ($env:AISHELL_PROG_CHAIN_PID) { $chainAlive = [bool](Get-Process -Id $env:AISHELL_PROG_CHAIN_PID -ErrorAction SilentlyContinue) }',
-    '  if (-not $chainAlive) { Start-Sleep -Milliseconds 800; $f.Close(); break }',
+    '  if (-not $chainAlive -and -not $installing) { Start-Sleep -Milliseconds 800; $f.Close(); break }',
     // Stall close: no file write for 15 minutes → give up on this chain.
     '  $item = Get-Item $env:AISHELL_PROG_FILE -ErrorAction SilentlyContinue',
     '  if ($item -and $item.LastWriteTimeUtc -gt $lastWrite) { $lastWrite = $item.LastWriteTimeUtc }',
@@ -358,7 +395,9 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
     env: { ...process.env,
       AISHELL_PROG_TITLE: messages.title,
       AISHELL_PROG_TEXT: `${messages.upgrading} ${newVersion}…`,
+      AISHELL_PROG_INSTALL_TEXT: messages.installing ?? `${messages.upgrading} ${newVersion}…`,
       AISHELL_PROG_FILE: progressFile,
+      AISHELL_PROG_DONE: doneFile,
       AISHELL_PROG_CHAIN_PID: String(process.pid) },
   })
   return { close() { try { rmSync(tmpFile, { force: true }) } catch { /* best effort */ } } }
@@ -400,6 +439,13 @@ function writeRelayScript() {
     "const STAGING = join(STATE, 'download')",
     "const PENDING = join(STATE, 'pending.json')",
     "const LOG = join(STATE, 'upgrade.log')",
+    "// PROG_DONE: the progress window (if any) polls this file to know the",
+    "// install finished — written on BOTH verdicts so the window never waits",
+    "// on a dead relay. Stale markers from prior sessions are cleared here",
+    "// (same session-ownership law as progress.txt).",
+    "const PROG_DONE = join(STAGING, 'install-done')",
+    "try { rmSync(PROG_DONE, { force: true }) } catch {}",
+    "const signalDone = () => { try { writeFileSync(PROG_DONE, String(Date.now())) } catch {} }",
     "const log = (l) => { try { mkdirSync(STATE, { recursive: true }); appendFileSync(LOG, `${new Date().toISOString()} ${l}\\n`) } catch {} }",
     "const exeName = (exe) => basename(exe);",
     "// RELAUNCH_ENV: this relay runs under ELECTRON_RUN_AS_NODE=1 (the watcher",
@@ -433,6 +479,7 @@ function writeRelayScript() {
     "    // blocked, or not yet finished). Clean up + report the failure.",
     "    try { if (p.file) rmSync(setupPath, { force: true }) } catch {}",
     "    try { rmSync(PENDING, { force: true }) } catch {}",
+    "    signalDone()",
     "    log(`relay: version mismatch or install failed (expected ${p.version})`)",
     "    process.exit(1)",
     "  }",
@@ -445,18 +492,19 @@ function writeRelayScript() {
     "  try { if (p.file) rmSync(setupPath, { force: true }) } catch {}",
     "  try { rmSync(PENDING, { force: true }) } catch {}",
     "  log(`relay: verified ${p.version}, relaunching`)",
-    "  if (process.env.AISHELL_FROM_WRAPPER === '1') process.exit(0)",
+    "  if (process.env.AISHELL_FROM_WRAPPER === '1') { signalDone(); process.exit(0) }",
     "  const exe = join(installRoot, exeName(p.execPath ?? process.execPath))",
-    "  if (!existsSync(exe)) process.exit(0)",
+    "  if (!existsSync(exe)) { signalDone(); process.exit(0) }",
     "  // 3×2s+4s retry: Electron single-instance lock (D8) lingers after the old",
     "  // process died; a too-fast relaunch hits the lock and silently quits.",
     "  for (let i = 0; i < 3; i++) {",
     "    const c = spawn(exe, [], { detached: true, stdio: 'ignore', env: RELAUNCH_ENV })",
     "    c.unref()",
     "    await new Promise(r => setTimeout(r, 2000))",
-    "    try { process.kill(c.pid, 0); process.exit(0) } catch {}",
+    "    try { process.kill(c.pid, 0); signalDone(); process.exit(0) } catch {}",
     "    await new Promise(r => setTimeout(r, 4000))",
     "  }",
+    "  signalDone()",
     "  process.exit(0)",
     "})()",
   ].join('\n')
@@ -641,7 +689,12 @@ function buildMessages(locale) {
     checking: zh ? '正在检查更新…' : 'Checking for updates…',
     upToDate: zh ? '已是最新(该通道没有更新的版本)' : 'up to date (no newer release on this channel)',
     updateAvailable: zh ? '发现新版本' : 'update available',
-    upgrading: zh ? '正在升级到' : 'Upgrading to',
+    // Window two-phase copy (2026-10-23 user feedback): the progress-bar
+    // phase is the DOWNLOAD, so the first line says so; the second line
+    // lands when the bar hits 100 and the installer takes over.
+    upgrading: zh ? '正在下载' : 'Downloading',
+    installing: zh ? '下载完成，正在安装，完成后将自动重启…' : 'Download done — installing; the app restarts when finished…',
+    downloadingVersion: zh ? '正在下载新版本' : 'downloading the new version',
     downloading: zh ? '下载并安装(安装器可能请求关闭应用)…' : 'downloading and installing (the installer may ask to close the app)…',
     closing: zh ? 'AI Shell 正在运行，按授权直接关闭并升级' : 'closing the running app (pre-authorized)…',
     askHead: zh ? 'AI Shell 正在运行，升级需要先关闭它。' : 'AI Shell is running; upgrading must close it first.',
