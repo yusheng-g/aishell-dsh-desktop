@@ -376,8 +376,12 @@ function Invoke-Publish {
     & cmd /d /c "git fetch origin refs/tags/v$Version --force >nul 2>&1" | Out-Null
     $tagCommit = git rev-parse "v$Version^{commit}" 2>$null
     $buildCommit = git rev-parse HEAD
-    $carries = git merge-base --is-ancestor $tagCommit $buildCommit 2>$null
-    if (-not $carries) {
+    # is-ancestor signals via EXIT CODE (silent on success); assigning its
+    # output captures nothing and made $carries always falsy — the gate threw
+    # on a perfectly good ancestry (found live cutting 39). cmd-wrapped so the
+    # stderr redirect cannot trip NativeCommandError under EAP=Stop.
+    & cmd /d /c "git merge-base --is-ancestor $tagCommit $buildCommit >nul 2>&1"
+    if ($LASTEXITCODE -ne 0) {
       throw "publish: remote tag v$Version (pushed by another platform during our build window) is NOT an ancestor of this build's commit — do NOT push; adopt the remote tag locally (git tag -d v$Version; git fetch origin tag v$Version --force) and confirm the build content is tag-equivalent before uploading"
     }
     Write-Host "publish: remote tag v$Version verified — this build carries it in history (tag-equivalent)"
