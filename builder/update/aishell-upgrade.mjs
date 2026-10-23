@@ -594,8 +594,13 @@ function spawnWatcher(locale) {
   // Job-breakaway channel (see docblock): cmd start creates the watcher
   // outside this process's Job Object. windowsVerbatimArguments keeps cmd's
   // own quote handling intact (the D15 law — the same form the menu path
-  // uses to spawn this very chain).
-  const child = spawn('cmd.exe', ['/d', '/c', 'start', '""', 'powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
+  // uses to spawn this very chain). -WindowStyle Hidden keeps the cmd-start
+  // breakaway from flashing a blank console window at the user (field report
+  // 2026-10-23: "a blank PowerShell window appeared and disappeared" — the
+  // watcher working, but visible; start's own console still flashes briefly
+  // because cmd /c begets it — accepted, milliseconds, not worth a wscript
+  // shim; the PowerShell session itself stays hidden).
+  const child = spawn('cmd.exe', ['/d', '/c', 'start', '""', '/min', 'powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
     detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
     env: { ...process.env, AISHELL_UPGRADE_LOCALE: locale },
   })
