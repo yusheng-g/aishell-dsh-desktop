@@ -1,5 +1,47 @@
+diff --git a/apps/desktop/renderer/update-dialog.css b/apps/desktop/renderer/update-dialog.css
+index 98183989..a028614a 100644
+--- a/apps/desktop/renderer/update-dialog.css
++++ b/apps/desktop/renderer/update-dialog.css
+@@ -7,12 +7,13 @@
+ * { box-sizing: border-box; }
+ body { margin: 0; height: 100vh; display: grid; place-items: center; isolation: isolate; }
+ body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: rgb(0 0 0 / 24%); }
+-main { width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: 22px 24px 24px; border-radius: 24px; background: #fff; box-shadow: 0 0 1px rgb(0 0 0 / 20%), 0 0 4px rgb(0 0 0 / 2%), 0 12px 32px rgb(0 0 0 / 8%); }
+-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
++main { width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 32px); display: flex; flex-direction: column; overflow: hidden; padding: 22px 24px 24px; border-radius: 24px; background: #fff; box-shadow: 0 0 1px rgb(0 0 0 / 20%), 0 0 4px rgb(0 0 0 / 2%), 0 12px 32px rgb(0 0 0 / 8%); }
++header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 12px; flex: none; }
+ main:focus { outline: none; }
+ h1 { margin: 0; min-height: 28px; font-size: 16px; font-weight: 500; line-height: 24px; overflow-wrap: anywhere; }
+ p { margin: 0; font-size: 14px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
+-#actions { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; position: sticky; bottom: 0; background: #fff; }
++#detail { flex: 1 1 auto; min-height: 0; max-height: min(420px, 50vh); overflow-y: auto; }
++#actions { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; flex: none; background: #fff; }
+ button { min-height: 44px; padding: 9px 16px; border: 0; border-radius: 12px; font-family: inherit; font-size: 14px; font-weight: 500; line-height: 22px; cursor: pointer; }
+ .primary { background: #0f1115; color: #fff; }
+ .secondary { background: #f5f5f5; color: inherit; }
+@@ -20,7 +21,7 @@ button { min-height: 44px; padding: 9px 16px; border: 0; border-radius: 12px; fo
+ .close img { width: 14px; height: 14px; }
+ button:hover { filter: brightness(0.95); }
+ button:focus-visible, summary:focus-visible, pre:focus-visible { outline: 2px solid #4d6bfe; outline-offset: 3px; }
+-details { margin-top: 12px; font-size: 13px; line-height: 20px; }
++details { margin-top: 12px; font-size: 13px; line-height: 20px; flex: none; }
+ summary { cursor: pointer; color: #5b6472; }
+ pre { margin: 8px 0 0; padding: 10px; max-height: min(180px, 30vh); overflow: auto; border-radius: 8px; background: #f5f5f5; font: 12px/18px monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+ button:disabled { opacity: 0.5; cursor: default; }
+diff --git a/apps/desktop/renderer/update-dialog.js b/apps/desktop/renderer/update-dialog.js
+index d03eadad..d97ada76 100644
+--- a/apps/desktop/renderer/update-dialog.js
++++ b/apps/desktop/renderer/update-dialog.js
+@@ -47,6 +47,7 @@ function render(state) {
+     document.getElementById('actions').append(button)
+   }
+   document.querySelector('main').hidden = false
++  document.getElementById('detail').scrollTop = 0
+   document.getElementById('dialog').scrollTop = 0
+   document.body.classList.add('visible')
+   document.getElementById('dialog').focus()
 diff --git a/apps/desktop/src/update-dialog.ts b/apps/desktop/src/update-dialog.ts
-index 8f263ca38e..ef7cd0fd3a 100644
+index 8f263ca3..ef7cd0fd 100644
 --- a/apps/desktop/src/update-dialog.ts
 +++ b/apps/desktop/src/update-dialog.ts
 @@ -113,7 +113,19 @@ export class DesktopUpdateDialog {
@@ -45,7 +87,7 @@ index 8f263ca38e..ef7cd0fd3a 100644
    }
  
 diff --git a/apps/desktop/src/update-overlay.ts b/apps/desktop/src/update-overlay.ts
-index 7706982641..ff05bd0440 100644
+index 77069826..ff05bd04 100644
 --- a/apps/desktop/src/update-overlay.ts
 +++ b/apps/desktop/src/update-overlay.ts
 @@ -25,14 +25,39 @@ export class DesktopUpdateOverlays {
@@ -113,7 +155,7 @@ index 7706982641..ff05bd0440 100644
      window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
      return window
 diff --git a/apps/desktop/tests/update-overlay.spec.ts b/apps/desktop/tests/update-overlay.spec.ts
-index 56e49dfa77..a996364a48 100644
+index 56e49dfa..a996364a 100644
 --- a/apps/desktop/tests/update-overlay.spec.ts
 +++ b/apps/desktop/tests/update-overlay.spec.ts
 @@ -18,7 +18,10 @@ function visibilityFixture(visible = true) {
