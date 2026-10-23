@@ -390,8 +390,21 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
   ].join('\n')
   const tmpFile = join(tmpdir(), `aishell-prog-${Date.now()}.ps1`)
   try { writeFileSync(tmpFile, ps1) } catch { return { close() {} } }
-  const child = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
-    stdio: 'ignore',
+  // Job-breakaway spawn (2026-10-23, the missing-window round): this chain
+  // runs as the packaged exe in node persona — a child of Electron's Job
+  // Object. A plain (non-detached) spawn works while the chain lives, but
+  // the chain EXITS at the install dispatch BY DESIGN (error-32 fix) and
+  // the Job close kills the window with it — the v2 hold-through-install
+  // law can never engage (field-proven: download+install bars both gone;
+  // v2c repro: window alive while chain lives, dead within 0.5s of exit).
+  // The window therefore rides the same cmd-start breakaway as the watcher
+  // (stage-bisect-proven: the full v2 script runs to the hold loop under
+  // cmd-start). -WindowStyle Hidden + start /min: the PowerShell session is
+  // hidden and the brief cmd bequest window is minimized — no stray console
+  // flash (the WinForms $f.Show() still renders: -WindowStyle governs the
+  // console host, not forms we create).
+  const child = spawn('cmd.exe', ['/d', '/c', 'start', '""', '/min', 'powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
+    detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
     env: { ...process.env,
       AISHELL_PROG_TITLE: messages.title,
       AISHELL_PROG_TEXT: `${messages.upgrading} ${newVersion}…`,
@@ -400,6 +413,7 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
       AISHELL_PROG_DONE: doneFile,
       AISHELL_PROG_CHAIN_PID: String(process.pid) },
   })
+  child.unref()
   return { close() { try { rmSync(tmpFile, { force: true }) } catch { /* best effort */ } } }
 }
 

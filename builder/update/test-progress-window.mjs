@@ -1,9 +1,10 @@
-// Incident smoke test for the progress-window protocol (v2: install-phase hold).
-// Renders the REAL ps1 from aishell-upgrade.mjs source, then replays the field
-// scenarios: leftover progress.txt=100 poison, download tracking, hold-at-100
-// through the install phase, relay-done close, and download-phase chain death.
+// Incident smoke test for the progress-window protocol (v3: cmd-start breakaway).
+// Renders the REAL ps1 from aishell-upgrade.mjs source, launches it via the
+// SAME cmd-start Job-breakaway the chain uses, and replays the field scenarios.
+// Window liveness is probed by counting powershell processes running the
+// rendered script (the cmd launcher exits immediately — exitCode is useless).
 import { writeFileSync, readFileSync, rmSync, mkdirSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import os from 'node:os'
 
@@ -13,6 +14,7 @@ mkdirSync(dir, { recursive: true })
 const progressFile = join(dir, 'progress.txt')
 const doneFile = join(dir, 'install-done')
 const logFile = join(dir, 'win-debug.log')
+const pidMarker = join(dir, 'window.pid')
 
 // Extract the ps1 array from the module source (the same text the chain writes)
 const src = readFileSync(new URL('./aishell-upgrade.mjs', import.meta.url), 'utf8')
@@ -27,31 +29,56 @@ const ps1 = lines.map(l => l.replace(/,$/, '').slice(1, -1)).join('\n')
 
 // Optional loop instrumentation (AISHELL_PROG_DEBUG=1)
 let script = ps1
+// Pid marker for liveness probing (always on — the test's countWindows reads it)
+script = script.replace(/\$f = New-Object System\.Windows\.Forms\.Form/,
+  `$f = New-Object System.Windows.Forms.Form; Set-Content -Path '${pidMarker.replaceAll('\\', '\\\\')}' -Value $PID`)
+script = script.replace(/Remove-Item -LiteralPath \$PSCommandPath -Force -ErrorAction SilentlyContinue/,
+  `Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue; Remove-Item -Path '${pidMarker.replaceAll('\\', '\\\\')}' -Force -ErrorAction SilentlyContinue`)
 if (process.env.AISHELL_PROG_DEBUG === '1') {
   script = script.replace(/\[System\.Windows\.Forms\.Application\]::DoEvents\(\); Start-Sleep -Milliseconds 300/,
-    `Add-Content -Path '${logFile.replaceAll('\\', '\\\\')}' -Value ("v=$v sawReal=$sawReal inst=$installing alive=$chainAlive"); [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300`)
+    `Add-Content -Path '${logFile.replaceAll('\\', '\\\\')}' -Value ("v=$v sawReal=$sawReal inst=$installing"); [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300`)
 }
 const tmpScript = join(dir, 'window.ps1')
-writeFileSync(tmpScript, script) // initial render (win1 needs it before spawn)
+writeFileSync(tmpScript, script)
+
+// Liveness probe: the window script writes a pid marker at entry and removes
+// it at exit (instrumented above); we check the marker's pid is alive. No
+// process-name matching at all — immune to self-match (the query process is
+// not in the marker) and to unrelated powershell sessions.
+async function countWindows() {
+  try {
+    const pid = Number(readFileSync(pidMarker, 'utf8').trim())
+    if (!Number.isInteger(pid) || pid <= 0) return 0
+    process.kill(pid, 0)
+    return 1
+  } catch { return 0 }
+}
+const alive = async () => (await countWindows()) > 0
+
+// Launch a window through the chain's v3 spawn form.
+function launchWindow(env) {
+  const child = spawn('cmd.exe', ['/d', '/c', 'start', '""', '/min', 'powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', tmpScript], {
+    detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
+    env: { ...process.env, ...env },
+  })
+  child.unref()
+}
 
 // A stand-in "chain" process whose pid the window watches
 const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
 
-const win = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpScript], {
-  stdio: 'ignore',
-  env: { ...process.env,
-    AISHELL_PROG_TITLE: 'AI Shell Upgrade TEST',
-    AISHELL_PROG_TEXT: 'TEST downloading…',
-    AISHELL_PROG_INSTALL_TEXT: 'TEST installing…',
-    AISHELL_PROG_FILE: progressFile,
-    AISHELL_PROG_DONE: doneFile,
-    AISHELL_PROG_CHAIN_PID: String(sleeper.pid) },
+launchWindow({
+  AISHELL_PROG_TITLE: 'AI Shell Upgrade TEST',
+  AISHELL_PROG_TEXT: 'TEST downloading…',
+  AISHELL_PROG_INSTALL_TEXT: 'TEST installing…',
+  AISHELL_PROG_FILE: progressFile,
+  AISHELL_PROG_DONE: doneFile,
+  AISHELL_PROG_CHAIN_PID: String(sleeper.pid),
 })
-const alive = () => win.exitCode === null && !win.killed
 
-// THE incident state: previous chain's leftover 100, then the FIXED chain deletes it
+// THE incident state: previous chain's leftovers, then the FIXED chain deletes them
 writeFileSync(progressFile, '100\n')
-writeFileSync(doneFile, 'STALE\n') // stale done marker from a previous session
+writeFileSync(doneFile, 'STALE\n')
 rmSync(progressFile, { force: true })
 rmSync(doneFile, { force: true })
 
@@ -60,14 +87,15 @@ let pass = true, fail = 0
 const check = (name, ok) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`); if (!ok) { pass = false; fail++ } }
 const respawn = () => writeFileSync(tmpScript, script) // window self-cleans its script on exit
 
-await sleep(3000)
-check('window alive at t+3s despite the (deleted) legacy-100 file', alive())
+// PowerShell cold-start under cmd-start takes a moment — grace before probing.
+await sleep(5000)
+check('window alive at t+5s despite the (deleted) legacy-100 file', await alive())
 
 writeFileSync(progressFile, '37\n')
 await sleep(1000)
 writeFileSync(progressFile, '60\n')
 await sleep(1000)
-check('window alive and tracking real progress (37→60)', alive())
+check('window alive and tracking real progress (37→60)', await alive())
 
 // v2 core: terminal 100 must HOLD (installing state), not close — the chain
 // exits at dispatch but the window stays for the relay's done marker.
@@ -76,54 +104,44 @@ writeFileSync(progressFile, '100\n')
 // but we are now INSTALLING — the chain-death close is suppressed by design.
 sleeper.kill()
 await sleep(2500)
-check('window HOLDS at 100 through install phase (chain dead is expected)', alive())
-check('window did not die from chain-death while installing', alive())
+check('window HOLDS at 100 through install phase (chain dead is expected)', await alive())
 
-// Stale-done immunity: a done marker written BEFORE the install started must
-// not close the window (already covered by rmSync + timestamp guard; probe
-// by NOT writing the real marker yet — window must still be alive).
+// Stale-done immunity leg: no marker written yet — window must still hold.
 await sleep(1500)
-check('window still holding (no done marker written yet)', alive())
+check('window still holding (no done marker written yet)', await alive())
 
 // Relay-done close: write the marker NOW → window closes within ~1s.
 writeFileSync(doneFile, String(Date.now()))
-await sleep(2000)
-check('window closed on relay-done marker (fresh timestamp)', !alive())
+await sleep(2500)
+check('window closed on relay-done marker (fresh timestamp)', !(await alive()))
 
 // Chain-death close in DOWNLOAD phase (the pre-v2 law still applies there).
 const sleeper2 = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
 respawn()
 writeFileSync(progressFile, '42\n')
-const win2 = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpScript], {
-  stdio: 'ignore',
-  env: { ...process.env, AISHELL_PROG_FILE: progressFile, AISHELL_PROG_DONE: doneFile, AISHELL_PROG_TITLE: 'T2',
-    AISHELL_PROG_TEXT: 'T2', AISHELL_PROG_CHAIN_PID: String(sleeper2.pid) },
-})
-await sleep(2000)
+launchWindow({ AISHELL_PROG_FILE: progressFile, AISHELL_PROG_DONE: doneFile, AISHELL_PROG_TITLE: 'T2',
+  AISHELL_PROG_TEXT: 'T2', AISHELL_PROG_INSTALL_TEXT: 'T2', AISHELL_PROG_CHAIN_PID: String(sleeper2.pid) })
+await sleep(5000)
 writeFileSync(progressFile, '42\n') // refresh LastWriteTime so stall-close stays out of the way
-check('window2 alive while chain2 alive (frozen 42, download phase)', win2.exitCode === null)
+check('window2 alive while chain2 alive (frozen 42, download phase)', await alive())
 sleeper2.kill()
 await sleep(3500)
-check('window2 closed after chain2 death in DOWNLOAD phase (pid-watch law)', win2.exitCode !== null)
+check('window2 closed after chain2 death in DOWNLOAD phase (pid-watch law)', !(await alive()))
 
 // Legacy-100 immunity WITHOUT the delete (defense-in-depth leg)
 const sleeper3 = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' })
-respawn() // re-render (win2 self-cleaned on exit)
+respawn() // re-render (window2 self-cleaned on exit)
 writeFileSync(progressFile, '100\n') // legacy poison present at spawn time
-const win3 = spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpScript], {
-  stdio: 'ignore',
-  env: { ...process.env, AISHELL_PROG_FILE: progressFile, AISHELL_PROG_DONE: doneFile, AISHELL_PROG_TITLE: 'T3',
-    AISHELL_PROG_TEXT: 'T3', AISHELL_PROG_CHAIN_PID: String(sleeper3.pid) },
-})
-await sleep(3000)
-check('window3 alive at t+3s despite a PRESENT legacy-100 (immunity law)', win3.exitCode === null)
+launchWindow({ AISHELL_PROG_FILE: progressFile, AISHELL_PROG_DONE: doneFile, AISHELL_PROG_TITLE: 'T3',
+  AISHELL_PROG_TEXT: 'T3', AISHELL_PROG_INSTALL_TEXT: 'T3', AISHELL_PROG_CHAIN_PID: String(sleeper3.pid) })
+await sleep(5000)
+check('window3 alive at t+5s despite a PRESENT legacy-100 (immunity law)', await alive())
 sleeper3.kill()
-await sleep(2500)
-check('window3 closed after chain3 death (still download phase — never saw real)', win3.exitCode !== null)
+await sleep(3000)
+check('window3 closed after chain3 death (still download phase — never saw real)', !(await alive()))
 
 if (process.env.AISHELL_PROG_DEBUG === '1') {
   try { console.log('--- window debug log ---\n' + readFileSync(logFile, 'utf8')) } catch { console.log('(no debug log)') }
 }
-sleeper.kill()
 console.log(pass ? 'ALL PASS' : `${fail} FAILURES`)
 process.exit(pass ? 0 : 1)
