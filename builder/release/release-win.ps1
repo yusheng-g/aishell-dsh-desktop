@@ -194,6 +194,51 @@ function Invoke-Check {
     else { Warn ("11. disk space low: {0:N1} GB (need >= 10 GB)" -f ($free / 1GB)) }
   } else { Warn "11. disk space: drive not measurable for $DistRepo" }
 
+  # 12. Dist-repo freshness: HEAD must equal origin/twb after a fetch —
+  #     building from a stale branch ships yesterday's fixes missing (the
+  #     same class as the plugins check item 9, one repo closer to home).
+  #     git fetch writes progress to stderr; route through cmd so it cannot
+  #     become a terminating NativeCommandError under ErrorActionPreference.
+  & cmd /d /c "git fetch origin 2>nul" | Out-Null
+  $fetchOk = ($LASTEXITCODE -eq 0)
+  if ($fetchOk) {
+    $head = git rev-parse HEAD
+    $remote = git rev-parse origin/twb
+    if ($head -eq $remote) { Pass "12. dist repo: HEAD == origin/twb ($($head.Substring(0,8)))" }
+    else {
+      $behind = git rev-list --count "HEAD..origin/twb"
+      Fail "12. dist repo: HEAD is $behind commit(s) BEHIND origin/twb — run: git pull --rebase origin twb (then re-run check; a new worktree apply may follow if patches moved)"
+    }
+  } else { Warn "12. dist repo: git fetch origin failed (network?) — could not verify freshness" }
+
+  # 13. Patch-set freshness: the worktree's patch stamp must match the
+  #     CURRENT builder/dset/*.patch contents. apply.sh writes the stamp on
+  #     every run; a mismatch means patches changed after the last apply and
+  #     the worktree lacks them — the build would ship without those fixes,
+  #     green all the way (found while cutting 0.0.1-alpha.39: teammate
+  #     patch commits landed and nothing gated the stale worktree).
+  $stampPath = Join-Path $KeepWorktree '.aishell-patch-stamp'
+  if (-not (Test-Path $stampPath)) {
+    Fail "13. patch stamp: $stampPath missing — re-run: bash builder/dset/apply.sh $BaseRepo --keep $KeepWorktree (writes the stamp)"
+  } else {
+    $stamp = Get-Content $stampPath
+    $drift = @()
+    foreach ($line in $stamp) {
+      $name, $sum = $line.Split(' ', 2)
+      $patchFile = Join-Path $DistRepo "builder\dset\$name.patch"
+      if (-not (Test-Path $patchFile)) { $drift += "$name.patch deleted since apply"; continue }
+      $current = (Get-FileHash $patchFile -Algorithm SHA256).Hash.ToLower()
+      if ($current -ne $sum) { $drift += "$name.patch changed since apply" }
+    }
+    if ($drift.Count -eq 0) { Pass "13. patch set: worktree stamp matches current builder/dset ($($stamp.Count) patches)" }
+    else {
+      Fail "13. patch set STALE — worktree lacks patch changes made after its last apply:"
+      $drift | ForEach-Object { Write-Host "       $_" }
+      Write-Host "       rebuild the worktree (cache-preserving, BUILD-WIN.md section 3):"
+      Write-Host "         mv $Downloads <tmp>; rm -rf $KeepWorktree; bash builder/dset/apply.sh $BaseRepo --keep $KeepWorktree; mv <tmp> back"
+    }
+  }
+
   Write-Host "== check summary: $script:CheckFails failed =="
   if ($script:CheckFails -gt 0) { exit 1 }
 }
