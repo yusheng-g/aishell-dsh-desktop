@@ -340,7 +340,22 @@ rev 记录)。
 
 ### 6.2 适配完成后的流程(与 arm64 同构)
 
-**构建前必做:x64 侧同步检查(双架构一致性,arm64 指南 §6 铁律同律)**:
+**2026-10-26 起一行命令发版(mac 腿原生并入 release.sh,v38/v39/v40 实机先例)**:
+
+```bash
+cd ~/project/aishell-dsh-desktop
+bash builder/release/release.sh build <版本> --target mac-x64 --tag
+```
+
+一条命令跑完:check 门(build scope:发布侧项 4/11 降 WARN,本机 root-700
+hcloud 不拦构建)→ tag 门 → cli.mjs 全链 → dmg spot checks(含 alpha.40
+教训的密封 payload tgz sha256 比对 builder/payload/in/,坏产物直接红灯)。
+check 的 items 12/13(dist-repo 新鲜度、patch-stamp 新鲜度)同时防护
+v39 类"补丁改了、暖 worktree 还是旧"的静默跳过事故。
+
+**构建前必做:x64 侧同步检查(双架构一致性,arm64 指南 §6 铁律同律)**
+——release.sh 的 check items 10/12 已把两仓新鲜度做成门,但版本对齐仍需
+人工对照:
 
 ```bash
 cd ~/project/aishell-dsh-desktop
@@ -349,6 +364,8 @@ git log -1 --oneline                      # 记下本次构建 commit
 grep -A2 'mcp-huaweicloud-ops-deploy' builder/payload/in/PAYLOAD-IN.md | head -3
 # 对照 x64 侧发布说明钉的版本;不一致 = 还没同步
 ```
+
+手工路径(备用,与 release.sh 内部等价):
 
 ```bash
 cd ~/project/aishell-dsh-desktop

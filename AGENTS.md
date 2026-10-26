@@ -59,3 +59,17 @@ The product-code and release rules are the same on every platform —
 see the paragraph above (docs/spec/ first; typecheck + relevant suites;
 release open to any session, gated by check, three-way sha, and the
 hand-tested "传latest" word).
+
+# Mac build & release — the single entry point
+
+Any session that builds, verifies, or releases a mac target (x64 or
+arm64) reads [docs/mac-build-guide.md](docs/mac-build-guide.md) first —
+the environment sections (Node 24 mirror, plugins repo, prefetch), the
+§6.2 one-command lane, and the §7 first-release acceptance checklist.
+The release lane is native in `release.sh` since 2026-10-26 (darwin host:
+check gate with build scope → tag gate → cli.mjs → dmg spot checks
+incl. sealed-payload sha pins — the alpha.40 empty-model-catalog
+lesson); non-darwin hosts get the manual-mode copy-back print. No mac
+battery exists yet — verify.sh is Linux-only, acceptance is the guide's
+manual checklist. Persistent product changes go into
+`builder/dset/*.patch`, never stay in the worktree.

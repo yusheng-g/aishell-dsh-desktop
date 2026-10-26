@@ -7,11 +7,19 @@
 #
 # Subcommands (all accept --target <linux-x64|linux-arm64|win-x64|mac-x64|mac-arm64>,
 # default linux-x64; the five-platform dispatch shape exists from day one):
-#   check              environment self-check (recorded field traps as gates)
+#   check              environment self-check (recorded field traps as gates).
+#                      AISHELL_CHECK_SCOPE=build (set by the build gate) downgrades
+#                      the publish-side items (4/11 hcloud/bucket-root) to WARN —
+#                      a build-only host must not be blocked from building.
 #   build <V>          build version V (FULL chain ~45 min by default; --fast
 #                      = --resume-post ~3 min, valid ONLY when asar-compiled
-#                      content is unchanged — see the lane rationale inline)
+#                      content is unchanged — see the lane rationale inline).
+#                      mac targets run NATIVELY on a darwin host (2026-10-26,
+#                      v38/v39/v40 precedent — check gate -> tag gate -> cli.mjs
+#                      -> dmg spot checks incl. sealed-payload sha pins); any
+#                      other host keeps the manual-mode copy-back print.
 #   battery <V>        full verify battery incl. --update vs a local OBS stand-in
+#                      (Linux targets only — the mac leg has no battery yet)
 #   publish <V>        upload tar + sha256 + update.json to <V>/ AND latest/,
 #                      public pull-back three-way sha check, then refresh-feeds
 #   all <V>            check -> build -> battery -> publish (--skip-battery)
@@ -214,8 +222,18 @@ cmd_check() {
 
   # 4. hcloud credentials (publish-critical for every target — the channel
   #    bucket is the only sanctioned upload path; obsutil and SDK are banned).
+  #    Scope semantics (2026-10-26, the mac leg): a machine that only BUILDS
+  #    (the mac build host with the root-700 hcloud and manual bucket owner)
+  #    must not be blocked from building by publish-side credentials — the
+  #    build gate runs check as a precondition. AISHELL_CHECK_SCOPE=build
+  #    (set by cmd_build's mandatory gate) downgrades items 4/11 to WARN;
+  #    publish/all keep the default 'release' scope where they FAIL.
+  #    Missing credentials still FAIL for a release — nothing uploads then.
+  local check_scope="${AISHELL_CHECK_SCOPE:-release}"
   if hcloud obs ls obs://aishell/pkg/ >/dev/null 2>&1; then
     pass "4. hcloud credentials work (obs://aishell/pkg/ listable)"
+  elif [ "$check_scope" = build ]; then
+    warn "4. hcloud obs ls obs://aishell/pkg/ failed — no credentials/config; publish cannot run from this host (build scope: not blocking)"
   else
     fail "4. hcloud obs ls obs://aishell/pkg/ failed — no credentials/config; publish cannot run"
   fi
@@ -300,7 +318,7 @@ cmd_check() {
   elif [ "$TARGET" = win-x64 ]; then
     warn "7. win-x64: update battery + publish paths now exist (verify-win.ps1 -Update nine legs, PE-magic publish_verify_dir) but no historical green run yet — run the Windows battery before publish (base-upgrade-law §2)"
   elif [ "$TARGET" = mac-x64 ] || [ "$TARGET" = mac-arm64 ]; then
-    warn "7. $TARGET: the macOS chain has no historical green run yet (first real-mac build pending, docs/mac-build-guide.md AC5) — proceed at your own risk"
+    pass "7. $TARGET: no Linux battery on this target — verify.sh is Linux-only; first-release acceptance is the manual checklist in docs/mac-build-guide.md section 7 (v38/v39/v40 real-mac builds green)"
   fi
   if [ "$TARGET" = linux-x64 ] && [ "$host_arch" != x86_64 ] && [ "$host_arch" != i386 ]; then
     fail "7. linux-x64 build requested on $host_arch — cross-compilation is not supported; build on an x64 host"
@@ -479,7 +497,11 @@ cmd_check() {
   local root_inst obs_inst_bad=0 vdir
   for root_inst in install.sh uninstall.sh; do
     if hcloud obs ls "obs://aishell/pkg/" 2>/dev/null | grep -q "pkg/${root_inst} "; then :; else
-      fail "11. installer placement: obs://aishell/pkg/${root_inst} MISSING at the bucket root — the one-click entry 404s; upload from builder/install/${root_inst}"
+      if [ "$check_scope" = build ]; then
+        warn "11. installer placement: obs://aishell/pkg/${root_inst} MISSING at the bucket root — the one-click entry 404s; upload from builder/install/${root_inst} (build scope: not blocking)"
+      else
+        fail "11. installer placement: obs://aishell/pkg/${root_inst} MISSING at the bucket root — the one-click entry 404s; upload from builder/install/${root_inst}"
+      fi
       obs_inst_bad=1
     fi
     # Byte-compare the root copy against the repo's script (download via the
@@ -492,7 +514,11 @@ cmd_check() {
       mkdir -p "$BATTERY_ROOT"
       if ! curl -fsSL --max-time 20 "$OBS_PUBLIC/${root_inst}" -o "$BATTERY_ROOT/${root_inst}.rootcopy" 2>/dev/null \
          || ! cmp -s "$BATTERY_ROOT/${root_inst}.rootcopy" "$DIST_REPO/builder/install/${root_inst}"; then
-        fail "11. installer freshness: obs://aishell/pkg/${root_inst} (root) != builder/install/${root_inst} — the published one-click entry is stale; upload the repo version to the ROOT (never to a version dir)"
+        if [ "$check_scope" = build ]; then
+          warn "11. installer freshness: obs://aishell/pkg/${root_inst} (root) != builder/install/${root_inst} — the published one-click entry is stale; upload the repo version to the ROOT (never to a version dir) (build scope: not blocking)"
+        else
+          fail "11. installer freshness: obs://aishell/pkg/${root_inst} (root) != builder/install/${root_inst} — the published one-click entry is stale; upload the repo version to the ROOT (never to a version dir)"
+        fi
       else
         pass "11. installer ${root_inst}: bucket-root copy == repo script"
       fi
@@ -501,9 +527,62 @@ cmd_check() {
   # Any installer script inside a version dir is a placement violation.
   for vdir in $(hcloud obs ls obs://aishell/pkg/ 2>/dev/null | awk '{print $1}' | grep -oE 'pkg/[0-9][^/]+/$' | cut -d/ -f2); do
     if hcloud obs ls "obs://aishell/pkg/$vdir/" 2>/dev/null | grep -qE 'pkg/'"$vdir"'/(install|uninstall)\.sh'; then
-      fail "11. installer placement: obs://aishell/pkg/$vdir/ carries an installer script — installer scripts live ONLY at the bucket root; delete the version-dir copy (placement law, release-pipeline.md)"
+      if [ "$check_scope" = build ]; then
+        warn "11. installer placement: obs://aishell/pkg/$vdir/ carries an installer script — installer scripts live ONLY at the bucket root; delete the version-dir copy (placement law, release-pipeline.md) (build scope: not blocking)"
+      else
+        fail "11. installer placement: obs://aishell/pkg/$vdir/ carries an installer script — installer scripts live ONLY at the bucket root; delete the version-dir copy (placement law, release-pipeline.md)"
+      fi
     fi
   done
+
+  # 12. Dist-repo freshness (win twin: check item 12, the alpha.39 lesson):
+  #     building from a branch behind origin/twb ships already-superseded
+  #     bytes; building from unpushed local commits ships bytes the remote
+  #     cannot reproduce. Behind and ahead are DIFFERENT failures with
+  #     different cures (the first release-win twin misread both as
+  #     "stale" — it read command OUTPUT instead of the exit code and threw
+  #     always-false). The fetch happens right here — never trust the last
+  #     fetch (same law as item 10's plugins fetch).
+  local dist_ahead dist_behind
+  if ! git -C "$DIST_REPO" fetch origin 2>/dev/null; then
+    warn "12. dist repo: git fetch origin failed (network?) — freshness unverified; do not ship on an unverified branch"
+  else
+    dist_behind="$(git -C "$DIST_REPO" rev-list --count HEAD..origin/twb 2>/dev/null)" || dist_behind=0
+    dist_ahead="$(git -C "$DIST_REPO" rev-list --count origin/twb..HEAD 2>/dev/null)" || dist_ahead=0
+    if [ "$dist_behind" != 0 ] && [ "$dist_ahead" != 0 ]; then
+      fail "12. dist repo: twb DIVERGED from origin/twb ($dist_behind behind, $dist_ahead ahead) — rebase onto origin/twb and resolve before building"
+    elif [ "$dist_behind" != 0 ]; then
+      fail "12. dist repo: twb is $dist_behind commit(s) BEHIND origin/twb — run: git fetch origin && git rebase origin/twb; NEVER build on a stale branch"
+    elif [ "$dist_ahead" != 0 ]; then
+      warn "12. dist repo: twb is $dist_ahead commit(s) AHEAD of origin/twb (unpushed local commits) — building local bytes is fine, but push them with the release so the tag is reproducible"
+    else
+      pass "12. dist repo: twb == origin/twb ($(git -C "$DIST_REPO" rev-parse --short HEAD))"
+    fi
+  fi
+
+  # 13. Patch-set freshness (win twin: check item 13): apply.sh stamps the
+  #     worktree with a sha256 fingerprint of every builder/dset/*.patch it
+  #     applied (.aishell-patch-stamp). A stamp that disagrees with the
+  #     CURRENT patch files means the patches changed after the worktree was
+  #     prepared — and apply.sh's idempotent skip would keep the OLD hunks
+  #     (the v39 class: a rev3 patch landing while the warm worktree still
+  #     carried rev2, silently skipped as "already applied"). The cure is
+  #     always the same: reset the worktree to the tag and re-run apply.sh.
+  local stamp="$KEEP_WORKTREE/.aishell-patch-stamp"
+  if [ ! -f "$stamp" ]; then
+    warn "13. patch stamp: $stamp missing — worktree not prepared by apply.sh? run: bash builder/dset/apply.sh ../deepseek-harness --keep ../aishell-base-worktree"
+  else
+    local stamp_bad=0 stamp_line patch_name patch_sum cur_sum
+    while IFS=' ' read -r patch_name patch_sum; do
+      [ -n "$patch_name" ] || continue
+      cur_sum="$(sha256sum "$DIST_REPO/builder/dset/${patch_name}.patch" 2>/dev/null | cut -d' ' -f1)"
+      if [ "$cur_sum" != "$patch_sum" ]; then
+        fail "13. patch stamp: builder/dset/${patch_name}.patch changed AFTER the worktree was prepared (worktree carries the old hunks; apply.sh would silently skip the new ones — the v39 false-skip class) — cure: git -C $KEEP_WORKTREE reset --hard $PINNED_TAG && git -C $KEEP_WORKTREE clean -fdq && bash builder/dset/apply.sh ../deepseek-harness --keep $KEEP_WORKTREE"
+        stamp_bad=1
+      fi
+    done < "$stamp"
+    [ "$stamp_bad" = 0 ] && pass "13. patch stamp: worktree .aishell-patch-stamp == current builder/dset/*.patch set ($(wc -l < "$stamp" | tr -d ' ') patches)"
+  fi
 
   echo "== check summary: $CHECK_FAILS failed =="
   [ "$CHECK_FAILS" = 0 ] || return 1
@@ -550,8 +629,20 @@ cmd_build() {
     return 0
   fi
   if [ "$TARGET" = mac-x64 ] || [ "$TARGET" = mac-arm64 ]; then
-    print_mac_manual
-    return 0
+    # The mac chain runs natively on a darwin host (v38/v39/v40 precedent,
+    # docs/mac-build-guide.md); any other host keeps the copy-back manual
+    # mode. mac-arm64 from an Intel mac would cross-compile via D18's
+    # AISHELL_CROSS_MAC_ARM64 gate — allowed by cli.mjs but the artifact
+    # leaves WITHOUT executing: Apple Silicon acceptance is a release
+    # precondition, so the manual print still routes there.
+    if [ "$(uname -s)" != Darwin ]; then
+      print_mac_manual
+      return 0
+    fi
+    if [ "$TARGET" = mac-arm64 ] && [ "$(uname -m)" != arm64 ]; then
+      print_mac_manual
+      return 0
+    fi
   fi
 
   # Mandatory pre-build check (owner decision 2026-10-21, same day as the
@@ -563,8 +654,12 @@ cmd_build() {
   # refuses to start until check is green. Manual-mode prints above stay
   # check-free on purpose: they build nothing here (the chain runs on the
   # target-arch machine, which runs its own build -> its own check).
+  # AISHELL_CHECK_SCOPE=build (2026-10-26, mac leg): publish-side gates
+  # (items 4/11 — hcloud credentials, bucket-root installers) downgrade to
+  # WARN — a build-only host (root-700 hcloud, manual bucket owner) must
+  # not be blocked from building. Everything else stays FAIL.
   echo "== build: mandatory check gate =="
-  if ! AISHELL_CHECK_VERSION="$V" bash "$SCRIPT_PATH" check --target "$TARGET"; then
+  if ! AISHELL_CHECK_VERSION="$V" AISHELL_CHECK_SCOPE=build bash "$SCRIPT_PATH" check --target "$TARGET"; then
     echo "STOPPED AT check (build precondition)" >&2
     return 1
   fi
@@ -726,7 +821,14 @@ macOS build host and executes darwin binaries during packaging).
 
 On the Mac (full walkthrough: docs/mac-build-guide.md — environment sections
 2-5 first: Node 24 from the huaweicloud mirror, plugins repo install, and the
-sha-addressed downloads prefetch):
+sha-addressed downloads prefetch), the release lane is ONE command since
+2026-10-26 (check gate with build scope -> tag gate -> cli.mjs -> dmg spot
+checks, incl. the sealed-payload sha comparison of the alpha.40 lesson):
+
+  bash builder/release/release.sh build $V --target $TARGET --tag
+
+The manual path it replaced (still fully usable as a fallback):
+
   cd <dist-repo>                                   # aishell-dsh-desktop, branch twb
   git fetch origin && git merge --ff-only          # x64-side sync check (guide section 6)
   cd ../aishell-dsh-plugins && pnpm install        # darwin native subpackages (guide section 4)
@@ -750,6 +852,83 @@ build_spot_checks() {
   local out_dir="$DIST_REPO/builder/out/$v"
   local tar="$out_dir/$tar_name"
   local sidecar="$tar.sha256"
+
+  # macOS dmg branch (2026-10-26, the v40 lesson): mount the dmg read-only
+  # and check the bytes the channel would actually serve. The payload tgz
+  # sha comparison is the direct encoding of the alpha.40 incident — the
+  # first 0.0.7 cut shipped stale build output (the compiled lib/ still
+  # pointed at the retired gateway host) and NOTHING compared the sealed
+  # payload against the pinned inputs; the version table looked right and
+  # the bytes were wrong. sha == builder/payload/in/ catches that class
+  # whole: stale re-cut, wrong-version pin, partial closure regeneration.
+  case "$target" in
+    mac-x64|mac-arm64)
+      local mnt dev app
+      mnt="$(mktemp -d /tmp/aishell-mac-spot-XXXXXX)"
+      if ! dev="$(hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$tar" 2>/dev/null | tail -1)"; then
+        echo "FAIL: spot a: hdiutil attach failed for $tar" >&2
+        rm -rf "$mnt"
+        return 1
+      fi
+      app="$mnt/AI Shell.app"
+      # a. dist version identity inside the dmg.
+      local stamped
+      stamped="$(cat "$app/Contents/Resources/aishell-version" 2>/dev/null | tr -d '\n')" || stamped=""
+      if [ "$stamped" = "$v" ]; then
+        echo "  spot a: aishell-version == $v"
+      else
+        echo "FAIL: spot a: dmg aishell-version is '${stamped:-<missing>}', expected $v" >&2
+        hdiutil detach "$mnt" >/dev/null 2>&1 || true
+        rm -rf "$mnt"
+        return 1
+      fi
+      # b. payload seal: every sealed tgz byte-identical to its pinned input
+      #    (the alpha.40 stale-build-output class; covers the llm endpoint
+      #    migration without hardcoding any host).
+      local payload_dir="$app/Contents/Resources/aishell-payload"
+      local pin pin_base sealed_h pinned_h pin_bad=0
+      for pin in "$DIST_REPO"/builder/payload/in/huaweidevtools-*.tgz; do
+        [ -e "$pin" ] || continue
+        pin_base="$(basename "$pin")"
+        sealed_h="$(shasum -a 256 "$payload_dir/$pin_base" 2>/dev/null | cut -d' ' -f1)"
+        pinned_h="$(shasum -a 256 "$pin" | cut -d' ' -f1)"
+        if [ "$sealed_h" != "$pinned_h" ]; then
+          echo "FAIL: spot b: dmg payload $pin_base sha256 $sealed_h != pinned input $pinned_h — the sealed payload drifted from builder/payload/in (stale re-cut or partial regeneration; the alpha.40 empty-model-catalog class)" >&2
+          pin_bad=1
+        fi
+      done
+      if [ "$pin_bad" = 1 ]; then
+        hdiutil detach "$mnt" >/dev/null 2>&1 || true
+        rm -rf "$mnt"
+        return 1
+      fi
+      echo "  spot b: all sealed payload tgzs == builder/payload/in pins (sha256)"
+      # c. dist CLI launcher present (D12 rev3 mac leg — install.sh
+      #    symlinks the aishell command at it).
+      if [ -f "$app/Contents/Resources/aishell-launcher/aishell" ]; then
+        echo "  spot c: aishell-launcher/aishell present"
+      else
+        echo "FAIL: spot c: $app/Contents/Resources/aishell-launcher/aishell missing (D12 rev3 mac leg — the aishell command target)" >&2
+        hdiutil detach "$mnt" >/dev/null 2>&1 || true
+        rm -rf "$mnt"
+        return 1
+      fi
+      hdiutil detach "$mnt" >/dev/null 2>&1 || true
+      rm -rf "$mnt"
+      # d. sidecar sha256 matches the recomputed artifact bytes (shared
+      #    with the Linux branch below — shasum -a 256 covers both hosts).
+      local h_local h_side
+      h_local="$(shasum -a 256 "$tar" | cut -d' ' -f1)"
+      h_side="$(cut -d' ' -f1 "$sidecar")"
+      if [ "$h_local" = "$h_side" ]; then
+        echo "  spot d: sidecar sha256 matches recomputed artifact hash"
+      else
+        echo "FAIL: spot d: sidecar sha256 '$h_side' != recomputed '$h_local'" >&2
+        return 1
+      fi
+      return 0
+      ;;
+  esac
 
   # a. dist version identity inside the tarball.
   local stamped
