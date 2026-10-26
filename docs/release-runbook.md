@@ -102,6 +102,19 @@ blocks, never mixes per-bullet), so the deterministic layout is a
 drafting convention, not a runtime rule: git-log order is commit
 chronology, not user relevance — reorder when drafting.
 
+AUDIENCE (owner-reviewed 2026-10-26, the alpha.40 draft held 9 tooling
+lines of 12): the changelog's reader is the USER, not this repo's
+developers. The one test per bullet: after installing this version, what
+does the user perceive DIFFERENTLY from the previous one? Ships in the
+package (asar application behavior, upgrade-chain experience, bundled
+plugin content, package metadata) → in. Repo-internal tooling —
+builder/ build/release/battery/check work, docs for this repo's own
+process — → out, however substantial. "The publish gate stopped wiping
+other platforms' feed entries" is real engineering but zero user-perceived
+change; it belongs in git history, not in the dialog. Placeholder lines
+("Removed: nothing this cycle") are forbidden — the five classes are a
+pick-list, not a checklist.
+
 Hard gates enforced at build time (a red build names the file + line):
 each section ≤ 12 bullet lines, each line ≤ 120 chars (code points), and
 NO `"` `\` `<` `>` `&` `}` characters (quotes/backslashes break the
