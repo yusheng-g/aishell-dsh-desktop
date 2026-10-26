@@ -359,6 +359,25 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
   // one continuous window: download → install → fail, no separate MessageBox.
   const failedFile = join(dirname(progressFile), 'install-failed')
   const ps1 = [
+    // CWD ISOLATION (2026-10-26, the dominant error-32 root cause): handle64
+    // captured THIS powershell (the progress window, aishell-prog-*.ps1,
+    // pid 3448) holding a File handle to the install ROOT "C:\...\AI Shell"
+    // for the FULL install window + 80s+ after failure (it polls progress.txt
+    // in a loop and only closes on install-done/install-failed or the 15-min
+    // stall backstop — so on a failed install it lingers far past the
+    // installer's exit). The chain process is taskkilled at dispatch (releases
+    // its own cwd lock) and the watcher exits when the installer exits (short
+    // lifetime), but THIS window outlives both — it was the dominant holder.
+    // Spawned from the chain process (cwd = install root, exe dir) via
+    // cmd-start breakaway, the powershell inherited that cwd and held it for
+    // its whole lifetime. Windows treats a process's cwd as an open handle
+    // to that directory — so this window blocked every MoveFileExW.
+    // Fix: Set-Location to stateDir here, BEFORE Add-Type/Form creation (any
+    // earlier file op could re-pin). The watcher has the same Set-Location
+    // for the same reason (shorter lifetime but same cwd-lock mechanism).
+    '$workDir = Join-Path $env:USERPROFILE ".aishell\\update-state"',
+    'if (-not (Test-Path $workDir)) { New-Item -ItemType Directory -Path $workDir -Force | Out-Null }',
+    'Set-Location -LiteralPath $workDir',
     'Add-Type -AssemblyName System.Windows.Forms',
     '$f = New-Object System.Windows.Forms.Form',
     '$f.Text = $env:AISHELL_PROG_TITLE; $f.Width = 420; $f.Height = 130',
@@ -467,6 +486,13 @@ function spawnProgressWindow(messages, newVersion, progressFile) {
   // console host, not forms we create).
   const child = spawn('cmd.exe', ['/d', '/c', 'start', '""', '/min', 'powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
     detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
+    // CWD ISOLATION: spawn the progress-window cmd with cwd OUT of the
+    // install dir (same law as the watcher spawn). Without this, the
+    // cmd/powershell inherit the chain process's cwd (= install root) and
+    // the in-script Set-Location above is the only backstop. Set both so
+    // the window never anchors the install dir via inherited cwd even for
+    // the brief window before Set-Location runs.
+    cwd: stateDir(),
     env: { ...process.env,
       AISHELL_PROG_TITLE: messages.title,
       AISHELL_PROG_TEXT: `${messages.upgrading} ${newVersion}…`,
@@ -703,6 +729,18 @@ function dispatchInstaller(setupPath, newVersion, origChannel, fileName) {
 function spawnWatcher(locale) {
   const ps1 = [
     '$ErrorActionPreference = "SilentlyContinue"',
+    // CWD ISOLATION (2026-10-26): the watcher powershell is spawned from the
+    // chain process (cwd = install root, exe dir) via cmd-start breakaway and
+    // inherits that cwd. Windows treats a process's cwd as an open handle to
+    // that directory — so without Set-Location the watcher would lock the
+    // install dir for its whole lifetime (Wait-Process blocks until the
+    // installer exits). handle64 confirmed this lock on the progress-window
+    // powershell (the longer-lived sibling); the watcher holds the same lock
+    // for a shorter window. Set-Location to stateDir (outside the install
+    // root, survives the dir swap) BEFORE any file op that could re-pin.
+    '$workDir = Join-Path $env:USERPROFILE ".aishell\\update-state"',
+    'if (-not (Test-Path $workDir)) { New-Item -ItemType Directory -Path $workDir -Force | Out-Null }',
+    'Set-Location -LiteralPath $workDir',
     // pending.json carries the installer pid + execPath the dispatch step recorded.
     '$pending = Join-Path $env:USERPROFILE ".aishell\\update-state\\pending.json"',
     '$p = $null',
@@ -726,7 +764,7 @@ function spawnWatcher(locale) {
     '$relay = Join-Path $env:USERPROFILE ".aishell\\update-state\\aishell-upgrade-relay.mjs"',
     '$env:ELECTRON_RUN_AS_NODE = "1"',
     '$env:AISHELL_UPGRADE_LOCALE = "' + locale + '"',
-    'Start-Process -FilePath $exe -ArgumentList @("--expose-internals", $relay, "verify") -WindowStyle Hidden',
+    'Start-Process -FilePath $exe -ArgumentList @("--expose-internals", $relay, "verify") -WindowStyle Hidden -WorkingDirectory $workDir',
   ].join('\n')
   const tmpFile = join(tmpdir(), `aishell-watcher-${Date.now()}.ps1`)
   try { writeFileSync(tmpFile, ps1) } catch { return }
@@ -739,8 +777,16 @@ function spawnWatcher(locale) {
   // watcher working, but visible; start's own console still flashes briefly
   // because cmd /c begets it — accepted, milliseconds, not worth a wscript
   // shim; the PowerShell session itself stays hidden).
+  // CWD ISOLATION (cont.): spawn the watcher cmd with cwd OUT of the
+  // install dir too. Without this, cmd/powershell inherit the chain
+  // process's cwd (= install root, exe dir) and hold that dir open via
+  // the inherited cwd for the whole install window (Wait-Process blocks
+  // until the installer exits). stateDir is outside the install root by
+  // design (lives in ~/.aishell, survives the dir swap).
+  const watcherCwd = stateDir()
   const child = spawn('cmd.exe', ['/d', '/c', 'start', '""', '/min', 'powershell', '-NoProfile', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
     detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
+    cwd: watcherCwd,
     env: { ...process.env, AISHELL_UPGRADE_LOCALE: locale },
   })
   child.unref()
@@ -968,7 +1014,24 @@ async function main() {
   // the watcher after the installer process is gone.
   spawnWatcher(locale)
   showMessage(messages, 'info', `${messages.upgrading} ${newVersion}…`)
-  return 0
+  // Force-kill this chain process at the OS level before returning. The chain
+  // runs as AI Shell.exe (in ELECTRON_RUN_AS_NODE mode) with cwd = the install
+  // root (exe dir); Windows treats a process's cwd as an open handle to that
+  // directory, so as long as this process is alive it locks the install dir
+  // and MoveFileExW will fail (error 32). The installer is spawned detached +
+  // unref'd above, so it runs independently of this process's lifetime; the
+  // watcher (cmd-start breakaway) also survives. taskkill /F guarantees this
+  // process is dead before the installer's dshFinishDirectories runs — a plain
+  // return/process.exit(0) can defer actual process death long enough (Electron
+  // libuv/Chromium shutdown is asynchronous) to overlap the install window.
+  // NOTE: this kill releases the CHAIN's cwd lock only. The progress-window
+  // powershell spawned earlier has its own cwd lock — released by the
+  // Set-Location at the top of aishell-prog-*.ps1 (the actual root-cause fix,
+  // 2026-10-26: that powershell lived 80s+ and was the dominant holder).
+  appendLog(`chain: force-killing pid=${process.pid} (taskkill /F) to release cwd lock on install dir`)
+  try { spawnSync('taskkill', ['/F', '/PID', String(process.pid)], { stdio: 'ignore' }) } catch { /* unreachable */ }
+  // Fallback if taskkill somehow didn't kill us:
+  process.exit(0)
 }
 
 // ---------- entry ----------
