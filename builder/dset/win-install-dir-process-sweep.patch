@@ -1,0 +1,120 @@
+diff --git a/apps/desktop/installer/window-frame.cpp b/apps/desktop/installer/window-frame.cpp
+index 04d25835..a26e95a4 100644
+--- a/apps/desktop/installer/window-frame.cpp
++++ b/apps/desktop/installer/window-frame.cpp
+@@ -75,6 +75,41 @@ extern "C" __declspec(dllexport) DWORD __cdecl UninstallRemoveEmptyParents(LPCWS
+     return uninstall_data::RemoveEmptyParents(path, stop);
+ }
+ 
++// AI Shell (D12 rev4, 2026-10-26): terminate every process whose image lives
++// under the given directory (the install dir holds more than the main exe —
++// office/python runtimes, libreoffice-kit, orphaned backends — and ANY of
++// them pins the directory rename; found live cutting alpha.40: the running
++// probe found nothing, the backup MoveFileExW still failed with error 5).
++// Returns the count of processes terminated, or -1 if the list cannot be read.
++extern "C" __declspec(dllexport) int __cdecl InstallerTerminateDirectoryProcesses(LPCWSTR directory) {
++    WCHAR expected[32768];
++    DWORD length = GetLongPathNameW(directory, expected, ARRAYSIZE(expected));
++    if (length > 0 && length < ARRAYSIZE(expected)) expected[length] = L'\\', expected[length + 1] = 0;
++    else return -1;
++    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
++    if (snapshot == INVALID_HANDLE_VALUE) return -1;
++    PROCESSENTRY32W entry = {};
++    entry.dwSize = sizeof(entry);
++    int terminated = 0;
++    BOOL present = Process32FirstW(snapshot, &entry);
++    while (present) {
++        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, entry.th32ProcessID);
++        if (process) {
++            WCHAR path[32768];
++            DWORD count = ARRAYSIZE(path);
++            if (QueryFullProcessImageNameW(process, 0, path, &count)
++                && _wcsnicmp(path, expected, wcslen(expected)) == 0) {
++                if (TerminateProcess(process, 1)) terminated++;
++            }
++            CloseHandle(process);
++        }
++        present = Process32NextW(snapshot, &entry);
++    }
++    if (!present && GetLastError() != ERROR_NO_MORE_FILES) terminated = -1;
++    CloseHandle(snapshot);
++    return terminated;
++}
++
+ // Match the affected executable, not another user's or directory's same-named application.
+ // Returns 0 while running, 1 when absent, and -1 if the process list cannot be read.
+ extern "C" __declspec(dllexport) int __cdecl InstallerFindProcess(LPCWSTR executable) {
+diff --git a/apps/desktop/scripts/installer-directories.nsh b/apps/desktop/scripts/installer-directories.nsh
+index e189f787..c06342d1 100644
+--- a/apps/desktop/scripts/installer-directories.nsh
++++ b/apps/desktop/scripts/installer-directories.nsh
+@@ -36,6 +36,27 @@ Var dshRecoveryStopped
+       StrCpy ${RESULT} 0
+       ${ExitDo}
+     ${EndIf}
++    ; AI Shell (D12 rev4, 2026-10-26): access denied (5) on a rename means
++    ; some process still holds a handle inside the source directory — the
++    ; init-time sweep cannot cover a process started after it, and any
++    ; child image under the dir (runtime, kit, backend) pins the whole
++    ; rename. Reap what holds the source (or its parent, when the source
++    ; itself is the install dir being backed up) and let the loop retry
++    ; before the ten-attempt give-up fires. The upgrade chain is exempt
++    ; by construction on the silent path: it never reaches a rename while
++    ; alive (its exe IS under the dir, but the chain exits as soon as the
++    ; installer's sections complete — this retry only fires on FAILURE,
++    ; where the chain is the party being failed anyway).
++    ${If} ${RESULT} == 5
++      Push $3
++      StrCpy $3 "${SOURCE}"
++      ${If} "${PHASE}" == "backup"
++        StrCpy $3 "$INSTDIR"
++      ${EndIf}
++      System::Call '$PLUGINSDIR\window-frame.dll::InstallerTerminateDirectoryProcesses(w "$3") i.r1 ?c'
++      Pop $3
++      Sleep 500
++    ${EndIf}
+     ClearErrors
+     FileOpen $2 "$PLUGINSDIR\directory-operations.log" a
+     ${IfNot} ${Errors}
+diff --git a/apps/desktop/scripts/installer.nsh b/apps/desktop/scripts/installer.nsh
+index 14a32e5c..f9d8aa88 100644
+--- a/apps/desktop/scripts/installer.nsh
++++ b/apps/desktop/scripts/installer.nsh
+@@ -216,6 +216,37 @@ ManifestDPIAware true
+     SetErrorLevel 2
+     Quit
+   ${EndIf}
++  ; AI Shell (D12 rev4, 2026-10-26): the running probe only watches
++  ; AI Shell.exe, but the install dir hosts further long-lived images
++  ; (office/python runtimes, libreoffice-kit, orphaned backends), and
++  ; ANY process under $INSTDIR pins the directory backup rename in
++  ; dshPromoteDirectories -> MoveFileExW fails with error 5 after ten
++  ; retries and the interactive install dies mid-swap (field report
++  ; cutting alpha.40: probe green, swap red). Sweep the directory and
++  ; terminate what the probe cannot see. INTERACTIVE ONLY: under /S
++  ; the upgrade chain itself runs from $INSTDIR\AI Shell.exe waiting
++  ; for THIS installer (the rev2 case) and must not be reaped — and
++  ; the chain already killed the real app tree in its step 5, so a
++  ; silent install never carries stragglers to begin with. Reaching
++  ; here interactive means the main exe is not running (the probe
++  ; above already halted that case), so the sweep only reaps headless
++  ; leftovers of an app that is gone — no consent dialog owed. Bounded
++  ; retry (40x250ms, the probe loop's own budget): children need a
++  ; moment to release handles after TerminateProcess before the swap.
++  ${IfNot} ${Silent}
++    StrCpy $R1 0
++    ${DoWhile} $R1 < 40
++      System::Call '$PLUGINSDIR\window-frame.dll::InstallerTerminateDirectoryProcesses(w "$INSTDIR") i.R0 ?c'
++      ${If} $R0 <= 0
++        ${ExitDo}
++      ${EndIf}
++      ${If} $R1 == 0
++        DetailPrint "AI Shell: terminated $R0 process(es) under $INSTDIR before install"
++      ${EndIf}
++      Sleep 250
++      IntOp $R1 $R1 + 1
++    ${Loop}
++  ${EndIf}
+ !macroend
+ 
+ !macro customInstallerDirectoryFailed
