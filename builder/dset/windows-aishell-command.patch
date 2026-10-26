@@ -313,7 +313,7 @@ index 13d8dfa92b..ffda22008b 100644
      handler(event, 'edit', 104, 34)
      const template = harness.menu.buildFromTemplate.mock.lastCall![0]
 diff --git a/apps/desktop/installer/window-frame.cpp b/apps/desktop/installer/window-frame.cpp
-index 04d25835..a26e95a4 100644
+index 04d25835..7f13f87d 100644
 --- a/apps/desktop/installer/window-frame.cpp
 +++ b/apps/desktop/installer/window-frame.cpp
 @@ -75,6 +75,41 @@ extern "C" __declspec(dllexport) DWORD __cdecl UninstallRemoveEmptyParents(LPCWS
@@ -321,8 +321,8 @@ index 04d25835..a26e95a4 100644
  }
  
 +// AI Shell (D12 rev4, 2026-10-26): terminate every process whose image lives
-+// under the given directory (the install dir holds more than the main exe —
-+// office/python runtimes, libreoffice-kit, orphaned backends — and ANY of
++// under the given directory (the install dir holds more than the main exe -
++// office/python runtimes, libreoffice-kit, orphaned backends - and ANY of
 +// them pins the directory rename; found live cutting alpha.40: the running
 +// probe found nothing, the backup MoveFileExW still failed with error 5).
 +// Returns the count of processes terminated, or -1 if the list cannot be read.
@@ -359,7 +359,7 @@ index 04d25835..a26e95a4 100644
  // Returns 0 while running, 1 when absent, and -1 if the process list cannot be read.
  extern "C" __declspec(dllexport) int __cdecl InstallerFindProcess(LPCWSTR executable) {
 diff --git a/apps/desktop/scripts/installer-directories.nsh b/apps/desktop/scripts/installer-directories.nsh
-index e189f787..c06342d1 100644
+index e189f787..3ddeea3a 100644
 --- a/apps/desktop/scripts/installer-directories.nsh
 +++ b/apps/desktop/scripts/installer-directories.nsh
 @@ -36,6 +36,27 @@ Var dshRecoveryStopped
@@ -367,7 +367,7 @@ index e189f787..c06342d1 100644
        ${ExitDo}
      ${EndIf}
 +    ; AI Shell (D12 rev4, 2026-10-26): access denied (5) on a rename means
-+    ; some process still holds a handle inside the source directory — the
++    ; some process still holds a handle inside the source directory - the
 +    ; init-time sweep cannot cover a process started after it, and any
 +    ; child image under the dir (runtime, kit, backend) pins the whole
 +    ; rename. Reap what holds the source (or its parent, when the source
@@ -375,7 +375,7 @@ index e189f787..c06342d1 100644
 +    ; before the ten-attempt give-up fires. The upgrade chain is exempt
 +    ; by construction on the silent path: it never reaches a rename while
 +    ; alive (its exe IS under the dir, but the chain exits as soon as the
-+    ; installer's sections complete — this retry only fires on FAILURE,
++    ; installer's sections complete - this retry only fires on FAILURE,
 +    ; where the chain is the party being failed anyway).
 +    ${If} ${RESULT} == 5
 +      Push $3
@@ -391,9 +391,32 @@ index e189f787..c06342d1 100644
      FileOpen $2 "$PLUGINSDIR\directory-operations.log" a
      ${IfNot} ${Errors}
 diff --git a/apps/desktop/scripts/installer.nsh b/apps/desktop/scripts/installer.nsh
-index 14a32e5c..f9d8aa88 100644
+index 14a32e5c..8b5845be 100644
 --- a/apps/desktop/scripts/installer.nsh
 +++ b/apps/desktop/scripts/installer.nsh
+@@ -175,17 +175,17 @@ ManifestDPIAware true
+   System::Call '$PLUGINSDIR\window-frame.dll::InstallerFindProcess(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.R0 ?c'
+   ; AI Shell (D12 rev2, 2026-10-21): the first-party upgrade chain
+   ; (aishell-upgrade.mjs) runs in ELECTRON_RUN_AS_NODE mode from
+-  ; $INSTDIR\AI Shell.exe — its own process is the very exe the call above
++  ; $INSTDIR\AI Shell.exe - its own process is the very exe the call above
+   ; just found (R0==0). Under a silent install (/S) the chain has already
+   ; killed the real GUI app (ACK=1 path: backend.stop + app.quit + taskkill
+   ; residual + 1500ms lock wait, aishell-upgrade.mjs step 5) before spawning
+   ; this installer, so any AI Shell.exe still alive IS the chain itself.
+-  ; Letting the probe stand would loop 40×250ms waiting for the chain to
+-  ; exit (it won't — it's waiting for THIS installer), then SetErrorLevel 2
+-  ; + Quit → the exit-2 halt that left the staged setup.exe un-deleted.
++  ; Letting the probe stand would loop 40*250ms waiting for the chain to
++  ; exit (it won't - it's waiting for THIS installer), then SetErrorLevel 2
++  ; + Quit -> the exit-2 halt that left the staged setup.exe un-deleted.
+   ; Override R0 to "not found" (InstallerFindProcess: 0=found, >0=not-found,
+   ; <0=error) so every branch below falls through and the install proceeds.
+-  ; NOTE: gated on ${Silent} alone (not isUpdated) — electron-builder's NSIS
++  ; NOTE: gated on ${Silent} alone (not isUpdated) - electron-builder's NSIS
+   ; template never injects a !define for isUpdated, so ${isUpdated} resolves
+   ; to an empty/false condition and the original gate never fired. A silent
+   ; install is unambiguously the upgrade-chain path (a user double-clicking
 @@ -216,6 +216,37 @@ ManifestDPIAware true
      SetErrorLevel 2
      Quit
@@ -407,12 +430,12 @@ index 14a32e5c..f9d8aa88 100644
 +  ; cutting alpha.40: probe green, swap red). Sweep the directory and
 +  ; terminate what the probe cannot see. INTERACTIVE ONLY: under /S
 +  ; the upgrade chain itself runs from $INSTDIR\AI Shell.exe waiting
-+  ; for THIS installer (the rev2 case) and must not be reaped — and
++  ; for THIS installer (the rev2 case) and must not be reaped - and
 +  ; the chain already killed the real app tree in its step 5, so a
 +  ; silent install never carries stragglers to begin with. Reaching
 +  ; here interactive means the main exe is not running (the probe
 +  ; above already halted that case), so the sweep only reaps headless
-+  ; leftovers of an app that is gone — no consent dialog owed. Bounded
++  ; leftovers of an app that is gone - no consent dialog owed. Bounded
 +  ; retry (40x250ms, the probe loop's own budget): children need a
 +  ; moment to release handles after TerminateProcess before the swap.
 +  ${IfNot} ${Silent}
