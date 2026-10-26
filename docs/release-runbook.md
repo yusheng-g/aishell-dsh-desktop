@@ -128,6 +128,19 @@ area. Re-running the build for the same version (sibling target,
 `--force`) re-reads the file — it is the authority, so edits land and
 deleting it removes the field.
 
+Coverage audit (the alpha.39 lesson, gate added 2026-10-26): the
+changelog is drafted from the git log at draft time, and later fixes can
+keep landing for hours after — alpha.39 shipped 62 commits on a 3-line
+changelog. The check gate (item 9b, fed the version by build/publish)
+now counts fix/feat commits since the last tag against the md's bullet
+count; a gap over 6 WARNs (never fails — same philosophy as the
+missing-md path: an emergency release is never blocked by copywriting).
+The warning is a reminder to re-read the span, not an equality demand:
+bullets legitimately merge several commits, and many fix(dset)/fix(verify)
+commits are chain-internal. One-unreleased-version discipline: the
+changelog directory holds the NEXT version's md only — a future
+version's md is authored when that version is actually next in line.
+
 Post-build spot checks (independent of the builder's own log): tarball
 `aishell-version` == V; asar manifest version == the official base
 `0.2.1-alpha.1` and NO `dshMandatoryUpdatePolicy` (D13 baseline);

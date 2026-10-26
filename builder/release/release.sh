@@ -364,6 +364,40 @@ cmd_check() {
     fail "9. spec two-copy sync DRIFTED — run builder/release/spec-sync.sh for the exact files; fix BOTH copies in one commit (AGENTS.md sync law)"
   fi
 
+  # 9b. Changelog coverage audit (2026-10-26, the alpha.39 lesson: 62 commits
+  #     shipped with a 3-line changelog because the draft was written hours
+  #     before later fixes landed and nobody re-counted). WARN, not FAIL —
+  #     the same philosophy as the missing-md path in writeFeed: copy gaps
+  #     are an information problem, an emergency release must never be
+  #     blocked by copywriting. The version comes from AISHELL_CHECK_VERSION
+  #     (build/publish set it for their gate calls; a bare `check` has no
+  #     version and the leg is skipped). Counting rules (deliberately loose
+  #     to avoid crying wolf): commits = fix/feat-prefixed since the LAST
+  #     TAG (the release span), bullets = that version's md lines; the
+  #     alarm fires only when commits exceed bullets by more than GAP (6).
+  #     A bullet may legitimately merge several commits (the six-fix
+  #     one-liner), and fix(dset)/fix(verify) commits are often
+  #     chain-internal with no user surface — the warning says
+  #     "user-visible-ish" and leaves the judgment to the operator, one
+  #     decision before publish.
+  if [ -n "${AISHELL_CHECK_VERSION:-}" ]; then
+    CHANGELOG_MD="$DIST_REPO/builder/release/changelog/$AISHELL_CHECK_VERSION.md"
+    last_tag="$(git -C "$DIST_REPO" tag --sort=-creatordate | head -1)"
+    cl_commits=0; cl_bullets=0
+    if [ -n "$last_tag" ]; then
+      cl_commits="$(git -C "$DIST_REPO" log --oneline "$last_tag..HEAD" 2>/dev/null | grep -cE '^[0-9a-f]{8} (fix|feat)\(' || true)"
+    fi
+    if [ -f "$CHANGELOG_MD" ]; then
+      cl_bullets="$(grep -c '^- ' "$CHANGELOG_MD" || true)"
+    fi
+    cl_gap=$(( cl_commits - cl_bullets ))
+    if [ "$cl_commits" -gt 0 ] && [ "$cl_gap" -gt 6 ]; then
+      warn "9b. changelog coverage: $cl_commits fix/feat commits since $last_tag but the $AISHELL_CHECK_VERSION changelog carries $cl_bullets bullets (gap $cl_gap) — review git log $last_tag..HEAD for user-visible changes the md misses (bullets may legitimately merge several commits; fix(dset)/fix(verify) are often chain-internal — operator judgment)"
+    else
+      pass "9b. changelog coverage: $cl_commits commits vs $cl_bullets bullets since $last_tag (within threshold or covered)"
+    fi
+  fi
+
   # 10. Plugins-repo team-line sync + pin freshness (the 0.0.6 incident,
   #     2026-10-20): the build machine's plugins checkout fetched only its
   #     origin (Web-Ton fork) while three commits — including the 0.0.6 bump
@@ -526,7 +560,7 @@ cmd_build() {
   # check-free on purpose: they build nothing here (the chain runs on the
   # target-arch machine, which runs its own build -> its own check).
   echo "== build: mandatory check gate =="
-  if ! bash "$SCRIPT_PATH" check --target "$TARGET"; then
+  if ! AISHELL_CHECK_VERSION="$V" bash "$SCRIPT_PATH" check --target "$TARGET"; then
     echo "STOPPED AT check (build precondition)" >&2
     return 1
   fi
@@ -912,7 +946,7 @@ cmd_publish() {
   # that window (someone else's mid-session upload). Fresh-at-the-door beats
   # fresh-an-hour-ago.
   echo "== publish: mandatory check gate =="
-  if ! bash "$SCRIPT_PATH" check --target "$TARGET"; then
+  if ! AISHELL_CHECK_VERSION="$V" bash "$SCRIPT_PATH" check --target "$TARGET"; then
     echo "STOPPED AT check (publish precondition) — nothing uploaded" >&2
     return 1
   fi

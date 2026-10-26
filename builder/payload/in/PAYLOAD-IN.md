@@ -17,7 +17,7 @@ external deps: `@modelcontextprotocol/server`, `adm-zip`, `jsonpath-plus`,
 from 2.0.0 are silent, so after regenerating the payload confirm the
 `@napi-rs/keyring` closure entry is 2.1.x, not the previous 2.0.0.
 
-The server pin is `0.0.4` (npm latest, the latest formal release; policy
+The server pin is `0.0.6` (npm latest formal release since 2026-10-21; the 0.0.5→0.0.6 hop keeps the lockstep devDependency `@modelcontextprotocol/node` at the matching version. policy
 decision 2026-10-15: pin the newest formal release even when the plugin
 does not use the new capabilities yet). What 0.0.1→0.0.4 changed: 0.0.2
 added a product-documentation pointer to the server instructions; 0.0.3
@@ -29,6 +29,15 @@ closure). The store-resolution requirement: the plugins repo's
 devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
+
+Current pin — the 0.0.7 line (team/main @ ad5487b, 2026-10-23, re-pinned from the Linux
+side during the changelog-gate task's chain check): two commits over the 3330ce3 0.0.6 line —
+6e582f5 (llm,base: gateway and feedback endpoints point at their published hosts) and
+3a30ed6 (errors: every host-side message in English) plus the ad5487b version bump.
+Gates on ad5487b: typecheck pass, 349 tests pass, check-packages 7/7 (all 0.0.7).
+Seven plugin tgzs re-cut at 0.0.7 (`pnpm -r --filter "./packages/*" pack`); the server
+tgz re-cut at 0.0.6 (`npm pack @huaweidevtools/mcp-huaweicloud-ops-deploy@0.0.6
+--ignore-scripts`, npm latest formal; keyring closure entry confirmed ^2.1.0).
 
 Current pin — the 0.0.6 line (yusheng-g/aishell-dsh-plugins main
 @ 3330ce3, 2026-10-20, packed for the 0.0.1-alpha.34 re-cut): three
@@ -287,14 +296,14 @@ to the OBS channel.
 
 | Package | Version | File |
 |---|---|---|
-| @huaweidevtools/aishell-dsh-base | 0.0.6 | huaweidevtools-aishell-dsh-base-0.0.6.tgz |
-| @huaweidevtools/aishell-dsh-brand | 0.0.6 | huaweidevtools-aishell-dsh-brand-0.0.6.tgz |
-| @huaweidevtools/aishell-dsh-client-credentials | 0.0.6 | huaweidevtools-aishell-dsh-client-credentials-0.0.6.tgz |
-| @huaweidevtools/aishell-dsh-credentials-store | 0.0.6 | huaweidevtools-aishell-dsh-credentials-store-0.0.6.tgz |
-| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.6 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.6.tgz |
-| @huaweidevtools/aishell-dsh-llm | 0.0.6 | huaweidevtools-aishell-dsh-llm-0.0.6.tgz |
-| @huaweidevtools/aishell-dsh-ops-deploy | 0.0.6 | huaweidevtools-aishell-dsh-ops-deploy-0.0.6.tgz |
-| @huaweidevtools/mcp-huaweicloud-ops-deploy | 0.0.5 | huaweidevtools-mcp-huaweicloud-ops-deploy-0.0.5.tgz |
+| @huaweidevtools/aishell-dsh-base | 0.0.7 | huaweidevtools-aishell-dsh-base-0.0.7.tgz |
+| @huaweidevtools/aishell-dsh-brand | 0.0.7 | huaweidevtools-aishell-dsh-brand-0.0.7.tgz |
+| @huaweidevtools/aishell-dsh-client-credentials | 0.0.7 | huaweidevtools-aishell-dsh-client-credentials-0.0.7.tgz |
+| @huaweidevtools/aishell-dsh-credentials-store | 0.0.7 | huaweidevtools-aishell-dsh-credentials-store-0.0.7.tgz |
+| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.7 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.7.tgz |
+| @huaweidevtools/aishell-dsh-llm | 0.0.7 | huaweidevtools-aishell-dsh-llm-0.0.7.tgz |
+| @huaweidevtools/aishell-dsh-ops-deploy | 0.0.7 | huaweidevtools-aishell-dsh-ops-deploy-0.0.7.tgz |
+| @huaweidevtools/mcp-huaweicloud-ops-deploy | 0.0.6 | huaweidevtools-mcp-huaweicloud-ops-deploy-0.0.6.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
 directory and update the table above. The server tgz comes from
