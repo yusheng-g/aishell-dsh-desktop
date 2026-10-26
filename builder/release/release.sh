@@ -385,7 +385,11 @@ cmd_check() {
     last_tag="$(git -C "$DIST_REPO" tag --sort=-creatordate | head -1)"
     cl_commits=0; cl_bullets=0
     if [ -n "$last_tag" ]; then
-      cl_commits="$(git -C "$DIST_REPO" log --oneline "$last_tag..HEAD" 2>/dev/null | grep -cE '^[0-9a-f]{8} (fix|feat)\(' || true)"
+      # {7,} not {8}: git abbreviates hashes per clone size (core.abbrev /
+      # auto-sizing) — the Windows twin found 7-hex clones where the fixed
+      # {8} counted ZERO of 11 real commits, silently killing the audit.
+      # {7,} matches both and cannot over-match (next char is a space).
+      cl_commits="$(git -C "$DIST_REPO" log --oneline "$last_tag..HEAD" 2>/dev/null | grep -cE '^[0-9a-f]{7,} (fix|feat)\(' || true)"
     fi
     if [ -f "$CHANGELOG_MD" ]; then
       cl_bullets="$(grep -c '^- ' "$CHANGELOG_MD" || true)"
