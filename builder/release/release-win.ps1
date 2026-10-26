@@ -175,6 +175,44 @@ function Invoke-Check {
     }
   }
 
+  # 9b. Changelog coverage audit (2026-10-26, the alpha.39 lesson: 62
+  #     commits shipped on a 3-line changelog because the draft was written
+  #     hours before the last fixes landed and nobody re-counted). The
+  #     Windows twin of release.sh item 9b. Only runs when the lane knows
+  #     the version: the all-lane gate (before build/battery) and publish's
+  #     fresh-at-the-door check set AISHELL_CHECK_VERSION; a bare check has
+  #     none and the leg is skipped. WARN, never FAIL — the same philosophy
+  #     as the Linux side: copy gaps are an information problem, an
+  #     emergency release is never blocked by copywriting. Counting rules
+  #     (deliberately loose to avoid crying wolf): commits = fix/feat-
+  #     prefixed since the LAST TAG, bullets = the version md's '- ' lines;
+  #     the alarm fires only when commits exceed bullets by more than 6.
+  #     A bullet may legitimately merge several commits, and fix(dset)/
+  #     fix(verify) commits are often chain-internal with no user surface —
+  #     the warning says so and leaves the judgment to the operator.
+  #     Regex note: {7,} not the Linux side's {8} — this clone abbreviates
+  #     oneline hashes to 7 chars (git scales abbrev with repo size); a
+  #     fixed {8} counted 0 of 11 real fix/feat commits in the live span.
+  if ($env:AISHELL_CHECK_VERSION) {
+    $auditV = $env:AISHELL_CHECK_VERSION
+    $md = Join-Path $DistRepo "builder\release\changelog\${auditV}.md"
+    $lastTag = git -C $DistRepo tag --sort=-creatordate | Select-Object -First 1
+    $commits = 0
+    if ($lastTag) {
+      $commits = @(git -C $DistRepo log --oneline "${lastTag}..HEAD" | Where-Object { $_ -match '^[0-9a-f]{7,} (fix|feat)\(' }).Count
+    }
+    $bullets = 0
+    if (Test-Path $md) {
+      $bullets = @(Get-Content $md -Encoding UTF8 | Where-Object { $_ -match '^- ' }).Count
+    }
+    $gap = $commits - $bullets
+    if ($commits -gt 0 -and $gap -gt 6) {
+      Warn "9b. changelog coverage: $commits fix/feat commits since $lastTag but the $auditV changelog carries $bullets bullets (gap $gap) — review git log ${lastTag}..HEAD for user-visible changes the md misses (bullets may legitimately merge several commits; fix(dset)/fix(verify) are often chain-internal — operator judgment)"
+    } else {
+      Pass "9b. changelog coverage: $commits commits vs $bullets bullets since $lastTag (within threshold or covered)"
+    }
+  }
+
   # 10. Release tag existence (law updated 2026-10-22): a version the other
   #     platform already released carries its tag — check FIRST, never re-push.
   if ($Version) {
@@ -356,7 +394,11 @@ function Invoke-Publish {
   $outDir = Join-Path $DistRepo "builder\out\$Version"
   $exe = Join-Path $outDir 'ai-shell-win-x64-setup.exe'
 
-  # Mandatory fresh-at-the-door check.
+  # Mandatory fresh-at-the-door check. The version is fed via
+  # AISHELL_CHECK_VERSION (same env contract as the Linux release.sh gate
+  # calls) so the changelog coverage audit (check item 9b) runs at this
+  # door too; a bare `check` has no version and that leg skips.
+  $env:AISHELL_CHECK_VERSION = $Version
   Invoke-Check
   if ($script:CheckFails -gt 0) { throw 'publish precondition check failed — nothing uploaded' }
 
@@ -476,6 +518,10 @@ switch ($Command) {
   'battery' { Invoke-Battery }
   'publish' { Invoke-Publish }
   'all'     {
+    # Version-aware gate (release.sh twin): the lane knows the version it
+    # is about to build — feed it to check so the changelog coverage audit
+    # (item 9b) runs; a bare check has no version and that leg skips.
+    $env:AISHELL_CHECK_VERSION = $Version
     Invoke-Check; if ($script:CheckFails -gt 0) { throw 'STOPPED AT check' }
     Invoke-Build
     if (-not $SkipBattery) { Invoke-Battery }
