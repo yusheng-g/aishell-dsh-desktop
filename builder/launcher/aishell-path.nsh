@@ -1,18 +1,43 @@
 ; AI Shell: register the `aishell` command on the user PATH (per-user,
-; no elevation). Writes HKCU\Environment\Path, prepending
-; $INSTDIR\resources\runtime\cli\bin (where prepare-cli places aishell.cmd).
+; no elevation). Writes HKCU\Environment\Path, prepending an OUT-OF-INSTALL
+; shim directory (D12 rev5, 2026-10-26). The shim (aishell.cmd) lives at
+; $LOCALAPPDATA\Programs\aishell\bin\ and forwards to the real aishell.cmd
+; shipped inside $INSTDIR\resources\runtime\cli\bin\ (where prepare-cli
+; places it). PATH points at the shim dir, NOT the install dir.
+;
+; Why a shim outside the install dir (the cwd-lock incident,
+; docs/win-upgrade-cwd-lock-incident.md §2.2): the NSIS upgrade swaps the
+; install directory via MoveFileExW on the parent dir (dshPromoteDirectories).
+; Windows fails that rename (error 5 ACCESS_DENIED) when ANY subprocess holds
+; an open handle to a child of the renamed dir. External PATH-scanning
+; processes (VS Code caches every PATH entry's directory handle at startup)
+; therefore locked the install tree whenever PATH pointed inside it. Moving
+; the PATH entry outside the install tree (shim dir) means those scanners can
+; only ever hold the shim dir — the install tree's children stay free for the
+; swap. D21 rev4's InstallerTerminateDirectoryProcesses is complementary: it
+; reaps processes whose IMAGE is under the install dir; it cannot reap an
+; external process (VS Code's image lives in Program Files) that merely holds
+; a child-directory handle via PATH — only the shim eliminates that class.
 ;
 ; Design (aligns with Linux install.sh's ~/.local/bin prepend + the
 ; upstream command-path.ps1 registry approach):
 ;   - ReadRegStr/WriteRegStr go through the registry API directly, so
 ;     they are NOT capped by NSIS_MAX_STRLEN (1024) — user PATH can
 ;     exceed that. The upstream command-path.ps1 does the same.
-;   - Idempotent: if our directory is already on PATH, skip the write.
+;   - Idempotent: if the shim dir is already on PATH, skip the write.
 ;     The check is semicolon-aware and case-insensitive (NSIS string
 ;     compares are case-insensitive by default).
 ;   - An ownership marker (HKCU\Software\HuaweiCloudAIShell\Command\Directory)
 ;     records the exact directory we added, so uninstall removes only
 ;     that entry — not whatever happens to match today.
+;   - The shim file is independently guarded: if it already exists the
+;     install skips rewriting it. The shim forwards to a $INSTDIR-derived
+;     ABSOLUTE path expanded at install time, and the install root
+;     (%LOCALAPPDATA%\Programs\AI Shell) is path-stable across upgrades
+;     (NSIS installs the same dir name; the old one is renamed .old-{GUID}),
+;     so the shim's content is byte-stable across upgrades — a re-install
+;     over a live VS Code holding the shim dir handle never conflicts on
+;     the file write (it is skipped).
 ;   - WM_SETTINGCHANGE broadcast so new processes pick up the PATH;
 ;     already-running processes need a restart (Windows behavior).
 ;
@@ -24,7 +49,7 @@
 !ifndef AISHELL_PATH_NSH
 !define AISHELL_PATH_NSH
 
-; ---------- install: prepend the command directory to user PATH ----------
+; ---------- install: write the shim + prepend its dir to user PATH ----------
 !macro InstallAishellCommand
   Push $0
   Push $1
@@ -32,16 +57,44 @@
   Push $3
   Push $4
   Push $5
-  ; The command directory (same location prepare-cli places aishell.cmd).
-  StrCpy $0 "$INSTDIR\resources\runtime\cli\bin"
-  ; Read current user PATH (raw, not expanded).
+  Push $6
+  Push $7
+  Push $9
+  ; Shim directory OUTSIDE the install tree (so external PATH scanners
+  ; cannot lock any child of the install dir). Sibling of the AI Shell
+  ; install dir under %LOCALAPPDATA%\Programs, user-scope, no elevation.
+  StrCpy $0 "$LOCALAPPDATA\Programs\aishell\bin"
+  ; The real command the shim forwards to (prepare-cli ships it here).
+  ; Expanded at install time into an absolute path baked into the shim.
+  StrCpy $6 "$INSTDIR\resources\runtime\cli\bin\aishell.cmd"
+
+  ; --- shim file: ensure it exists (skip write if present) ---
+  ; The shim content is forward-stable across upgrades (install root path
+  ; is invariant), so rewriting it on every install would only risk a write
+  ; conflict with a handle-holding scanner. Guard with IfFileExists.
+  ${IfNot} ${FileExists} "$0\aishell.cmd"
+    CreateDirectory "$0"
+    ClearErrors
+    FileOpen $9 "$0\aishell.cmd" w
+    ${IfNot} ${Errors}
+      FileWrite $9 "@echo off$\r$\n"
+      ; $6 already holds the absolute real-cmd path (expanded above).
+      ; $\" = an embedded double-quote (NSIS escape); % has no special
+      ; meaning in NSIS string literals, so %* and %errorlevel% pass through.
+      FileWrite $9 "call $\"$6$\" %*$\r$\n"
+      FileWrite $9 "exit /b %errorlevel%$\r$\n"
+      FileClose $9
+    ${Else}
+      ; Best-effort: a failed shim write is non-fatal — the PATH entry is
+      ; still the right one and a future install retries. The real cmd
+      ; remains usable directly from its install-dir location.
+    ${EndIf}
+  ${EndIf}
+
+  ; --- PATH: prepend the shim dir if absent (idempotent) ---
   ReadRegStr $1 HKCU "Environment" "Path"
-  ; Idempotent check: is $0 already a semicolon-delimited segment of $1?
-  ; Wrap $1 in trailing ";" so a trailing or sole segment matches, then
-  ; search for "$0;". NSIS StrLen + manual substring loop (no StrFunc
-  ; dependency). NSIS string compares are case-insensitive.
-  StrCpy $2 "$1;"
-  StrCpy $3 ""          ; found flag
+  StrCpy $2 "$1;"          ; trailing ';' so a sole/trailing segment matches
+  StrCpy $3 ""             ; found flag
   StrLen $4 "$0;"
   StrLen $5 "$2"
   ${If} $5 >= $4
@@ -53,7 +106,6 @@
         ${ExitDo}
       ${EndIf}
       IntOp $R0 $R0 + 1
-      ; Stop when the remaining window is shorter than the needle.
       IntOp $R2 $5 - $R0
       ${If} $R2 < $4
         ${ExitDo}
@@ -68,6 +120,9 @@
   ${EndIf}
   ; Broadcast so new terminals/explorer pick up the changed PATH.
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=2000
+  Pop $9
+  Pop $7
+  Pop $6
   Pop $5
   Pop $4
   Pop $3
@@ -76,7 +131,7 @@
   Pop $0
 !macroend
 
-; ---------- uninstall: remove our directory from user PATH ----------
+; ---------- uninstall: remove our shim dir + its PATH entry ----------
 !macro un.RemoveAishellCommand
   Push $0
   Push $1
@@ -133,6 +188,9 @@
     ${If} $2 != "$1"
       WriteRegStr HKCU "Environment" "Path" "$2"
     ${EndIf}
+    ; Remove the shim file + its (now hopefully empty) directory.
+    Delete "$0\aishell.cmd"
+    RMDir "$0"
     ; Clean up our ownership marker.
     DeleteRegValue HKCU "Software\HuaweiCloudAIShell\Command" "Directory"
     DeleteRegKey /ifempty HKCU "Software\HuaweiCloudAIShell\Command"

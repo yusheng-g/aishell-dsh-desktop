@@ -15,7 +15,8 @@
 #   3 brand       — no "DeepSeek Harness" strings in lib/main.js (shell bundle only)
 #   4 compliance  — profile patch layer carries the three telemetry disables
 #   5 restore     — crash-recovery deselection auto-restored on relaunch
-#   6 aishell     — D12: aishell.cmd in install dir, PATH registered, --version runs, menu removed
+#   6 aishell     — D12: shim lane (shim dir on PATH + forwards to real cmd),
+#                   real aishell.cmd in install dir, --version runs via shim, menu removed
 #
 # Update scenario (-Update <standin-root>, mirrors verify.sh --update):
 #   U0 preserved-profile upgrade — seed with -Previous, install new on same HOME,
@@ -310,11 +311,19 @@ if (-not $reselected) { exit 1 }
 # --- 6 aishell command: D12 auto-install on PATH + menu removed --------------
 # D12 rev3 removes the "Manage dsh Command…" menu item on EVERY platform (the
 # dist installs the command itself: NSIS PATH entry on Windows, install.sh
-# symlink on Linux and macOS) and auto-installs the aishell command via NSIS:
-# aishell.cmd ships in resources/runtime/cli/bin/ and the install dir is prepended
-# to HKCU\Environment\Path. Checks mirror Linux verify.sh's aishell checks.
+# symlink on Linux and macOS) and auto-installs the aishell command via NSIS.
+# D12 rev5 (2026-10-26, the cwd-lock incident §2.2): PATH now points at an
+# OUT-OF-INSTALL shim directory ($LOCALAPPDATA\Programs\aishell\bin) whose
+# aishell.cmd forwards to the real aishell.cmd shipped in
+# resources/runtime/cli/bin. This keeps external PATH scanners (VS Code) from
+# locking any child of the install tree during the NSIS directory swap. Checks
+# mirror Linux verify.sh's aishell checks and assert the shim lane end-to-end.
 $cmdDir = Join-Path $installDir 'resources\runtime\cli\bin'
 $aishellCmd = Join-Path $cmdDir 'aishell.cmd'
+$shimDir = Join-Path $env:LOCALAPPDATA 'Programs\aishell\bin'
+$shimCmd = Join-Path $shimDir 'aishell.cmd'
+
+# Real aishell.cmd must ship inside the install tree (prepare-cli places it).
 $cmdPresent = Test-Path $aishellCmd
 Write-Check 'aishell: aishell.cmd in install dir' $cmdPresent $aishellCmd
 if (-not $cmdPresent) { exit 1 }
@@ -329,29 +338,42 @@ Write-Check 'aishell: cmd targets AI Shell.exe' $exeOk 'exe name in aishell.cmd'
 Write-Check 'aishell: cmd pins DSH_HOME' $homeOk 'DSH_HOME set in aishell.cmd'
 if (-not ($exeOk -and $homeOk)) { exit 1 }
 
-# PATH registration: HKCU\Environment\Path must contain the command dir.
-# ReadRegStr-equivalent: the registry value is REG_EXPAND_SZ or REG_SZ; PowerShell
-# expands it, but the raw install-dir path is present either way.
+# Shim lane (D12 rev5): the shim file exists and forwards to the real cmd.
+$shimPresent = Test-Path $shimCmd
+Write-Check 'aishell: shim file exists' $shimPresent $shimCmd
+if (-not $shimPresent) { exit 1 }
+$shimContent = Get-Content $shimCmd -Raw
+# The shim calls the real cmd with an absolute install-root path. Match the
+# call line loosely (the path is baked at install time from $INSTDIR).
+$shimForwardOk = $shimContent -match 'call\s+"[^"]*\\resources\\runtime\\cli\\bin\\aishell\.cmd"\s+%\*'
+Write-Check 'aishell: shim forwards to real cmd' $shimForwardOk 'shim calls install-dir aishell.cmd'
+if (-not $shimForwardOk) { exit 1 }
+
+# PATH registration: HKCU\Environment\Path must contain the SHIM dir (not the
+# install bin — rev5 moved it outside the install tree). ReadRegStr-equivalent:
+# the registry value is REG_EXPAND_SZ or REG_SZ; PowerShell expands it, but the
+# raw shim-dir path is present either way.
 $userPath = (Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path
-$pathOk = $userPath -and ($userPath -match [regex]::Escape($cmdDir))
-Write-Check 'aishell: install dir on user PATH' $pathOk "HKCU\Environment\Path contains $cmdDir"
+$pathOk = $userPath -and ($userPath -match [regex]::Escape($shimDir))
+Write-Check 'aishell: shim dir on user PATH' $pathOk "HKCU\Environment\Path contains $shimDir"
 if (-not $pathOk) { exit 1 }
 
-# Ownership marker (for clean uninstall): the NSIS macro records the exact dir.
+# Ownership marker (for clean uninstall): the NSIS macro records the shim dir.
 $marker = (Get-ItemProperty 'HKCU:\Software\HuaweiCloudAIShell\Command' -Name Directory -ErrorAction SilentlyContinue).Directory
-$markerOk = $marker -eq $cmdDir
+$markerOk = $marker -eq $shimDir
 Write-Check 'aishell: PATH ownership marker' $markerOk "HKCU\...\Command\Directory = $marker"
 if (-not $markerOk) { exit 1 }
 
 # aishell --version in a fresh process (the current PS session won't have the new
 # PATH until WM_SETTINGCHANGE is processed; launch a child that re-reads the reg).
+# Exercises the FULL shim lane: cmd resolution → shim → real cmd → exe.
 $verOut = & powershell -NoProfile -Command "
   `$p = (Get-ItemProperty HKCU:\Environment -Name Path).Path
   `$env:Path = `$p
   & 'aishell' --version 2>&1
 " 2>&1
 $verOk = $LASTEXITCODE -eq 0 -and $verOut
-Write-Check 'aishell: aishell --version runs' $verOk "output: $($verOut | Select-Object -First 1)"
+Write-Check 'aishell: aishell --version runs (via shim)' $verOk "output: $($verOut | Select-Object -First 1)"
 if (-not $verOk) { exit 1 }
 
 # Menu removed: no cliCommandMenu WIRING may survive in lib/main.js — D12 rev3
@@ -542,12 +564,14 @@ if ($Previous -and (Test-Path $Previous)) {
   # update-state must survive (NSIS cleans the install dir, NOT ~/.aishell).
   $u0state = Test-Path $stateDir
   Write-Check 'U0: update-state dir survived' $u0state $stateDir
-  # D12 PATH/marker idempotent reinstall.
-  $cmdDir = Join-Path $installDir 'resources\runtime\cli\bin'
-  $u0path = (Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path -match [regex]::Escape($cmdDir)
-  $u0marker = (Get-ItemProperty 'HKCU:\Software\HuaweiCloudAIShell\Command' -Name Directory -ErrorAction SilentlyContinue).Directory -eq $cmdDir
-  Write-Check 'U0: D12 PATH registration idempotent' $u0path $cmdDir
-  Write-Check 'U0: D12 ownership marker idempotent' $u0marker $cmdDir
+  # D12 PATH/marker idempotent reinstall (rev5: the PATH entry is the shim dir,
+  # outside the install tree — stable across the NSIS reinstall of the same
+  # install location, so both the PATH entry and the ownership marker survive).
+  $shimDir = Join-Path $env:LOCALAPPDATA 'Programs\aishell\bin'
+  $u0path = (Get-ItemProperty HKCU:\Environment -Name Path -ErrorAction SilentlyContinue).Path -match [regex]::Escape($shimDir)
+  $u0marker = (Get-ItemProperty 'HKCU:\Software\HuaweiCloudAIShell\Command' -Name Directory -ErrorAction SilentlyContinue).Directory -eq $shimDir
+  Write-Check 'U0: D12 PATH registration idempotent' $u0path $shimDir
+  Write-Check 'U0: D12 ownership marker idempotent' $u0marker $shimDir
   # Boot the new version — Host must reach ready (the upgrade didn't break it).
   $newProc = Start-Process -FilePath $exe -PassThru -WindowStyle Minimized
   $deadline = (Get-Date).AddSeconds(60)
