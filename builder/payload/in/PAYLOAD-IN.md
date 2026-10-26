@@ -30,6 +30,20 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
+Current pin — the 0.0.7 line RE-CUT (team/main @ ad5487b, 2026-10-26, mac side): the
+first 0.0.7 cut shipped STALE BUILD OUTPUT — `pnpm pack` ran without a preceding
+`pnpm build`, so the llm tgz's compiled `lib/index.js` still carried the pre-migration
+endpoint `api.aishell.openbuildlab.com` (404 since the gateway moved) while its src and
+version said 0.0.7 — the compiled artifact silently swallows the 404 and returns an empty
+model list (the alpha.40 field report: v40 installed, model catalog empty). The re-cut
+runs the full pack discipline: `pnpm build` (tsdown + tsc -b + aggregate) FIRST, gates on
+ad5487b re-verified (typecheck pass, 349 tests pass, check-packages 7/7), then
+`pnpm -r --filter "./packages/*" pack`. All seven plugin tgzs CHANGED content over the
+bad cut (llm carries `openai.aishell.openbuildlab.com` in lib/index.js:1661 — verified in
+the unpacked tarball); the server tgz stays 0.0.6 (untouched, sha 922de575…). Same
+commit, same version table — payload regeneration triggers on the pin drift gate (the
+in/ hashes no longer match the bad cut's manifest).
+
 Current pin — the 0.0.7 line (team/main @ ad5487b, 2026-10-23, re-pinned from the Linux
 side during the changelog-gate task's chain check): two commits over the 3330ce3 0.0.6 line —
 6e582f5 (llm,base: gateway and feedback endpoints point at their published hosts) and
