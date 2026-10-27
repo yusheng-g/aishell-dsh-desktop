@@ -1,14 +1,15 @@
 # aishell 身份链选型调研报告 —— 自建 IdP 与身份源接入
 
-> 版本:v1.0(2026-10-27)· 状态:定稿
-> 结论速览:**推荐以 Casdoor v4.24.0 作为 aishell 自建 IdP 的首选原型**,七个身份源中六个可作登录门,华为云 IAM 不是登录门而是联邦执行方向;WeLink 是唯一需要自写连接器的门,存在 Apache-2.0 的参考实现。
+> 版本:v1.1(2026-10-27)· 状态:定稿
+> 说明:本报告的 IdP 指 Identity Provider(身份提供商),非"内部开发者平台"(Backstage/Port 类)。调研范围:开源身份提供商选型 + 七个身份源的 OAuth2/OIDC 能力验证;架构与部署设计已移交后续任务(`10-27-identity-chain-design`),不在本报告范围。
+> 结论速览:**推荐以 Casdoor v4.24.0 作为 aishell 自建 IdP 的首选原型**,七个身份源中五个外部登录门(微信/飞书/GitCode/WeLink/企业 IdP)加自建 IdP 自身,华为云 IAM 不是登录门而是联邦执行方向;WeLink 是唯一需要自写连接器的门,存在 Apache-2.0 的参考实现。
 > 证据底座:6 份带完整抓取日志的研究文件(见附录 A),候选结论经正式 release tag(v4.24.0)复验;查不到证据的主张一律标注 UNVERIFIED。
 
 ---
 
 ## 1. 背景与问题
 
-战略文档《aishell 面向企业开发者场景的思考》指出:企业采购的开关不是"能操作云",而是三件事——**每次操作找得到具体的人(身份)、每一步留得下痕迹(审计)、密钥与数据不出边界**。落地到工程,第一块地基是身份链(IdP → 短期凭证 → 执行身份绑定 → 审计可关联)。
+战略文档[《aishell 面向企业开发者场景的思考》(v1)](aishell-strategy-v1.md)指出:企业采购的开关不是"能操作云",而是三件事——**每次操作找得到具体的人(身份)、每一步留得下痕迹(审计)、密钥与数据不出边界**。落地到工程,第一块地基是身份链(IdP → 短期凭证 → 执行身份绑定 → 审计可关联)。
 
 本调研回答两个问题:
 
@@ -27,7 +28,7 @@
 | 飞书 | ✅ | **七源中最标准**:文档原话"本接口实现遵循 RFC 6749,推荐使用标准 OAuth 客户端库",支持 PKCE;无 OIDC discovery(404 实测) | [获取授权码](https://open.feishu.cn/document/common-capabilities/sso/api/obtain-oauth-code) → [获取 user_access_token](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/get-user-access-token-v3) → [获取用户信息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/authen-v1/user_info/get);token 端点假请求返回标准 OAuth 错误(code 20063) |
 | GitCode | ✅ | 标准授权码流程 | [官方文档](https://docs.gitcode.com/docs/apis/oauth):`gitcode.com/oauth/authorize` + `/oauth/token` + `api.gitcode.com/api/v5/user`;token 端点活体 400"授权码错误";无 OIDC discovery(返回 SPA 壳页) |
 | WeLink | ✅ | 私有形态(类微信):JS SDK 扫码 → loginCode → 授权端点 → code → 后端 app ticket 换 userId | [WeLink 开放平台文档](https://open.welink.huaweicloud.com/docs/)(扫码登录第三方网站集成指导,企业内部应用目录);`login.welink.huaweicloud.com/sso/oauth2/sns_authorize` 实测 200(文档正文写的 `/connect/` 路径实测 404,**示例代码里的 `/sso/` 才是活路径**);无 OIDC discovery |
-| 企业 IdP | ✅ | 标准 OIDC 契约(discovery 暴露四端点)/ SAML 元数据 | [OIDC Discovery 规范](https://openid.net/specs/openid-connect-discovery-1_0.html);拿 Google 的 `/.well-known/openid-configuration` 实测验证了契约形态 |
+| 企业 IdP | ✅ | 标准 OIDC 契约(discovery 暴露四端点);SAML 侧为标准 IdP 元数据交换(未做探测验证) | [OIDC Discovery 规范](https://openid.net/specs/openid-connect-discovery-1_0.html);拿 Google 的 `/.well-known/openid-configuration` 实测验证了契约形态 |
 | **华为云 IAM** | ⚠️ **不是登录门** | 实测为 OpenStack Keystone v3(`iam.myhuaweicloud.com/v3` 返回 Keystone v3.6 版本文档);官方 Go SDK 的 150 个 API 路径中**无任何 `/oauth/authorize`**;它的角色是**联邦消费方**(验证外部 IdP 的 token)+ AK/SK 执行方 | SDK 源码 `iam_meta.go` 全量枚举;联邦端点 `/v3.0/OS-AUTH/id-token/tokens` 是消费外部 id_token |
 | aishell 自建 | — | 即选型决策本身,见下文 | — |
 
@@ -39,11 +40,11 @@
 
 候选范围:主流开源 IdP(Keycloak/Zitadel/authentik/Logto/Casdoor)加中文生态项目(MaxKey、ArkID)、GitHub topics(idp/oidc/identity)、best-of-digital-identity 排行榜、ory 家族;未被覆盖的区域见第 7 节未扫地图。
 
-### 3.2 对比矩阵(全部源码级验证,引用见附录 A 研究文件)
+### 3.1 对比矩阵(源码/官方文档级验证,引用见附录 A 研究文件)
 
 | 维度 | **Casdoor** | Keycloak | Zitadel | authentik | Logto | MaxKey |
 |---|---|---|---|---|---|---|
-| 星数(2026-10-26) | ~14.7k | ~37.5k | ~15.4k | ~26.1k | ~14.8k | ~2.0k |
+| 星数(2026-10-26 时点值) | ~14.7k | ~37.5k | ~15.4k | ~26.1k | ~14.8k | ~2.0k |
 | 许可证 | **Apache-2.0** | Apache-2.0 | **AGPL-3.0** | MIT 核心+企业收费 | MPL-2.0 | Apache-2.0 |
 | 微信/企微/飞书 内置 | **✅✅✅ 全一等公民** | ❌(仅三方插件) | ❌ | 仅微信 | ✅ | ✅ |
 | 钉钉/Gitee 内置 | ✅✅ | ❌ | ❌ | ❌ | 钉钉✅ | ✅✅ |
@@ -54,12 +55,13 @@
 | 部署形态 | **单 Go 二进制+SQLite 可选** | JVM+外置 DB | 单二进制+PG | Python+PG+Redis | Node+PG | Java/Spring+MySQL+Redis |
 | 自建 IdP 能力(发自家 OIDC token) | ✅ 完整 OP | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-### 3.3 淘汰理由速记
+### 3.2 淘汰理由速记
 
 - **Zitadel**:AGPL-3.0 传染风险,嵌入商用产品的法律包袱;零中国源。
 - **Keycloak**:内建社交登录仅 12 个欧美平台([官方文档](https://www.keycloak.org/docs/latest/server_admin/)零命中中国平台);JVM+外置 DB 是五个里最重的;审计默认关闭。
 - **authentik**:仅微信一等公民;谷歌/微软同步与增强审计是企业收费项;PG+Redis 双依赖。
 - **Logto**:登录门齐(微信/企微/飞书/钉钉都有连接器)但**无组织架构同步、无 LDAP**——审计墙的供血管道缺失;自写同步模块的工作量远大于收益。
+- **ory/kratos**:headless 身份服务、内建飞书/钉钉连接器(Apache-2.0),但无微信/企微/WeLink/Gitee,组织同步与本地账号目录形态也不满足联邦中枢的定位;保留其飞书连接器作参考。
 - **MaxKey(dromara,Apache-2.0)**:唯一 WeLink 原生(`AuthHuaweiWeLinkRequest.java`),但 Java 全家桶形态+~2k 社区,不适合作主选;**定位为 WeLink 连接器的源码级参考**。
 - **Dex/Pocket ID/OpenAM/ArkID/Goiabada 等**:Dex 无本地用户库(联邦壳)、Pocket ID 仅 Passkey、OpenAM 遗老(901★/许可证不明)、ArkID AGPL、Goiabada 204★——均不改变格局。
 
@@ -71,7 +73,7 @@
 
 四条核心理由,每条可溯源:
 
-1. **中国三大门全是一等公民**——微信/企微/飞书的连接器是源码内建(`idp/wechat.go`、`idp/wecom_internal.go`、`idp/lark.go`),不是三方插件。这是目标客户实际走的门。
+1. **中国三大门全是一等公民**——微信/企微/飞书的连接器是源码内建(`idp/wechat.go`、`idp/wecom_internal.go`、`idp/lark.go`),不是三方插件。**假设:目标客户的登录门以微信/企微/飞书为主**(依据待客户调研确认;aishell 处于华为云生态,华为系客户以 WeLink 为主要门的可能性不低——那将是权重重排的触发条件,见第 7 节翻案条件)。
 2. **许可证+形态最适合陪跑**:Apache-2.0 无传染;单 Go 二进制+SQLite 可选(README 原话"A single Go binary plus a database. No JVM, no operator, no cluster required.")——唯一能 plausible 嵌在 aishell 旁边的体量。
 3. **组织架构同步是审计墙的供血管道**:企微/飞书/钉钉 syncer 内建(`object/syncer_wecom.go` 等)——"人是哪个部门的、归谁管、离职了没"从这里来,权限判定与有意义审计记录的前提。
 4. **与 agent 生态同构**(详见第 5 节):它的 MCP 授权实现(OAuth 2.1+PKCE+RFC8414)与 MCP 官方规范同构,是现成的参考架构。
@@ -86,22 +88,32 @@
 
 ### 5.1 MCP 官方授权规范:agent 生态已经选定 OAuth 2.1
 
-MCP(Model Context Protocol)是当前 agent-工具互操作的事实标准。其[授权规范](https://modelcontextprotocol.io/specification/draft/basic/authorization)明确规定:HTTP 传输的 MCP 实现**必须**基于 OAuth 2.1([IETF draft-ietf-oauth-v2-1-13](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13))、授权码流程强制 PKCE、授权服务器元数据发现(RFC 8414)、动态客户端注册(RFC 7591)、资源指示器(RFC 8707)。**这与 Casdoor 实现的授权机制逐条对应**——不是巧合,是同一套标准。
+MCP(Model Context Protocol)是当前 agent-工具互操作的事实标准。其[授权规范](https://modelcontextprotocol.io/specification/draft/basic/authorization)声明基于以下规范构建:OAuth 2.1([IETF draft-ietf-oauth-v2-1-13](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13))、RFC 6750、RFC 8414、RFC 7591、RFC 8707、RFC 9728、RFC 9207、OIDC Discovery 1.0(规范原文逐条摘录见研究文件 verification-round.md)。
 
-含义:aishell 若把"给 agent 发短期窄权限凭证"作为身份链的一环,遵循 MCP 授权规范即自动与主流 agent 客户端生态兼容;Casdoor 的 OAuth 2.1 机制(DCR 端点 `/api/oauth/register`、PKCE 参数、JWKS)已在源码级验证。
+Casdoor 与该规范栈的对应关系(逐项标注验证状态):
+
+| 规范项 | Casdoor v4.24.0 | 验证状态 |
+|---|---|---|
+| OAuth 2.1 / PKCE | `code_challenge`/`code_challenge_method` 参数 | ✅ 源码级(casdoor-agent-claim.md) |
+| RFC 7591 DCR | `/api/oauth/register` 端点 | ✅ 源码级(同上) |
+| RFC 8707 资源指示器 | 实现于授权流程 | ✅ 源码级(同上) |
+| JWKS | `/.well-known/jwks` 路由 | ✅ 源码级(同上) |
+| RFC 8414 授权服务器元数据 | `/.well-known/oauth-authorization-server` 路由(`routers/router.go:414`,注释明写 RFC 8414);demo 实例活体探测返回合法元数据 JSON | ✅ 源码级+活体(verification-round.md 第五轮) |
+
+含义:aishell 若把"给 agent 发短期窄权限凭证"作为身份链的一环,遵循 MCP 授权规范即与主流 agent 客户端生态同栈;Casdoor 的对应机制已在源码级逐项验证。
 
 ### 5.2 "Agent-first IAM"是真实趋势,且有人已跑在前面
 
 - [Casdoor 仓库](https://github.com/casdoor/casdoor)(~14.7k★,Apache-2.0)自述"Agent-first IAM / LLM MCP & agent gateway"——**源码级查证为真**:内置 MCP 服务器(`/api/mcp`,把管理操作暴露为带 scope 门控的工具)、MCP 反向代理(每工具白名单+调用者凭证自动替换为上游 token)、agent 遥测摄入(OTLP)。它的 [MCP 安全文档](https://casdoor.ai/docs/llm/mcp-security/)几乎就是 aishell 身份链的蓝图("作为 OAuth 2.1 授权服务器守门 + 遥测后端记录发生了什么")。
-- [MCP 官方 servers 仓库](https://github.com/modelcontextprotocol/servers)(91.6k★)证明生态规模。
-- GitHub 搜索 "agent identity oauth MCP":第一名就是 Casdoor,其后 auth-agent("first OpenID Connect Provider for Agents")等新生项目——方向被生态确认,但 Casdoor 是唯一同时具备企业 IdP 完整能力的成熟实现。
-- headless 先例:[ory/kratos](https://github.com/ory/kratos)(~13.9k★)证明"API-first 身份服务"形态可行,它甚至内建了[飞书](https://raw.githubusercontent.com/ory/kratos/master/selfservice/strategy/oidc/provider_lark.go)与钉钉连接器(Apache-2.0,可作参考)。
+- [MCP 官方 servers 仓库](https://github.com/modelcontextprotocol/servers)(91,597★,2026-10-27 时点)证明生态规模。
+- GitHub 搜索 "agent identity oauth MCP"(服务端渲染结果):第一名是 Casdoor,其后是 theauth、grantex、descope-playwright-mcp-auth 等 agent 身份新生项目——方向被生态确认,但 Casdoor 是其中唯一同时具备企业 IdP 完整能力的实现。
+- headless 先例:[ory/kratos](https://github.com/ory/kratos)(~13.9k★)证明"API-first 身份服务"形态可行,它内建了[飞书](https://raw.githubusercontent.com/ory/kratos/master/selfservice/strategy/oidc/provider_lark.go)与钉钉连接器(Apache-2.0,可作参考)。
 
 **对 aishell 的定位启示**(继承自研究评估):Casdoor 的地盘是"授权服务器+工具门控",**不做执行治理**(沙箱、命令执行、会话记录)。aishell 的护城河在执行侧——两者互补大于竞争,但时间窗口真实存在。
 
 ### 5.3 企业侧参照
 
-- 微软 Entra Agent ID、Auth0 AI 等厂商页面本轮**不可达**(404/连接失败,已记录),无法引用——但从 MCP 规范与 Casdoor 路线已可确认"agent 身份治理"是企业 IAM 厂商的共同移动方向。
+- 微软 Entra Agent ID、Auth0 AI 的产品页在调研期间两次尝试均 404(抓取记录见 verification-round.md 第五轮),无法引用原话——"agent 身份治理是企业 IAM 厂商的共同移动方向"这一判断目前**仅有 MCP 规范与 Casdoor 路线两条独立证据**,厂商侧佐证 UNVERIFIED。
 - 传统企业门(AD/LDAP/SAML)在五个候选里全覆盖,Casdoor 另有 [SAML 双向](https://casdoor.ai/docs/how-to-connect/saml/overview/)与 [LDAP 同步+认证](https://casdoor.ai/docs/ldap/overview/)文档。
 
 ---
@@ -114,10 +126,10 @@ MCP(Model Context Protocol)是当前 agent-工具互操作的事实标准。其[
 | 企业 IdP | 内置通用 OIDC(自动 discovery)/SAML/LDAP | 零代码,每客户配置 |
 | 微信/企微 | 内置连接器+syncer | 零代码,平台注册应用 |
 | 钉钉/Gitee | 内置 | 零代码 |
-| GitCode | 通用 Custom OAuth 槽(端点已验证标准形态);或仿 `idp/gitee.go` 写薄连接器 | 小:配置为主 |
-| **WeLink** | **自写 `idp/welink.go`**(唯一缺口);参考 MaxKey 的 Apache-2.0 实现;路径用 `/sso/oauth2/sns_authorize` | 中:几百行 Go,可 fork 隔离或上游贡献 |
+| GitCode | 通用 Custom OAuth 槽(端点已验证标准形态);`api/v5/user` 响应形态进槽可能仍需薄适配(仿 `idp/gitee.go`) | 小:配置+可能一个薄模块 |
+| **WeLink** | **自写 `idp/welink.go`**(唯一缺口);参考 MaxKey 的 Apache-2.0 实现;路径用 `/sso/oauth2/sns_authorize` | 中:估几百行 Go,可 fork 隔离或上游贡献 |
 | 华为云 | **不作为登录门**:自建 IdP 联邦进 IAM(OIDC IdP 注册),执行用 STS/agency 临时凭证 | 架构级:身份链设计的核心环节 |
-| 华为云审计关联 | Casdoor Record.user ↔ aishell 执行日志 ↔ CloudTrail 的 join 键设计 | 设计任务待定 |
+| 华为云审计关联 | Casdoor Record.user ↔ aishell 执行日志 ↔ 华为云 Cloud Trace Service(CTS)的 join 键设计 | 设计任务待定 |
 
 ---
 
@@ -128,16 +140,31 @@ MCP(Model Context Protocol)是当前 agent-工具互操作的事实标准。其[
 3. **syncer 存在 ≠ 同步好用**:字段映射、分页、部门树折叠未实测,需拿真租户跑一个。
 4. **审计覆盖**:`logPostOnly` 是配置项(好消息),但读操作审计的完整语义(配置键名、默认值、扩展点)未追到底。
 5. **社区体量**:~14.7k★ vs Keycloak ~37.5k★;边界路径(SAML 互操作怪癖、LDAP 变体)成熟度未经本调研测试。
-6. **未扫区域**:Gitee 生态(API 对游客关墙)、商业方案(范围外)、ory Cloud 打包、Entra/Auth0 厂商页(调研期间不可达)。
+6. **安全态势**:GitHub 安全通告为零(不走 GitHub advisory 流程),但 NVD 收录 **29 条 CVE**(含 2025 年 critical 级 CVE-2025-4210;SQL 注入、任意文件读写、权限校验缺陷类),见 verification-round.md 第五轮。嵌入企业身份链前必须做一轮安全评审;SQLite 单机形态的适用边界(多副本需换 MySQL/PG+Redis)也需在设计任务里裁决。
+7. **未扫区域**:Gitee 生态(API 对游客关墙)、商业方案(范围外)、ory Cloud 打包、Entra/Auth0 厂商页(两次尝试 404)。
+
+**翻案条件**(什么证据出现时应重开选型):
+
+- WeLink 成为硬需求且自写连接器不可接受 → 重估 MaxKey(唯一 WeLink 原生,Apache-2.0)。
+- 客户调研发现目标客户以企业 IdP(AD/LDAP/SAML)为主、中国 IM 门占比低 → Keycloak/Logto 权重回升。
+- spike 阶段任一承重事实在真实环境失效(飞书登录、syncer、验签) → 回到对比矩阵重新裁决。
+
+**迁移预案**(结构性优点,说破):aishell 侧只依赖 OIDC 标准契约 + JWKS 验签 + webhook 审计回调(见第 4 节技术栈关系),理论上可换任何兼容 OP——**切换成本被标准契约封顶**,项目锁定风险敞口是"重新配置+重导账号数据",不是"重写集成"。
 
 ---
 
 ## 8. 建议的下一步
 
-1. **立身份链设计任务**(已建:`10-27-identity-chain-design`),第一个硬动作是真 spike:本地起 Casdoor v4.24.0 → 飞书真登录(accounts.* 家族)→ TS 拿真 token + JWKS 验签 → 跑一个真租户 syncer → 验 `logPostOnly`。
-2. spike 有外部依赖:**飞书自建应用的 app_id/secret**(需在开放平台注册);凭证到位前可先跑本地账号+JWKS 验签半段。
-3. WeLink 连接器的"现在写 vs 缓一缓"在设计任务里裁决(推荐:首发不带 WeLink,作为独立后续任务)。
-4. 决策记录需明确:**只用 Casdoor 的 OP 角色**(发 token+联邦),MCP 网关按需后置——aishell 自己的执行网关才是护城河。
+1. **立身份链设计任务**(已建:`10-27-identity-chain-design`),第一个硬动作是真 spike:本地起 Casdoor v4.24.0 → 飞书真登录(accounts.* 家族)→ TS 拿真 token + JWKS 验签 → 跑一个真租户 syncer → 验 `logPostOnly` → 加一条企业 IdP SAML/OIDC 互操作样本。
+2. **spike 通过/失败判据**(任一失败即回到对比矩阵重开选型):
+   - 飞书 `accounts.*` 家族用真 app_id 走通完整授权码流程,拿到可用 token;
+   - TS 侧 JWKS 验签真 id_token/access_token 通过;
+   - 真租户 syncer 部门树映射可用(字段、层级无结构性缺失);
+   - `logPostOnly` 语义确认(配置键名、默认值、读操作审计可达);
+   - 至少一个企业 IdP(真实或公开测试实例)SAML/OIDC 互操作登录成功。
+3. spike 有外部依赖:**飞书自建应用的 app_id/secret**(需在开放平台注册);凭证到位前可先跑本地账号+JWKS 验签半段。
+4. 设计任务必须先裁决的开放问题:**部署形态**(Casdoor 作为企业侧服务独立运营,还是随 aishell 打包交付——直接影响"单二进制+SQLite 适合陪跑"论证的适用场景)、目标客户身份源分布调研、WeLink 连接器"现在写 vs 缓一缓"(推荐:首发不带 WeLink,独立后续任务)、Casdoor 安全评审(CVE 史+部署形态加固)。
+5. 决策记录需明确:**只用 Casdoor 的 OP 角色**(发 token+联邦),MCP 网关按需后置——aishell 自己的执行网关才是护城河。
 
 ---
 
