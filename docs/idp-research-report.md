@@ -88,7 +88,7 @@
 
 ### 5.1 MCP 官方授权规范:agent 生态已经选定 OAuth 2.1
 
-MCP(Model Context Protocol)是当前 agent-工具互操作的事实标准。其[授权规范](https://modelcontextprotocol.io/specification/draft/basic/authorization)声明基于以下规范构建:OAuth 2.1([IETF draft-ietf-oauth-v2-1-13](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13))、RFC 6750、RFC 8414、RFC 7591、RFC 8707、RFC 9728、RFC 9207、OIDC Discovery 1.0(规范原文逐条摘录见研究文件 verification-round.md)。
+MCP(Model Context Protocol)是当前 agent-工具互操作的事实标准。其[授权规范](https://modelcontextprotocol.io/specification/draft/basic/authorization)声明基于以下规范构建:OAuth 2.1([IETF draft-ietf-oauth-v2-1-13](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-13))、RFC 6750、RFC 8414、RFC 7591、RFC 8707、RFC 9728、RFC 9207、OIDC Discovery 1.0(规范清单及抓取记录见研究文件 verification-round.md)。
 
 Casdoor 与该规范栈的对应关系(逐项标注验证状态):
 
@@ -140,7 +140,7 @@ Casdoor 与该规范栈的对应关系(逐项标注验证状态):
 3. **syncer 存在 ≠ 同步好用**:字段映射、分页、部门树折叠未实测,需拿真租户跑一个。
 4. **审计覆盖**:`logPostOnly` 是配置项(好消息),但读操作审计的完整语义(配置键名、默认值、扩展点)未追到底。
 5. **社区体量**:~14.7k★ vs Keycloak ~37.5k★;边界路径(SAML 互操作怪癖、LDAP 变体)成熟度未经本调研测试。
-6. **安全态势**:GitHub 安全通告为零(不走 GitHub advisory 流程),但 NVD 收录 **29 条 CVE**(含 2025 年 critical 级 CVE-2025-4210;SQL 注入、任意文件读写、权限校验缺陷类),见 verification-round.md 第五轮。嵌入企业身份链前必须做一轮安全评审;SQLite 单机形态的适用边界(多副本需换 MySQL/PG+Redis)也需在设计任务里裁决。
+6. **安全态势**:GitHub 安全通告为零(不走 GitHub advisory 流程),但 NVD 收录 **29 条 CVE**(含 2025 年 critical 级 CVE-2025-4210,SCIM 端点;SQL 注入、任意文件写入/删除、CSRF、XSS、权限校验缺陷类——逐条分类见 verification-round.md Round 5 addendum)。已分类样例的影响版本均 ≤1.811.0,**未触及 4.x 线**(v4.24.0 中招与否:样例层面无,但 29 条只核对了 10 条,余 19 条版本范围 UNVERIFIED——安全评审首查项)。同口径公平性:Keycloak/MaxKey 的 CVE 史未在本报告拉取对照(老牌 IAM 项目 CVE 史普遍更长,29 这个数字不构成 Casdoor 特有风险信号),一并留给安全评审。嵌入企业身份链前必须做一轮安全评审;SQLite 单机形态的适用边界(多副本需换 MySQL/PG+Redis)也需在设计任务里裁决。**运维/维护成本测算(TCO)显式留给设计任务**,不在本报告范围。
 7. **未扫区域**:Gitee 生态(API 对游客关墙)、商业方案(范围外)、ory Cloud 打包、Entra/Auth0 厂商页(两次尝试 404)。
 
 **翻案条件**(什么证据出现时应重开选型):
