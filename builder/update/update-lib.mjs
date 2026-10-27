@@ -278,3 +278,47 @@ export function isCacheFresh(fetchedAtWallMs, nowWallMs, ttlHours, cachedFeedVer
   }
   return nowWallMs - fetchedAtWallMs < ttlHours * 3600_000
 }
+
+// ---------- macOS relaunch helpers (darwin-install) ----------
+
+/**
+ * Environment keys that must NEVER reach the relaunched app. The updater
+ * runs under ELECTRON_RUN_AS_NODE=1 (the app's D15 spawn sets it so the
+ * Electron binary boots as node to execute this module), and macOS `open`
+ * passes its caller's environment through LaunchServices into the launched
+ * app — field-proven 2026-10-27 (alpha.39→40): the relaunched "AI Shell"
+ * booted as a bare node process (no Electron init, instant exit, no window,
+ * no crash report) and the app never came back. Same law as the Windows
+ * relay (aishell-upgrade.mjs RELAUNCH_ENV): the relaunch must not inherit
+ * the node-mode switch. The AISHELL_* pins ride the same scrub: they steer
+ * THIS module (state dir, dest dir, relaunch off, dialog locale) and would
+ * misdirect a real app's own update state if leaked into it.
+ */
+const RELAUNCH_ENV_STRIP = ['ELECTRON_RUN_AS_NODE', 'AISHELL_UPGRADE_LOCALE',
+  'AISHELL_MAC_RELAUNCH', 'AISHELL_MAC_DEST_DIR', 'AISHELL_STATE_DIR']
+
+/**
+ * Copy `env` without the updater-injected keys (see RELAUNCH_ENV_STRIP).
+ * Pure: the input object is never mutated.
+ * @param {object} env - A process.env-shaped object.
+ * @returns {object} A scrubbed copy.
+ */
+export function scrubRelaunchEnv(env) {
+  const copy = { ...env }
+  for (const key of RELAUNCH_ENV_STRIP) delete copy[key]
+  return copy
+}
+
+/**
+ * Does `lsappinfo info -only PID <name>` output report a live pid? The
+ * output shape is `"pid"=57350` on macOS 15 (lowercase — field-observed
+ * 2026-10-27) and `"PID"=…` / `PID=…` on older releases: match any case
+ * with optional quotes. The pre-fix code tested /PID=\d+/ case-sensitively
+ * and matched NONE of these shapes, so every relaunch verdict read "not
+ * confirmed" even on success — a broken gauge masking the real env leak.
+ * @param {string} output - lsappinfo stdout.
+ * @returns {boolean} True when a pid is reported.
+ */
+export function lsappinfoReportsPid(output) {
+  return /"?pid"?\s*=\s*\d+/i.test(output)
+}

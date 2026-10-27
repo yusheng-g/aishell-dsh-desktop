@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseFeed, isUpdateNewer, compareSemver, resolveTargetUrl, isCacheFresh, CACHE_TTL_NO_UPDATE_HOURS, CACHE_TTL_UPDATE_AVAILABLE_HOURS, FEED_FORMAT } from './update-lib.mjs'
+import { parseFeed, isUpdateNewer, compareSemver, resolveTargetUrl, isCacheFresh, scrubRelaunchEnv, lsappinfoReportsPid, CACHE_TTL_NO_UPDATE_HOURS, CACHE_TTL_UPDATE_AVAILABLE_HOURS, FEED_FORMAT } from './update-lib.mjs'
 
 const goodFeed = JSON.stringify({
   format: 1, channel: 'latest', version: '0.0.1-alpha.14', releasedAt: '2026-10-16T00:00:00Z',
@@ -186,4 +186,36 @@ test('parseFeed on a changelog-free feed is byte-equivalent to pre-change behavi
   assert.equal(r.available, true)
   assert.equal('changelog' in r.feed, false)
   assert.equal(r.feed.version, '0.0.1-alpha.14')
+})
+
+// ---------- macOS relaunch helpers (2026-10-27 no-relaunch incident) ----------
+
+test('scrubRelaunchEnv strips updater-injected vars, keeps the rest, never mutates input', () => {
+  const env = {
+    HOME: '/Users/x', PATH: '/usr/bin:/bin', USER: 'x',
+    DSH_TELEMETRY_DISABLED: '1', AISHELL_BUCKET_BASE: 'https://example.net/pkg',
+    ELECTRON_RUN_AS_NODE: '1', AISHELL_UPGRADE_LOCALE: 'zh',
+    AISHELL_MAC_RELAUNCH: '0', AISHELL_MAC_DEST_DIR: '/tmp/dest', AISHELL_STATE_DIR: '/tmp/state',
+  }
+  const scrubbed = scrubRelaunchEnv(env)
+  for (const key of ['ELECTRON_RUN_AS_NODE', 'AISHELL_UPGRADE_LOCALE', 'AISHELL_MAC_RELAUNCH', 'AISHELL_MAC_DEST_DIR', 'AISHELL_STATE_DIR']) {
+    assert.equal(scrubbed[key], undefined, `${key} must be stripped`)
+  }
+  // Everything else survives: product vars and user-set overrides are the
+  // relaunched app's legitimate environment.
+  assert.equal(scrubbed.HOME, '/Users/x')
+  assert.equal(scrubbed.DSH_TELEMETRY_DISABLED, '1')
+  assert.equal(scrubbed.AISHELL_BUCKET_BASE, 'https://example.net/pkg')
+  // Pure: the input is never mutated.
+  assert.equal(env.ELECTRON_RUN_AS_NODE, '1')
+})
+
+test('lsappinfoReportsPid matches every observed output shape (the old case-sensitive regex matched none)', () => {
+  // Regression: the pre-fix check /PID=\d+/ never matched any real output —
+  // every relaunch verdict read "not confirmed" even on success.
+  assert.equal(lsappinfoReportsPid('"pid"=57350'), true) // macOS 15, field-observed 2026-10-27
+  assert.equal(lsappinfoReportsPid('"PID"=123'), true)   // older releases
+  assert.equal(lsappinfoReportsPid('PID=123'), true)     // quote-less variant
+  assert.equal(lsappinfoReportsPid(''), false)           // app not running
+  assert.equal(lsappinfoReportsPid('lsappinfo: app not found'), false)
 })

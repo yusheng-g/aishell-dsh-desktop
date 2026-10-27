@@ -28,7 +28,7 @@ import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readFileS
 import { userInfo } from 'node:os'
 import { join, dirname, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseFeed, isUpdateNewer, resolveTargetUrl, isCacheFresh } from './update-lib.mjs'
+import { parseFeed, isUpdateNewer, resolveTargetUrl, isCacheFresh, scrubRelaunchEnv, lsappinfoReportsPid } from './update-lib.mjs'
 
 const DEFAULT_BUCKET_BASE = 'https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg'
 const CHECK_TIMEOUT_MS = 5000
@@ -423,7 +423,7 @@ async function cmdDarwinInstall(dmgPath, version, appPid) {
     spawnSync('osascript', ['-e', `display dialog "${escapeAppleScript(text)}" with title "AI Shell" buttons {"OK"} default button "OK"`], { stdio: 'ignore' })
     process.exit(1)
   }
-  const run = (file, args) => spawnSync(file, args, { encoding: 'utf8' })
+  const run = (file, args, options) => spawnSync(file, args, { encoding: 'utf8', ...options })
   const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 
   // 1. wait for the app to quit itself (clean quit: backend teardown takes
@@ -476,22 +476,38 @@ async function cmdDarwinInstall(dmgPath, version, appPid) {
   run('hdiutil', ['detach', mountPoint])
   rmSync(dmgPath, { force: true })
 
-  // 4. relaunch: `open` hands off to LaunchServices, but the dying
-  //    instance's single-instance lock can silently eat the launch (the
-  //    Linux chain's retry law) — verify via lsappinfo (GUI apps register
-  //    there; this RUN_AS_NODE module never does) and retry.
+  // 4. relaunch: `open` hands off to LaunchServices but PASSES THE CALLER'S
+  //    ENVIRONMENT to the launched app (field-proven 2026-10-27: the job
+  //    description carried ELECTRON_RUN_AS_NODE) — this updater runs in
+  //    node mode, so an unscrubbed env boots the new app as a bare node
+  //    process that exits instantly: the alpha.39→40 no-relaunch incident.
+  //    The dying instance's single-instance lock can also silently eat the
+  //    launch (the Linux chain's retry law) — verify via lsappinfo (GUI
+  //    apps register there; this RUN_AS_NODE module never does) and retry,
+  //    logging each miss (open status + raw probe output) so a failed
+  //    relaunch leaves a diagnosis, not silence.
+  let relaunched = true // only the retry loop below can falsify it
   if (process.env.AISHELL_MAC_RELAUNCH !== '0') {
+    const openEnv = scrubRelaunchEnv(process.env)
     for (let attempt = 1; attempt <= 3; attempt++) {
-      run('open', [join(destDir, 'AI Shell.app')])
+      const opened = run('open', [join(destDir, 'AI Shell.app')], { env: openEnv })
       await sleep(3000)
-      if (/PID=\d+/.test(run('lsappinfo', ['info', '-only', 'PID', 'AI Shell']).stdout ?? '')) break
+      const probe = run('lsappinfo', ['info', '-only', 'PID', 'AI Shell'])
+      if (lsappinfoReportsPid(probe.stdout ?? '')) { log('relaunch confirmed'); break }
+      log(`relaunch attempt ${attempt} not confirmed (open status ${opened.status ?? 'signal'}, lsappinfo ${JSON.stringify(probe.stdout ?? '')})`)
       if (attempt < 3) await sleep(2000)
-      else log('relaunch not confirmed — the user can open the app manually')
+      else {
+        relaunched = false
+        log('relaunch not confirmed — the user can open the app manually')
+      }
     }
   }
   log(`installed: ${version}`)
+  const doneText = relaunched
+    ? (zh ? `已升级到 ${version}，正在重新打开` : `Upgraded to ${version} — reopening`)
+    : (zh ? `已升级到 ${version}，请手动打开应用` : `Upgraded to ${version} — please open the app manually`)
   spawnSync('osascript', ['-e',
-    `display notification "${escapeAppleScript(zh ? `已升级到 ${version},正在重新打开` : `Upgraded to ${version} — reopening`)}" with title "AI Shell"`], { stdio: 'ignore' })
+    `display notification "${escapeAppleScript(doneText)}" with title "AI Shell"`], { stdio: 'ignore' })
   return 0
 }
 
