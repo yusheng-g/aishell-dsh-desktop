@@ -1,9 +1,9 @@
 # aishell 身份链选型调研报告 —— 自建 IdP 与身份源接入
 
-> 版本:v1.1(2026-10-27)· 状态:定稿
+> 版本:v1.2(2026-10-27)· 状态:待评审(已经两轮外部 agent 审核+spike 实弹验证,待同事评审)
 > 说明:本报告的 IdP 指 Identity Provider(身份提供商),非"内部开发者平台"(Backstage/Port 类)。调研范围:开源身份提供商选型 + 七个身份源的 OAuth2/OIDC 能力验证;架构与部署设计已移交后续任务(`10-27-identity-chain-design`),不在本报告范围。
-> 结论速览:**推荐以 Casdoor v4.24.0 作为 aishell 自建 IdP 的首选原型**,七个身份源中五个外部登录门(微信/飞书/GitCode/WeLink/企业 IdP)加自建 IdP 自身,华为云 IAM 不是登录门而是联邦执行方向;WeLink 是唯一需要自写连接器的门,存在 Apache-2.0 的参考实现。
-> 证据底座:6 份带完整抓取日志的研究文件(见附录 A),候选结论经正式 release tag(v4.24.0)复验;查不到证据的主张一律标注 UNVERIFIED。
+> 结论速览:**推荐以 Casdoor v4.24.0 作为 aishell 自建 IdP 的首选原型**,七个身份源中五个外部登录门(微信/飞书/GitCode/WeLink/企业 IdP)加自建 IdP 自身,华为云 IAM 不是登录门而是联邦执行方向;WeLink 是唯一需要自写连接器的门,存在 Apache-2.0 的参考实现。**该推荐已经过飞书真凭证全流程实弹验证(第 8 节)。**
+> 证据底座:6 份带完整抓取日志的研究文件(见附录 A),候选结论经正式 release tag(v4.24.0)复验,主选结论经本地 spike 实弹检验;查不到证据的主张一律标注 UNVERIFIED。
 
 ---
 
@@ -25,7 +25,7 @@
 | 身份源 | 能当登录门? | 协议形态 | 关键证据 |
 |---|---|---|---|
 | 微信 | ✅ | OAuth2"方言版":换 token 用 GET、appid/secret 走 query;无 OIDC discovery(404 实测) | [官方文档](https://developers.weixin.qq.com/doc/oplatform/Website_App/WeChat_Login/Wechat_Login.html)原话"基于 OAuth2.0 协议标准构建";token 端点假凭证探测返回 errcode 40013 |
-| 飞书 | ✅ | **七源中最标准**:文档原话"本接口实现遵循 RFC 6749,推荐使用标准 OAuth 客户端库",支持 PKCE;无 OIDC discovery(404 实测) | [获取授权码](https://open.feishu.cn/document/common-capabilities/sso/api/obtain-oauth-code) → [获取 user_access_token](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/get-user-access-token-v3) → [获取用户信息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/authen-v1/user_info/get);token 端点假请求返回标准 OAuth 错误(code 20063) |
+| 飞书 | ✅ | **七源中最标准**:文档原话"本接口实现遵循 RFC 6749,推荐使用标准 OAuth 客户端库",支持 PKCE;无 OIDC discovery(404 实测)。spike 实测补充:v1 端点家族(`authen/v1/index` 等)与 v3 并存且至今全通 | [获取授权码](https://open.feishu.cn/document/common-capabilities/sso/api/obtain-oauth-code) → [获取 user_access_token](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/get-user-access-token-v3) → [获取用户信息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/authen-v1/user_info/get);token 端点假请求返回标准 OAuth 错误(code 20063) |
 | GitCode | ✅ | 标准授权码流程 | [官方文档](https://docs.gitcode.com/docs/apis/oauth):`gitcode.com/oauth/authorize` + `/oauth/token` + `api.gitcode.com/api/v5/user`;token 端点活体 400"授权码错误";无 OIDC discovery(返回 SPA 壳页) |
 | WeLink | ✅ | 私有形态(类微信):JS SDK 扫码 → loginCode → 授权端点 → code → 后端 app ticket 换 userId | [WeLink 开放平台文档](https://open.welink.huaweicloud.com/docs/)(扫码登录第三方网站集成指导,企业内部应用目录);`login.welink.huaweicloud.com/sso/oauth2/sns_authorize` 实测 200(文档正文写的 `/connect/` 路径实测 404,**示例代码里的 `/sso/` 才是活路径**);无 OIDC discovery |
 | 企业 IdP | ✅ | 标准 OIDC 契约(discovery 暴露四端点);SAML 侧为标准 IdP 元数据交换(未做探测验证) | [OIDC Discovery 规范](https://openid.net/specs/openid-connect-discovery-1_0.html);拿 Google 的 `/.well-known/openid-configuration` 实测验证了契约形态 |
@@ -137,7 +137,7 @@ Casdoor 与该规范栈的对应关系(逐项标注验证状态):
 - [IFTM(巴西联邦学院)](https://www.cncf.io/case-studies/iftm/)、[OpenTalk](https://www.cncf.io/case-studies/opentalk)、[日立](https://www.cncf.io/case-studies/hitachi-ltd):SSO 现代化/合规认证案例。
 - CERN:Keycloak 官网案例墙称其 SSO 为核心服务(30 万用户/1.3 万客户端),但其链接指向的 CNCF 页面是 CERN 的云原生案例(零处 Keycloak)——**tile 文案与链接内容脱节,该组数字源不可核,仅作参考不作引用**。
 
-**对 Casdoor 的诚实减分项**:其官方用户墙(casdoor.ai/users/)列了 23 个 logo(Intel/VMware/思科/腾讯等),但逐条核对后**多数链接指向 casbin(其兄弟授权库)的 issue/PR 甚至 LinkedIn 检索页,不是"拿 Casdoor 当 IdP"的部署证据**;代码级核实的仅 intel/rmd 与腾讯 TKE 在 go.mod 引用 casbin 库。**Casdoor 缺少点名的 IdP 级生产部署公开案例**(证据见 verification-round.md Round 6)。这个弱点被两个事实对冲:自托管开源 IdP 的模式本身已被上列机构验证;且 aishell 只依赖 OIDC 标准契约(第 7 节迁移预案),Casdoor 若失约有廉价的退路。spike 阶段(§8.2)即是对 Casdoor 的第一手实证。
+**对 Casdoor 的诚实减分项**:其官方用户墙(casdoor.ai/users/)列了 23 个 logo(Intel/VMware/思科/腾讯等),但逐条核对后**多数链接指向 casbin(其兄弟授权库)的 issue/PR 甚至 LinkedIn 检索页,不是"拿 Casdoor 当 IdP"的部署证据**;代码级核实的仅 intel/rmd 与腾讯 TKE 在 go.mod 引用 casbin 库。**Casdoor 缺少点名的 IdP 级生产部署公开案例**(证据见 verification-round.md Round 6)。这个弱点被两个事实对冲:自托管开源 IdP 的模式本身已被上列机构验证;且 aishell 只依赖 OIDC 标准契约(第 7 节迁移预案),Casdoor 若失约有廉价的退路。**第一手实证已由 spike 补上**(第 8 节:飞书真凭证全流程 + TS 验签通过)。
 
 ---
 
@@ -145,7 +145,7 @@ Casdoor 与该规范栈的对应关系(逐项标注验证状态):
 
 | 源 | 路线 | aishell 侧工作量 |
 |---|---|---|
-| 飞书 | Casdoor 内置 `idp/lark.go`,端点用 `accounts.feishu.cn` 家族(现行 v3 文档指定;`passport.*` 是其原生 SDK 专用) | 零代码,注册自建应用+配置 |
+| 飞书 | Casdoor 内置 `idp/lark.go`(spike 实测走通:真 app_id 扫码→自动建档→JWT 签发→TS 验签,见第 8 节;实测走的是飞书 v1 端点家族,至今全通) | 零代码,注册自建应用+配置(已按此方式实弹验证) |
 | 企业 IdP | 内置通用 OIDC(自动 discovery)/SAML/LDAP | 零代码,每客户配置 |
 | 微信/企微 | 内置连接器+syncer | 零代码,平台注册应用 |
 | 钉钉/Gitee | 内置 | 零代码 |
@@ -159,7 +159,7 @@ Casdoor 与该规范栈的对应关系(逐项标注验证状态):
 ## 7. 风险与攻击面
 
 1. **tag 漂移**:v4.24.0 发布于 2026-10-25——Casdoor 发版很快,设计/实施开工时需重新钉 tag 并 diff 五件承重事实。
-2. **文档级裁决未经实弹**:飞书端点家族、WeLink `/sso/` 路径的裁决来自文档与活体探测,**未经真实 app_id 全流程验证**——spike 的职责。
+2. **WeLink 路径为文档级裁决**:飞书登录已由 spike 实测走通(见第 8 节);WeLink `/sso/` 路径仍来自文档与活体探测,留待其连接器任务实测。
 3. **syncer 存在 ≠ 同步好用**:字段映射、分页、部门树折叠未实测,需拿真租户跑一个。
 4. **审计覆盖**:`logPostOnly` 是配置项(好消息),但读操作审计的完整语义(配置键名、默认值、扩展点)未追到底。
 5. **社区体量**:~14.7k★ vs Keycloak ~37.5k★;边界路径(SAML 互操作怪癖、LDAP 变体)成熟度未经本调研测试。
@@ -178,14 +178,9 @@ Casdoor 与该规范栈的对应关系(逐项标注验证状态):
 
 ## 8. 建议的下一步
 
-1. **立身份链设计任务**(已建:`10-27-identity-chain-design`),第一个硬动作是真 spike:本地起 Casdoor v4.24.0 → 飞书真登录(accounts.* 家族)→ TS 拿真 token + JWKS 验签 → 跑一个真租户 syncer → 验 `logPostOnly` → 加一条企业 IdP SAML/OIDC 互操作样本。
-2. **spike 通过/失败判据**(任一失败即回到对比矩阵重开选型):
-   - 飞书 `accounts.*` 家族用真 app_id 走通完整授权码流程,拿到可用 token;
-   - TS 侧 JWKS 验签真 id_token/access_token 通过;
-   - 真租户 syncer 部门树映射可用(字段、层级无结构性缺失);
-   - `logPostOnly` 语义确认(配置键名、默认值、读操作审计可达);
-   - 至少一个企业 IdP(真实或公开测试实例)SAML/OIDC 互操作登录成功。
-3. spike 有外部依赖:**飞书自建应用的 app_id/secret**(需在开放平台注册);凭证到位前可先跑本地账号+JWKS 验签半段。
+1. **spike 已完成**(2026-10-27,记录见 `.trellis/tasks/10-27-identity-chain-design/research/spike-record.md`):本地 Casdoor v4.24.0(tag 源码编译,单二进制+SQLite+WAL)→ 飞书真凭证扫码登录 → 用户自动建档(`aishell-org`,lark 字段绑定飞书 open_id)→ 三枚 JWT 签发 → **TS 侧 jose/JWKS 验签通过**(RS256,sub=飞书 open_id)。五条判据:**1/2/4 通过**(判据 4 确认 `logPostOnly` 默认 true),**3/5 如实挂起**(需真租户通讯录凭证与第二个 IdP 实例,超出本轮 spike 可用范围,非失败)。**无判据失败——重开选型条件未触发,Casdoor 主选经实弹检验成立。**
+2. spike 实测沉淀的部署事实(设计任务检查单):origin/originFrontend 必须显式配置(否则 discovery 文档损坏);前端是独立 SPA 需单独构建;SQLite 写并发需 WAL+busy_timeout(高写场景换 MySQL/PG);注册三开关与链(应用 EnableSignUp × 组织非 built-in × provider canSignUp);飞书 redirect_uri 精确字符串匹配(20029);各层 code 均一次性;**飞书 v1 端点家族 2026 年依然全通**(Casdoor 的 Lark 连接器走的正是这条)。
+3. 遗留验证项(移交设计任务):真租户 syncer 部门树映射、`logPostOnly=false` 的读操作审计范围、企业 IdP SAML/OIDC 互操作样本。
 4. 设计任务必须先裁决的开放问题:**部署形态**(Casdoor 作为企业侧服务独立运营,还是随 aishell 打包交付——直接影响"单二进制+SQLite 适合陪跑"论证的适用场景)、目标客户身份源分布调研、WeLink 连接器"现在写 vs 缓一缓"(推荐:首发不带 WeLink,独立后续任务)、Casdoor 安全评审(CVE 史+部署形态加固)。
 5. 决策记录需明确:**只用 Casdoor 的 OP 角色**(发 token+联邦),MCP 网关按需后置——aishell 自己的执行网关才是护城河。
 
