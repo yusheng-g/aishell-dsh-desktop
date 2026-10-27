@@ -40,6 +40,18 @@
 
 候选范围:主流开源 IdP(Keycloak/Zitadel/authentik/Logto/Casdoor)加中文生态项目(MaxKey、ArkID)、GitHub topics(idp/oidc/identity)、best-of-digital-identity 排行榜、ory 家族;未被覆盖的区域见第 7 节未扫地图。
 
+### 3.0 先排除从零自研 IdP
+
+本报告的"自建"指**自托管**:自己运营、自己掌控数据与边界,但代码采用开源项目。**从零自己设计+实现一个 IdP 在第一步就被排除**,理由如下:
+
+- **正确性等级不同**:业务代码出错是某个功能坏;IdP 出错是所有人以所有人身份登录、伪造 token 验不出来。token 签发/密钥轮换/防重放是密码学级的正确性要求,由数十年沉淀的规范栈(RFC 6749/7519/7636/8414…)和大量实战修正支撑,自研等于重走一遍。
+- **零 CVE 不是奖状**:开源 IdP 的每条 CVE 都是一发真实打来、被发现、被修复的子弹——Casdoor 的 29 条 CVE 恰是 4.x 比 1.x 安全的原因。新写的安全代码"没有洞"的真相是**还没被打过**。
+- **主场错位**:token 签发是全世界最卷的赛道之一(Keycloak 37.5k★、MCP 官方规范直接钦定 OAuth 2.1 栈),自研是用一个团队的工时追全职团队+社区的战斗测试,追平时人家又跑远了。
+- **机会成本最致命**:aishell 的差异化地盘是"策略/审批/执行控制/验证/审计"治理内核(战略文档第 5 页)——市面上没人做好这个;同样火力砸进自研 IdP 是给开源世界当分母,砸进治理内核是修自己的护城河。
+- **自研的优点也如实列出**:代码完全自有(某些合规场景硬要求)、无上游依赖与升级节奏绑定、可以做任意深度定制。若未来出现这类硬合规需求,正确的重开条件是"合规明文要求代码自有",而不是"感觉更可控"。
+
+业界佐证:奥地利政府门户(200 万用户迁移)、日本制药企业(20 万医疗用户)、巴西联邦学院等——大规模机构全部选择自托管开源 IdP 而非自研(案例链接见 5.4 节)。
+
 ### 3.1 对比矩阵(源码/官方文档级验证,引用见附录 A 研究文件)
 
 | 维度 | **Casdoor** | Keycloak | Zitadel | authentik | Logto | MaxKey |
@@ -115,6 +127,17 @@ Casdoor 与该规范栈的对应关系(逐项标注验证状态):
 
 - 微软 Entra Agent ID、Auth0 AI 的产品页在调研期间两次尝试均 404(抓取记录见 verification-round.md 第五轮),无法引用原话——"agent 身份治理是企业 IAM 厂商的共同移动方向"这一判断目前**仅有 MCP 规范与 Casdoor 路线两条独立证据**,厂商侧佐证 UNVERIFIED。
 - 传统企业门(AD/LDAP/SAML)在五个候选里全覆盖,Casdoor 另有 [SAML 双向](https://casdoor.ai/docs/how-to-connect/saml/overview/)与 [LDAP 同步+认证](https://casdoor.ai/docs/ldap/overview/)文档。
+
+### 5.4 真实产品/机构的自托管案例
+
+"自托管开源 IdP"这个模式本身的业界实证——[Keycloak 官方案例墙](https://www.keycloak.org/case-studies),机构点名、量级明确、每条链到 CNCF 官方案例页(全部实测可达):
+
+- [奥地利政府企业服务门户(USP/BRZ)](https://www.cncf.io/case-studies/brz-migrated-the-austrian-business-service-portal-with-2m-users-to-keycloak/):**200 万用户**整体迁移到 Keycloak 的电子政务门户(案例正文 23 处 Keycloak 实述);
+- [日本某制药企业(Infosys 客户)](https://www.cncf.io/case-studies/infosys-ltd-client-5/):Azure 上自托管 Keycloak,**20 万医疗用户**统一认证;
+- [IFTM(巴西联邦学院)](https://www.cncf.io/case-studies/iftm/)、[OpenTalk](https://www.cncf.io/case-studies/opentalk)、[日立](https://www.cncf.io/case-studies/hitachi-ltd):SSO 现代化/合规认证案例。
+- CERN:Keycloak 官网案例墙称其 SSO 为核心服务(30 万用户/1.3 万客户端),但其链接指向的 CNCF 页面是 CERN 的云原生案例(零处 Keycloak)——**tile 文案与链接内容脱节,该组数字源不可核,仅作参考不作引用**。
+
+**对 Casdoor 的诚实减分项**:其官方用户墙(casdoor.ai/users/)列了 23 个 logo(Intel/VMware/思科/腾讯等),但逐条核对后**多数链接指向 casbin(其兄弟授权库)的 issue/PR 甚至 LinkedIn 检索页,不是"拿 Casdoor 当 IdP"的部署证据**;代码级核实的仅 intel/rmd 与腾讯 TKE 在 go.mod 引用 casbin 库。**Casdoor 缺少点名的 IdP 级生产部署公开案例**(证据见 verification-round.md Round 6)。这个弱点被两个事实对冲:自托管开源 IdP 的模式本身已被上列机构验证;且 aishell 只依赖 OIDC 标准契约(第 7 节迁移预案),Casdoor 若失约有廉价的退路。spike 阶段(§8.2)即是对 Casdoor 的第一手实证。
 
 ---
 
