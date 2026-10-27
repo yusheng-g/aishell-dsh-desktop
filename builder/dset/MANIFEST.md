@@ -3,6 +3,12 @@
 Base tag: `dsh-v0.2.1-rc.2` (687f282e8625c6b8d11ff58211a90524be2e4317)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
+Chain audit (fresh replay on the pinned tag, 2026-10-27, 20/20 patches):
+56 files changed, 1629 insertions(+), 212 deletions(-) — release.sh check
+item 5 reads the FIRST "files changed" line in this file; keep THIS line
+current with every patch-chain change (the historical audit records below
+keep their as-measured numbers and must not be edited).
+
 **D = 20** — five single-point patches (D1–D5), each independently rebasable and
 independently deletable when the official base absorbs the capability, plus fourteen
 later entries: D6, a permanent Windows branding patch that is never deleted (the
