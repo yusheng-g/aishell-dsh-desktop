@@ -178,7 +178,7 @@ Casdoor 与该规范栈的对应关系(逐项标注验证状态):
 
 ## 8. 建议的下一步
 
-1. **spike 已完成**(2026-10-27,记录见 `.trellis/tasks/10-27-identity-chain-design/research/spike-record.md`):本地 Casdoor v4.24.0(tag 源码编译,单二进制+SQLite+WAL)→ 飞书真凭证扫码登录 → 用户自动建档(`aishell-org`,lark 字段绑定飞书 open_id)→ 三枚 JWT 签发 → **TS 侧 jose/JWKS 验签通过**(RS256,sub=飞书 open_id)。五条判据:**1/2/4 通过**(判据 4 确认 `logPostOnly` 默认 true),**3/5 如实挂起**(需真租户通讯录凭证与第二个 IdP 实例,超出本轮 spike 可用范围,非失败)。**无判据失败——重开选型条件未触发,Casdoor 主选经实弹检验成立。**
+1. **spike 已完成**(2026-10-27,记录见 [research/idp-research/spike-record.md](research/idp-research/spike-record.md)):本地 Casdoor v4.24.0(tag 源码编译,单二进制+SQLite+WAL)→ 飞书真凭证扫码登录 → 用户自动建档(`aishell-org`,lark 字段绑定飞书 open_id)→ 三枚 JWT 签发 → **TS 侧 jose/JWKS 验签通过**(RS256,sub=飞书 open_id)。五条判据:**1/2/4 通过**(判据 4 确认 `logPostOnly` 默认 true),**3/5 如实挂起**(需真租户通讯录凭证与第二个 IdP 实例,超出本轮 spike 可用范围,非失败)。**无判据失败——重开选型条件未触发,Casdoor 主选经实弹检验成立。**
 2. spike 实测沉淀的部署事实(设计任务检查单):origin/originFrontend 必须显式配置(否则 discovery 文档损坏);前端是独立 SPA 需单独构建;SQLite 写并发需 WAL+busy_timeout(高写场景换 MySQL/PG);注册三开关与链(应用 EnableSignUp × 组织非 built-in × provider canSignUp);飞书 redirect_uri 精确字符串匹配(20029);各层 code 均一次性;**飞书 v1 端点家族 2026 年依然全通**(Casdoor 的 Lark 连接器走的正是这条)。
 3. 遗留验证项(移交设计任务):真租户 syncer 部门树映射、`logPostOnly=false` 的读操作审计范围、企业 IdP SAML/OIDC 互操作样本。
 4. 设计任务必须先裁决的开放问题:**部署形态**(Casdoor 作为企业侧服务独立运营,还是随 aishell 打包交付——直接影响"单二进制+SQLite 适合陪跑"论证的适用场景)、目标客户身份源分布调研、WeLink 连接器"现在写 vs 缓一缓"(推荐:首发不带 WeLink,独立后续任务)、Casdoor 安全评审(CVE 史+部署形态加固)。
@@ -188,7 +188,7 @@ Casdoor 与该规范栈的对应关系(逐项标注验证状态):
 
 ## 附录 A:证据文件清单(6 份,含完整抓取日志)
 
-存于 `.trellis/tasks/archive/2026-10/10-26-idp-research/research/`(本地):
+存于 [docs/research/idp-research/](research/idp-research/):
 
 | 文件 | 内容 | 抓取量 |
 |---|---|---|
