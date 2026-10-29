@@ -584,6 +584,35 @@ cmd_check() {
     [ "$stamp_bad" = 0 ] && pass "13. patch stamp: worktree .aishell-patch-stamp == current builder/dset/*.patch set ($(wc -l < "$stamp" | tr -d ' ') patches)"
   fi
 
+  # 14. Dist-repo unit tests (external-review finding 2026-10-29: the ACP
+  # row-surgery test shipped with no gate that ever runs it — the dist repo
+  # has no root package.json/vitest, so a .mjs test name nothing picks up
+  # would rot silently). Every self-asserting node test under
+  # builder/*/test-*.mjs runs here; a new test file joins the gate by
+  # naming convention alone. Platform-bound tests are skipped off-platform
+  # with a visible note (test-progress-window renders PowerShell and counts
+  # powershell processes — a Linux run is structurally red, not a signal).
+  local ut_fail=0
+  local ut_count=0
+  local ut_skip=0
+  for ut in "$DIST_REPO"/builder/*/test-*.mjs; do
+    [ -f "$ut" ] || continue
+    case "$(basename "$ut")" in
+      test-progress-window.mjs)
+        if [ "$(uname -s)" != "MINGW"* ] && [ "$(uname -s)" != "MSYS"* ] && [ "$(uname -s)" != "CYGWIN"* ]; then
+          ut_skip=$((ut_skip+1))
+          continue
+        fi
+        ;;
+    esac
+    ut_count=$((ut_count+1))
+    if ! env -u ELECTRON_RUN_AS_NODE node "$ut" >/dev/null 2>&1; then
+      fail "14. unit tests: $(basename "$ut") FAILED (run: node $ut)"
+      ut_fail=1
+    fi
+  done
+  [ "$ut_fail" = 0 ] && pass "14. unit tests: $ut_count test file(s) green, $ut_skip skipped (platform-bound)"
+
   echo "== check summary: $CHECK_FAILS failed =="
   [ "$CHECK_FAILS" = 0 ] || return 1
   return 0

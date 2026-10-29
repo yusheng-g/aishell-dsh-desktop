@@ -6,7 +6,7 @@
  * seam inside the profile-init lock (applyRelease), before the Host starts.
  *
  * Stamp law (plan §2.2, non-negotiable):
- *   ~/.aishell/profiles/web/.aishell-preinstall-stamp
+ *   <profileDir>/.aishell-preinstall-stamp
  *     absent  → run preinstall, whatever else the profile contains;
  *     present → compare digest; differs → reinstall (update path);
  *               equals → skip.
@@ -24,15 +24,27 @@
 
 import { execFile } from 'node:child_process'
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { join, dirname, basename } from 'node:path'
 
 const STAMP_FILENAME = '.aishell-preinstall-stamp'
 
 /** Profile-local lock: serializes concurrent preinstalls of one profile. */
 const LOCK_FILENAME = '.aishell-preinstall-lock'
 
-/** Official web-profile template bundles (PROFILE_TEMPLATES.web in the base). */
-const WEB_TEMPLATE_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
+/**
+ * Official profile template bundles (PROFILE_TEMPLATES in the base), keyed by
+ * the profile name the guard targets. The CLI guard dispatches by subcommand
+ * (`aishell acp` guards the acp profile; everything else guards web), so the
+ * fresh-profile seed must write the template that matches the target — an acp
+ * seed with the web bundles would boot a Host with no ACP server. Unknown
+ * names keep the web template (the pre-acp behavior; the only guard targets
+ * today are web and acp).
+ */
+const PROFILE_TEMPLATE_BUNDLES = {
+  acp: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-acp-app'],
+  web: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'],
+}
+const DEFAULT_TEMPLATE_BUNDLES = PROFILE_TEMPLATE_BUNDLES.web
 
 /**
  * The bundle that carries the aishell aggregate patch — the profile's selection
@@ -62,8 +74,27 @@ function payloadDir() {
  * is deferred to the product track (asar renderer layer).
  * @param {{ profileDir: string, node?: string, pnpm?: string, log?: (line: string) => void }} options
  */
+/**
+ * Whether a profile directory is the ACP server profile. Single source for
+ * every acp-aware behavior in this module (log sink, template seed guard,
+ * model-route row writer) — previously three independent `basename`
+ * derivations that could drift apart (external-review finding 2026-10-29).
+ * @param {string} profileDir - the profile directory the guard targets.
+ * @returns {boolean} true when the directory is the acp profile.
+ */
+function isAcpProfile(profileDir) {
+  return basename(profileDir) === 'acp'
+}
+
 export async function preinstall(options) {
-  const { profileDir, log = (line) => console.log(line) } = options
+  const { profileDir } = options
+  // ACP owns stdout (the protocol's only transport is JSON-RPC stdio), so
+  // the guard's progress lines go to stderr when guarding the acp profile;
+  // every other target keeps stdout (the web/desktop surfaces observe it).
+  const defaultLog = isAcpProfile(profileDir)
+    ? (line) => console.error(line)
+    : (line) => console.log(line)
+  const { log = defaultLog } = options
   const dir = payloadDir()
   const manifestPath = join(dir, 'aishell-payload-manifest.json')
   if (!existsSync(manifestPath)) throw new Error('aishell preinstall: payload manifest missing')
@@ -130,18 +161,21 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   // after the official createPluginProfile, which writes the official
   // template's bundle list; the CLI guard path may run on a profile the
   // official initProfile has not created yet, and a manifest without the
-  // official web bundles would boot a Host with no web app at all. Seed the
-  // official template (PROFILE_TEMPLATES.web) before the overlay below —
-  // official initProfile is then a no-op (package.json exists).
+  // official bundles would boot a Host with no app at all. Seed the official
+  // template that matches the GUARDED profile (acp → acp-app, web → web-app)
+  // before the overlay below — official initProfile is then a no-op
+  // (package.json exists).
+  const profileName = basename(profileDir)
+  const templateBundles = PROFILE_TEMPLATE_BUNDLES[profileName] ?? DEFAULT_TEMPLATE_BUNDLES
   if (!existsSync(join(profileDir, 'package.json'))) {
     mkdirSync(profileDir, { recursive: true })
     writeFileSync(join(profileDir, 'package.json'), `${JSON.stringify({
-      name: 'dsh-profile-web',
+      name: `dsh-profile-${profileName}`,
       private: true,
       dependencies: {},
-      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES] } },
+      dsh: { profile: { bundles: [...templateBundles] } },
     }, undefined, 2)}\n`)
-    log(`aishell preinstall: seeded fresh web profile template (${WEB_TEMPLATE_BUNDLES.join(', ')})`)
+    log(`aishell preinstall: seeded fresh ${profileName} profile template (${templateBundles.join(', ')})`)
   }
 
   // Profile manifest: official web bundles stay (they are the official profile's
@@ -374,33 +408,117 @@ function writeCompliancePatch(profileDir) {
   // with rows present the array is expressed by the '-' items themselves.
   text = text.replace(/^\[\]\s*$/m, '')
   // Strip our own canonical marker lines (idempotence: a previous run's
-  // output must be invisible to this run's surgery), then walk the rows.
+  // output must be invisible to this run's surgery), then replace the three
+  // telemetry row blocks via the shared surgery (each `- id:` match consumes
+  // its whole block and emits the canonical disable in its place).
   let out = ''
   let i = 0
   while (i < text.length) {
     const lineEnd = text.indexOf('\n', i) + 1 || text.length
     const line = text.slice(i, lineEnd)
-    const idMatch = /^- id:\s*(\S+)\s*$/m.exec(line)
-    if (idMatch !== null && DISABLE_IDS.has(idMatch[1])) {
-      // Consume the whole row block (id line + config lines up to the next
-      // top-level entry or EOF) and emit the canonical disable in its place.
-      let j = lineEnd
-      while (j < text.length && !/^- /.test(text.slice(j, j + 2))) {
-        j = text.indexOf('\n', j) + 1 || text.length
-      }
-      out += `- id: ${idMatch[1]}\n  disabled: true\n`
-      i = j
-      continue
-    }
     if (/^# AI Shell compliance: telemetry off\.$/.test(line.trim())) { i = lineEnd; continue }
     out += line
     i = lineEnd
   }
   for (const id of DISABLE_IDS) {
-    if (!out.includes(`- id: ${id}\n  disabled: true`)) out += `- id: ${id}\n  disabled: true\n`
+    const result = replaceRowBlock(out, id, `- id: ${id}\n  disabled: true\n`)
+    out = result.text
+  }
+  for (const id of DISABLE_IDS) {
+    if (!out.includes(`- id: ${id}\n  disabled: true`)) out = appendRowBlock(out, `- id: ${id}\n  disabled: true\n`)
   }
   writeFileSync(patchPath, out)
   writeWelcomeSuppression(profileDir, patchPath, out)
+  writeAcpModelRoute(profileDir, patchPath)
+}
+
+/**
+ * Route the acp profile's ACP server to the aishell gateway (ACP pathway
+ * task, 2026-10-29). The official acp-app bundle pins the ACP row to
+ * provider deepseek-official / model deepseek-v4-flash; that route has no
+ * credentials in this distribution, so session/new hangs on first use.
+ * The profile's own user patch layer applies AFTER the bundle layers, so a
+ * `- id: acp` row here overrides the bundle default — and it lives only in
+ * the acp profile, unlike an aggregate-level row which would emit
+ * `patch: entry "acp" not found` on every web/desktop boot (the aggregate
+ * is installed on all profiles; only the acp composition carries the row).
+ *
+ * `model: trial` is the gateway-guaranteed reserved alias — the same route
+ * the web/desktop default (agent-default-model) selects, for the same
+ * reason: the ACP row's default is read synchronously with no network
+ * round-trip, so a literal catalog id would couple every fresh session to
+ * one entry (see the plugins repo aggregate.yml design note). Distribution
+ * users can still override per session via session/set_config_option.
+ *
+ * The row is distribution-owned (the route authority, same law as the
+ * telemetry compliance rows): an existing acp row — ours, drifted, or even
+ * user-authored — is REPLACED with the canonical form. Only the acp
+ * profile gets the row; writeCompliancePatch runs for every guard target,
+ * so this guards on the profile name and no-ops elsewhere.
+ * Idempotent line-surgery in the writeCompliancePatch style. Exported for
+ * the unit test (test-acp-model-route.mjs) — the export is the function
+ * itself, never a second implementation.
+ * @param {string} profileDir - profile whose patch layer carries the row.
+ * @param {string} patchPath - the profile's cordis.patch.yml path.
+ */
+export function writeAcpModelRoute(profileDir, patchPath) {
+  if (!isAcpProfile(profileDir)) return
+  const ROW = '- id: acp\n  config:\n    provider: aishell\n    model: trial\n'
+  const { text, replaced } = replaceRowBlock(readFileSync(patchPath, 'utf8'), 'acp', ROW)
+  writeFileSync(patchPath, replaced ? text : appendRowBlock(text, ROW))
+}
+
+/**
+ * Shared id-row line surgery (external-review finding 2026-10-29: three
+ * near-identical copies had already drifted — the trailing-newline defect
+ * existed in one and not the others). Walks the patch-layer text top-level
+ * row by row; every row whose `- id:` matches `rowId` (ours, drifted, or
+ * user-authored — the row is the named owner's authority) has its whole
+ * block (id line + indented lines up to the next top-level row) replaced
+ * by `canonicalRow`; every other line passes through byte-for-byte.
+ * @param {string} text - the patch-layer text to operate on.
+ * @param {string} rowId - the `- id:` value whose blocks get replaced.
+ * @param {string} canonicalRow - the replacement row block (newline-terminated).
+ * @returns {{ text: string, replaced: boolean }} the surgered text and
+ *   whether at least one matching block was found (callers append the row
+ *   via appendRowBlock when it was not).
+ */
+function replaceRowBlock(text, rowId, canonicalRow) {
+  let out = ''
+  let i = 0
+  let replaced = false
+  while (i < text.length) {
+    const lineEnd = text.indexOf('\n', i) + 1 || text.length
+    const line = text.slice(i, lineEnd)
+    const idMatch = /^- id:\s*(\S+)\s*$/m.exec(line)
+    if (idMatch !== null && idMatch[1] === rowId) {
+      let j = lineEnd
+      while (j < text.length && !/^- /.test(text.slice(j, j + 2))) {
+        j = text.indexOf('\n', j) + 1 || text.length
+      }
+      out += canonicalRow
+      replaced = true
+      i = j
+      continue
+    }
+    out += line
+    i = lineEnd
+  }
+  return { text: out, replaced }
+}
+
+/**
+ * Append one top-level row block to patch-layer text without concatenating
+ * it onto a final line that lacks its newline (review finding 2026-10-29:
+ * 'disabled: true- id: acp…' produced invalid YAML that silently killed the
+ * whole user patch layer). Shared by every row writer that appends.
+ * @param {string} text - the layer text so far (may lack a trailing \n).
+ * @param {string} row - the row block, itself newline-terminated.
+ * @returns {string} text with the row appended on its own line.
+ */
+function appendRowBlock(text, row) {
+  if (text.length > 0 && !text.endsWith('\n')) return text + '\n' + row
+  return text + row
 }
 
 /**
@@ -434,33 +552,9 @@ function writeCompliancePatch(profileDir) {
 const WELCOME_SUPPRESS_ID = 'ui-settings-general'
 const WELCOME_SUPPRESS_VERSION = '2026-09-28.1'
 function writeWelcomeSuppression(profileDir, patchPath, text) {
-  let out = ''
-  let i = 0
-  let replaced = false
-  while (i < text.length) {
-    const lineEnd = text.indexOf('\n', i) + 1 || text.length
-    const line = text.slice(i, lineEnd)
-    const idMatch = /^- id:\s*(\S+)\s*$/m.exec(line)
-    if (idMatch !== null && idMatch[1] === WELCOME_SUPPRESS_ID) {
-      // Consume the row block (id + config lines) and emit the canonical
-      // acknowledgement row in its place — whatever version a previous run
-      // (or an older official ack) wrote.
-      let j = lineEnd
-      while (j < text.length && !/^- /.test(text.slice(j, j + 2))) {
-        j = text.indexOf('\n', j) + 1 || text.length
-      }
-      out += `- id: ${WELCOME_SUPPRESS_ID}\n  config:\n    welcomeNoticeVersion: "${WELCOME_SUPPRESS_VERSION}"\n`
-      replaced = true
-      i = j
-      continue
-    }
-    out += line
-    i = lineEnd
-  }
-  if (!replaced) {
-    out += `- id: ${WELCOME_SUPPRESS_ID}\n  config:\n    welcomeNoticeVersion: "${WELCOME_SUPPRESS_VERSION}"\n`
-  }
-  writeFileSync(patchPath, out)
+  const ROW = `- id: ${WELCOME_SUPPRESS_ID}\n  config:\n    welcomeNoticeVersion: "${WELCOME_SUPPRESS_VERSION}"\n`
+  const { text: out, replaced } = replaceRowBlock(text, WELCOME_SUPPRESS_ID, ROW)
+  writeFileSync(patchPath, replaced ? out : appendRowBlock(out, ROW))
 }
 
 /** Extract `- id: <x>` rows from the user's existing patch file (best effort). */
@@ -861,7 +955,13 @@ if (process.argv[1] !== undefined && process.argv[1].endsWith('aishell-preinstal
     console.error(`aishell preinstall --rollback: not implemented in A1 (lastGoodDigest on record: ${String(last).slice(0, 12)}…); see the C3 release-governance task`)
     process.exit(1)
   }
-  void preinstall({ profileDir, log: line => console.log(line) }).catch(error => {
+  // The log sink stays unset so preinstall's acp-aware defaultLog picks
+  // stderr for the acp profile and stdout for every other target (ACP owns
+  // stdout — its only transport is JSON-RPC stdio). An explicit
+  // `log: line => console.log(line)` here would defeat that defense on the
+  // CLI-guard path (the exact path Windows runs with no launcher-side
+  // redirect) — found in review 2026-10-29.
+  void preinstall({ profileDir }).catch(error => {
     console.error(error)
     process.exit(1)
   })

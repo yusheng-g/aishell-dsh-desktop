@@ -81,6 +81,20 @@ bad()  { FAIL=$((FAIL+1)); note "FAIL: $*"; }
 mkdir -p "$HOME_DIR/.config"
 echo 'XDG_DOCUMENTS_DIR="$HOME/Documents"' > "$HOME_DIR/.config/user-dirs.dirs"
 
+# Preflight (2026-10-29, user-approved): hard battery dependencies fail AT
+# THE DOOR, loud, before any leg runs — not ~20 minutes in. python-xlib is
+# the close-quits leg's delivery mechanism (WM_DELETE_WINDOW); without it
+# that leg cannot run, and this script's close section historically FAILED
+# late with a not-run notice (the alpha.40 field run). release.sh check
+# item 7 gates the same thing on release machines; this covers any host
+# running the battery directly. Install per builder/BUILD-LINUX.md:
+#   pip3 install --break-system-packages python-xlib
+if ! python3 -c 'import Xlib' 2>/dev/null; then
+  echo "verify: python3 cannot import Xlib — the close-quits leg cannot run" >&2
+  echo "verify: install per builder/BUILD-LINUX.md (pip3 install --break-system-packages python-xlib)" >&2
+  exit 1
+fi
+
 launch() { launch_app "$APP"; }
 launch_app() {
   local app="$1"
@@ -181,13 +195,34 @@ for entry in "$PROFILE/node_modules/@huaweidevtools"/*/package.json; do
   # Plain Node cannot resolve the materialized official-tree packages the way
   # the Host does; put the tree on NODE_PATH so peer/official-domain imports
   # resolve the same way the profile's hoisted layout serves them.
+  # Node version pin (2026-10-29, VM field run): the probe must run on the
+  # ARTIFACT's packaged Node (primary-runtime, v24), not the machine's PATH
+  # node — mcp-huaweicloud-ops-deploy's dist uses `import ... with { type:
+  # "json" }` (Node 20.10+ syntax) and a v18 system node fails the import
+  # with a SyntaxError, redding the battery on a healthy artifact. The
+  # packaged binary already carries ELECTRON_RUN_AS_NODE semantics of its
+  # own (it IS the plain node dist), so env -u stays.
+  # Fallback discipline (external-review finding 2026-10-29): `VNODE="$(command
+  # -v node)"` under set -e would kill the whole battery SILENTLY when both
+  # the packaged binary and PATH node are missing (command -v exits 1 with
+  # empty output — the assignment aborts, zero FAIL lines: the silent-death
+  # class). Detect with if-condition instead, and fail LOUD at the door.
+  VNODE="$APP/resources/runtime/primary-runtime/dependencies/node/bin/node"
+  if [ ! -x "$VNODE" ]; then
+    if command -v node >/dev/null 2>&1; then
+      VNODE="$(command -v node)"
+    else
+      bad "activation: no usable node (packaged runtime missing, PATH node missing) — cannot run import probes"
+      break
+    fi
+  fi
   TREE="$HOME_DIR/.aishell/.official-tree"
   TREES=""
   for vdir in "$TREE"/*/node_modules; do [ -d "$vdir" ] && TREES="$TREES:$vdir"; done
-  if env -u ELECTRON_RUN_AS_NODE NODE_PATH="${TREES#:}" node "$probe" >/dev/null 2>&1; then
+  if env -u ELECTRON_RUN_AS_NODE NODE_PATH="${TREES#:}" "$VNODE" "$probe" >/dev/null 2>&1; then
     :
   else
-    err="$(env -u ELECTRON_RUN_AS_NODE NODE_PATH="${TREES#:}" node "$probe" 2>&1 | head -1 || true)"
+    err="$(env -u ELECTRON_RUN_AS_NODE NODE_PATH="${TREES#:}" "$VNODE" "$probe" 2>&1 | head -1 || true)"
     ACT_FAIL="$ACT_FAIL ${pkg_dir##*/} ($err)"
   fi
   rm -f "$probe"
@@ -692,6 +727,107 @@ s.bind(('127.0.0.1', 3080)); s.listen(1); time.sleep(300)
   kill "$PORT_SQUATTER" 2>/dev/null || true
   pkill -f "aishell web --no-open" 2>/dev/null || true
   rm -f "$PORT_LOG"
+
+  # V-acp (ACP pathway task, 2026-10-29): `aishell acp` boots the ACP server
+  # with the Huawei Cloud route. Four assertions, same artifact and home as
+  # the cli legs above:
+  #   (a) the guard seeded profiles/acp with the official acp template +
+  #       the plugin set + stamp (guard dispatched by subcommand);
+  #   (b) the profile patch layer carries the aishell model-route row and
+  #       the composed config overrides the official deepseek-official
+  #       default — the silent-skip trap (a row that misses only warns)
+  #       is closed by direct observation of the composed tree;
+  #   (c) the ACP initialize handshake answers over stdio (protocol-level
+  #       proof) with stdout carrying ONLY protocol traffic (the guard's
+  #       progress lines went to stderr);
+  #   (d) the web profile never gained an acp row (the aggregate-free
+  #       noise law: no `entry "acp" not found` warning on web boots).
+  ACP_PROFILE="$HOME_DIR/.aishell/profiles/acp"
+  ACP_HANDSHAKE="$(mktemp /tmp/aishell-verify-acp-XXXXXX)"
+  ACP_STDERR="$(mktemp /tmp/aishell-verify-acp-err-XXXXXX)"
+  ( printf '%s\n' \
+      '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false}}}}' \
+    ; sleep 30 ) | env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 150 "$FAKE_PATH/aishell" acp >"$ACP_HANDSHAKE" 2>"$ACP_STDERR" || true
+  if grep -q '"agentInfo"' "$ACP_HANDSHAKE"; then
+    ok "acp: initialize handshake answered (agentInfo present)"
+  else
+    bad "acp: no handshake answer (see $ACP_HANDSHAKE)"
+  fi
+  if grep -qE 'preinstall|aishell preinstall' "$ACP_HANDSHAKE"; then
+    bad "acp: guard progress leaked onto protocol stdout (see $ACP_HANDSHAKE)"
+  else
+    ok "acp: stdout carries protocol traffic only (guard output on stderr)"
+  fi
+  # Guard's own lines must be ON stderr (the captured channel) — the same
+  # discipline asserted for stdout, on the other end (external-review finding
+  # 2026-10-29: the capture was never looked at).
+  if [ -s "$ACP_STDERR" ] && grep -q 'aishell preinstall' "$ACP_STDERR"; then
+    ok "acp: guard progress present on stderr (captured channel)"
+  else
+    bad "acp: no guard lines on stderr either (guard may not have run)"
+  fi
+  # Protocol-purity regression leg WITHOUT the DSH_UPDATE_CHECK_OFF pin
+  # (external-review finding 2026-10-29): every other acp leg sets the
+  # escape, so the 5be870e0 fix (update check discarded on the acp branch)
+  # was never exercised. This leg lets the background check RUN (offline
+  # HOME, feed unreachable → the check silently fails — exactly the shape
+  # that must not leak a notice line onto stdout mid-stream) and asserts
+  # stdout still carries protocol only.
+  ACP_UNPINNED="$(mktemp /tmp/aishell-verify-acp-unpinned-XXXXXX)"
+  ( printf '%s\n' \
+      '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false}}}}' \
+    ; sleep 25 ) | env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" acp >"$ACP_UNPINNED" 2>/dev/null || true
+  if grep -q '"agentInfo"' "$ACP_UNPINNED" && ! grep -qE 'new version|aishell upgrade|preinstall' "$ACP_UNPINNED"; then
+    ok "acp: stdout protocol-clean with update check UNPINNED (no notice leak)"
+  else
+    bad "acp: unpinned run leaked non-protocol lines (see $ACP_UNPINNED)"
+  fi
+  rm -f "$ACP_UNPINNED"
+  ACP_BUNDLES="$(python3 -c "
+import json
+m = json.load(open('$ACP_PROFILE/package.json'))
+print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
+" 2>/dev/null || echo parse-error)"
+  if printf '%s' "$ACP_BUNDLES" | grep -qw '@deepseek-ai/dsh-acp-app' \
+    && printf '%s' "$ACP_BUNDLES" | grep -qw '@huaweidevtools/aishell-dsh-base' \
+    && [ -f "$ACP_PROFILE/.aishell-preinstall-stamp" ]; then
+    ok "acp: profile seeded with acp template + plugin set + stamp"
+  else
+    bad "acp: profile seed incomplete (bundles: $ACP_BUNDLES, stamp: $( [ -f "$ACP_PROFILE/.aishell-preinstall-stamp" ] && echo yes || echo no))"
+  fi
+  if grep -q -- '- id: acp' "$ACP_PROFILE/cordis.patch.yml" \
+    && grep -A3 -- '- id: acp' "$ACP_PROFILE/cordis.patch.yml" | grep -q 'provider: aishell'; then
+    ok "acp: model-route row present (provider aishell)"
+  else
+    bad "acp: model-route row missing from patch layer"
+  fi
+  ACP_DUMP="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" --profile acp --dump-config 2>&1 || true)"
+  # awk window: from the exact `- id: acp` row to the next top-level row —
+  # provider/model sit inside that block (grep -A4 windows drift when the
+  # inject list length changes between base versions).
+  ACP_ROUTE_BLOCK="$(printf '%s' "$ACP_DUMP" | awk '/^- id: acp$/{f=1} f&&/^- id:/&&!/^- id: acp$/{exit} f' )"
+  if printf '%s' "$ACP_ROUTE_BLOCK" | grep -q 'provider: aishell' \
+    && printf '%s' "$ACP_ROUTE_BLOCK" | grep -q 'model: trial'; then
+    ok "acp: composed config routes to aishell/trial (override landed)"
+  else
+    bad "acp: composed config still on the official default (route block: $(printf '%s' "$ACP_ROUTE_BLOCK" | tr '\n' ' ' | cut -c1-160))"
+  fi
+  WEB_DUMP="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" --profile web --dump-config 2>&1 || true)"
+  if printf '%s' "$WEB_DUMP" | grep -q 'entry "acp" not found'; then
+    bad "acp: web profile gained an acp-row warning (noise law broken)"
+  else
+    ok "acp: web profile unaffected (no acp-row warning on web boot)"
+  fi
+  # Re-run: the stamp law must hold for the acp guard too (second invocation
+  # skips, no reinstall churn). stdin closes immediately (</dev/null): the
+  # server exits on EOF; only the guard's stderr line matters here.
+  ACP_GUARD_AGAIN="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 150 "$FAKE_PATH/aishell" acp < /dev/null 2>&1 || true)"
+  if printf '%s' "$ACP_GUARD_AGAIN" | grep -q 'set intact, skipping'; then
+    ok "acp: guard re-run skips (stamp law holds)"
+  else
+    bad "acp: guard re-run did not skip (see stderr: $(printf '%s' "$ACP_GUARD_AGAIN" | tail -2))"
+  fi
+  rm -f "$ACP_HANDSHAKE" "$ACP_STDERR"
 
   # V-coexist (runtime, AC5): relaunch the desktop app, wait for its Host,
   # then drive a CLI invocation WHILE it is running — both must stay healthy.

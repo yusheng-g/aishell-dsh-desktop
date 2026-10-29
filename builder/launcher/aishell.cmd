@@ -39,10 +39,12 @@ rem      backend.stop) is the D14 menu hunk's job when spawned from the app;
 rem      the CLI path handles the interactive close-ask itself.
 rem
 rem Known limitation: the preinstall guard runs the same module the D5
-rem seam imports, but it boots the web profile only. A profile named by
-rem the user (e.g. `aishell tui`) is not preinstalled by this guard -
-rem only the web profile (the CLI's primary entry point) is. The Linux
-rem launcher has the same scope (it passes $web_profile to the guard).
+rem seam imports. It guards the profile the invocation boots: `aishell acp`
+rem guards the acp profile (ACP pathway, 2026-10-29); every other
+rem invocation guards the web profile. A profile named by the user via
+rem --profile (e.g. `aishell tui`) is not preinstalled by this guard -
+rem only the guarded target (web, or acp via the subcommand) is. The Linux
+rem launcher has the same scope (guard_profile dispatch).
 setlocal DisableDelayedExpansion
 set "ELECTRON_RUN_AS_NODE=1"
 set "DSH_HOME=%USERPROFILE%\.aishell"
@@ -55,6 +57,21 @@ set "EXE=%~dp0..\..\..\..\AI Shell.exe"
 set "PAYLOAD=%~dp0..\..\..\aishell-payload\aishell-payload-manifest.json"
 set "PREINSTALL=%~dp0..\..\..\aishell-payload\aishell-preinstall.mjs"
 set "WEB_PROFILE=%DSH_HOME%\profiles\web"
+rem Guard-target dispatch (ACP pathway, mirrors the Linux launcher): BOTH
+rem invocation shapes dispatch (external-review finding 2026-10-29: the
+rem docs say `aishell acp` equals `aishell --profile acp`, and an editor
+rem configured with the --profile form would skip the guard entirely) -
+rem   aishell acp                 (first positional)
+rem   aishell --profile acp ...   (explicit flag form)
+rem The comparison is case-SENSITIVE on purpose: the official CLI resolves
+rem profile names case-sensitively, and "Acp"/"ACP" are different (absent)
+rem profiles - guarding a directory that will never boot would mis-seed.
+rem The preinstaller seeds the acp template and writes the aishell
+rem model-route row itself - this only picks the directory.
+set "GUARD_PROFILE=%WEB_PROFILE%"
+set "IS_ACP=0"
+if "%~1"=="acp" set "IS_ACP=1" & set "GUARD_PROFILE=%DSH_HOME%\profiles\acp"
+if "%~1"=="--profile" if "%~2"=="acp" set "IS_ACP=1" & set "GUARD_PROFILE=%DSH_HOME%\profiles\acp"
 rem A3 first-party update paths (three ".." reach resources\ - the A3
 rem update identity + runtime module ship at resources\aishell-update\
 rem beside the payload, sealed pre-chain by cli.mjs injectUpdatePreChain).
@@ -87,8 +104,16 @@ rem problems). DSH_UPDATE_CHECK_OFF lets verify scenarios pin the "no notice"
 rem path (the update scenario itself must NOT set it - its legs assert the
 rem check). Runs BEFORE the preinstall guard so the notice is the first line
 rem on a slow first run too - same ordering as Linux.
+rem ACP stdout purity (2026-10-29, review finding): the acp branch must keep
+rem the console's stdout clean for JSON-RPC, so its check runs with output
+rem discarded entirely (the notice never reaches the protocol stream; the
+rem guard's own stderr discipline covers the install lines).
 if /i not "%~1"=="upgrade" if not defined DSH_UPDATE_CHECK_OFF (
-  start "" /b "%EXE%" --expose-internals "%UPDATE%" check
+  if "%IS_ACP%"=="1" (
+    start "" /b "%EXE%" --expose-internals "%UPDATE%" check >nul 2>&1
+  ) else (
+    start "" /b "%EXE%" --expose-internals "%UPDATE%" check
+  )
 )
 
 rem === 3. upgrade interception -> the Windows upgrade chain (A3) ===
@@ -108,9 +133,16 @@ rem imports. Clean state short-circuits in one stamp read; the
 rem preinstaller itself decides skip-vs-reinstall, so this parses nothing.
 rem Guarded by the payload marker: a stripped artifact stays stock.
 if exist "%PAYLOAD%" (
-  "%EXE%" --expose-internals "%PREINSTALL%" "%WEB_PROFILE%"
+  rem acp: stdout is the ACP JSON-RPC stream - the module's own acp-aware
+  rem stderr default handles the sink (the script entry passes no explicit
+  rem log; see aishell-preinstall.mjs). Every other target keeps stdout.
+  rem The failure message also goes to stderr: a batch echo defaults to
+  rem stdout, and one human line inside the protocol pipe corrupts the
+  rem client's parser (external-review finding 2026-10-29; the Linux twin
+  rem has >&2).
+  "%EXE%" --expose-internals "%PREINSTALL%" "%GUARD_PROFILE%"
   if errorlevel 1 (
-    echo aishell: preinstall guard failed - see messages above
+    echo aishell: preinstall guard failed - see messages above 1>&2
     exit /b 1
   )
 )

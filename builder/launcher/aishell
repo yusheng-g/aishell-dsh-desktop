@@ -23,9 +23,16 @@
 #      this from the D5 seam inside applyRelease(); the CLI path has no
 #      official hook, so the launcher calls the SAME preinstaller module
 #      the D5 seam imports (resources/aishell-payload/aishell-preinstall.mjs)
-#      — never a second implementation — with the web profile directory.
-#      Clean state short-circuits in one stamp read; the preinstaller
-#      itself decides skip-vs-reinstall, so the launcher parses nothing.
+#      — never a second implementation — with the target profile directory.
+#      The target dispatches by subcommand: `aishell acp` guards the acp
+#      profile (seeding it with the official acp template + the plugin set
+#      + the aishell model-route row the preinstaller writes); every other
+#      invocation guards the web profile, exactly as before. The acp
+#      branch's guard output goes to stderr — ACP owns stdout (its only
+#      transport is JSON-RPC stdio; a progress line there corrupts the
+#      protocol). Clean state short-circuits in one stamp read; the
+#      preinstaller itself decides skip-vs-reinstall, so the launcher
+#      parses nothing.
 #   3. The command name is "aishell", never "dsh": coexistence with an
 #      official DSH install on the same machine (plan §1.5).
 #
@@ -74,6 +81,27 @@ asar_cli="$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib
 export DSH_HOME="$HOME/.aishell"
 web_profile="$DSH_HOME/profiles/web"
 
+# Guard-target dispatch (ACP pathway, 2026-10-29): the ACP server profile
+# must carry the plugin set — guard it, not web. BOTH invocation shapes
+# dispatch (external-review finding 2026-10-29: the docs say `aishell acp`
+# equals `aishell --profile acp`, and an editor configured with the
+# --profile form would skip the guard entirely — unseeded, unrouted, hung):
+#   aishell acp                (first positional = subcommand sugar)
+#   aishell --profile acp …    (explicit flag form)
+# The same "first-position + flag-value" shape as the web port-injection
+# below: an argument like `plugin --profile acp` NAMES a profile (plugin
+# management), it does not boot the ACP app — the plugin subcommand is
+# excluded explicitly. The preinstaller seeds the acp template and writes
+# the aishell model-route row itself; this launcher only picks the
+# directory. ACP is stdio-only, so the acp paths keep stdout protocol-clean
+# (guard 1>&2, update check discarded — see header note 2).
+guard_profile="$web_profile"
+is_acp_invocation=0
+if [ "${1-}" = "acp" ] || { [ "${1-}" = "--profile" ] && [ "${2-}" = "acp" ]; }; then
+  guard_profile="$DSH_HOME/profiles/acp"
+  is_acp_invocation=1
+fi
+
 # Dist version authority (A3, design §2): `--version` answers the DIST
 # version from resources/aishell-version — the official CLI entry would
 # print the official base version (0.2.1-alpha.1) from the asar manifest,
@@ -112,8 +140,22 @@ esac
 # blocks" semantic. $DSH_UPDATE_CHECK_OFF lets verify scenarios pin the
 # "no notice" path (the battery's cli legs set it; the update scenario
 # itself must NOT — its legs assert the check).
+#
+# ACP stdout purity (2026-10-29, review finding): the check's notice line
+# is a SECOND emitter onto the protocol stream — for `aishell acp` stdout
+# belongs to JSON-RPC alone, so the acp branch redirects the check's
+# stdout to stderr (same law as the guard's 1>&2 below). The battery pins
+# DSH_UPDATE_CHECK_OFF=1 on every leg, which is why it is blind to this
+# leak; the acp branch keeps the escape honored either way.
 if [ -z "${DSH_UPDATE_CHECK_OFF-}" ] && [ "${1-}" != "upgrade" ]; then
-  if [ "$VERSION_ANSWERED" = 1 ]; then
+  # acp: the update check must never touch the protocol stream.
+  if [ "$is_acp_invocation" = 1 ]; then
+    (
+      ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+        "$resources/aishell-update/aishell-update.mjs" check >/dev/null 2>&1
+    ) &
+    disown 2>/dev/null || true
+  elif [ "$VERSION_ANSWERED" = 1 ]; then
     # --version: the number already printed (first line, per the field request);
     # run the check to completion here — the notice, when due, lands AFTER the
     # number (backgrounding would die with this shell's imminent exit), capped
@@ -151,10 +193,18 @@ fi
 # marker the D5 seam uses, so a stripped artifact stays stock.
 if [ -f "$resources/aishell-payload/aishell-payload-manifest.json" ]; then
   # The guard itself takes a profile-local lock (the preinstaller creates
-  # it before writing); concurrent first-runs serialize here.
-  ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
-    "$resources/aishell-payload/aishell-preinstall.mjs" "$web_profile" \
-    || { echo "aishell: preinstall guard failed — see messages above" >&2; exit 1; }
+  # it before writing); concurrent first-runs serialize here. The acp
+  # branch keeps stdout protocol-clean (1>&2) — see header note 2. Both
+  # invocation shapes (subcommand + --profile form) route here.
+  if [ "$is_acp_invocation" = 1 ]; then
+    ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+      "$resources/aishell-payload/aishell-preinstall.mjs" "$guard_profile" 1>&2 \
+      || { echo "aishell: preinstall guard failed — see messages above" >&2; exit 1; }
+  else
+    ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+      "$resources/aishell-payload/aishell-preinstall.mjs" "$guard_profile" \
+      || { echo "aishell: preinstall guard failed — see messages above" >&2; exit 1; }
+  fi
 fi
 
 
