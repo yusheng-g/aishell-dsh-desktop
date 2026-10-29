@@ -211,9 +211,16 @@ menu chain performs the same download, verify, and replace).
 
 ```bash
 aishell web                 # boot the web profile: serves the web UI locally
+aishell acp                 # serve the ACP stdio API (for editor/IDE agent integrations)
 aishell --version           # print the distribution version
 aishell plugin --profile web add <pkg>   # official plugin subcommand (forwarded to pnpm)
 ```
+
+**Editor/IDE agent integration (ACP)**: `aishell acp` speaks the Agent
+Client Protocol over stdio. Point an ACP-capable editor or client at the
+command (`aishell acp` — equivalent to `aishell --profile acp`); the
+profile seeds itself on first use and the agent answers with the
+`aishell-acp` identity.
 
 Port behavior: `aishell web` serves on an OS-assigned free port by default
 (the launcher injects `--port 0` — the same mechanism the desktop form

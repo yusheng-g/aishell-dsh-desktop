@@ -661,6 +661,14 @@ function swapAsarBrand(args, appDir) {
     const offset = parseInt(entry.offset, 10) + base
     return buf.subarray(offset, offset + entry.size).toString('utf8')
   }
+  // Build-time value injection (brand-sweep task, 2026-10-29): a rule's
+  // replace/insert text may carry `{{dist}}`, resolved from --dist before
+  // the rule loop — single resolution point so the idempotent re-run's
+  // "already branded" comparison sees the same resolved string this run
+  // would write. The ACP agentInfo version is the one consumer today (the
+  // protocol identity must report the DIST version, not the base's 0.0.1
+  // placeholder and not the base tag).
+  const resolveTemplate = text => text.replaceAll('{{dist}}', args.dist)
   const brandRules = [
     // dsh-web-app/lib/startup.js — `aishell web -h` surface.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js', find: 'dsh --profile web', replace: 'aishell web', expect: 8, hard: true },
@@ -709,6 +717,154 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh --profile tui --resume abc`', replace: '`aishell --profile tui --resume abc`', expect: 1, soft: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh --profile web -h`', replace: '`aishell --profile web -h`', expect: 1, soft: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh <name>` abbreviates `dsh --profile <name>`', replace: '`aishell <name>` abbreviates `aishell --profile <name>`', expect: 1, soft: true },
+    // ---- brand-sweep extension (2026-10-29): the full-sweep surfaces ----
+    // Every count below was measured against the rc.2 compiled asar
+    // (alpha.42 artifact, audit script in the task's research/ dir); a
+    // drift in EITHER direction on a hard rule fails the build.
+    // dsh-acp-app/lib/index.js — `aishell acp -h` surface. The .name feeds
+    // the Usage line; the Example line is help "after" text. Both print on
+    // --profile acp --help (live-verified against alpha.42).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-acp-app/lib/index.js', find: '.name("dsh --profile acp")', replace: '.name("aishell acp")', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-acp-app/lib/index.js', find: 'dsh --profile acp     serve ACP until the client disconnects', replace: 'aishell acp             serve ACP until the client disconnects', expect: 1, hard: true },
+    // dsh-sdk-app/lib/index.js — `aishell --profile sdk -h` surface
+    // (reachable: any profile name boots, the template auto-seeds —
+    // live-verified). The ${profile} hole stays intact: find/replace are
+    // the compiled template-literal text, the interpolation survives.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-sdk-app/lib/index.js', find: '.name(`dsh --profile ${profile}`)', replace: '.name(`aishell --profile ${profile}`)', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-sdk-app/lib/index.js', find: 'dsh --profile ${profile}     serve one SDK runtime until its client disconnects', replace: 'aishell --profile ${profile}     serve one SDK runtime until its client disconnects', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-sdk-app/lib/index.js', find: 'Serve DeepSeek Harness SDK clients over stdio JSON-RPC.', replace: 'Serve AI Shell SDK clients over stdio JSON-RPC.', expect: 1, hard: true },
+    // dsh-acp/lib/index.js — ACP protocol identity. One rule spans
+    // name+version (adjacent in the compiled agentInfo literal) so `title`
+    // is injected between them in a single splice; field order name/title/
+    // version matches the SDK 1.4.0 Implementation schema. {{dist}} carries
+    // the DIST version (the 0.0.1 placeholder is upstream's, the base tag
+    // belongs to the official product — neither is this channel's number).
+    // The second occurrence (agent({ name }) connection diagnostic) is
+    // presentation-only in the SDK (builder.name sets a connection label).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-acp/lib/index.js', find: 'name: "deepseek-harness-acp",\n\t\t\t\t\tversion: "0.0.1"', replace: 'name: "aishell-acp",\n\t\t\t\t\ttitle: "AI Shell",\n\t\t\t\t\tversion: "{{dist}}"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-acp/lib/index.js', find: 'agent({ name: "deepseek-harness-acp" })', replace: 'agent({ name: "aishell-acp" })', expect: 1, hard: true },
+    // dsh-headless/lib/index.js — stderr error prefixes. startup.js's 7
+    // occurrences are branded by the rule above; these four are index.js's
+    // (reasoning header, direct-driver failure, empty-task guidance, error
+    // outcome line).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/index.js', find: '"dsh: reasoning:\\n"', replace: '"aishell: reasoning:\\n"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/index.js', find: '`dsh: ${message}\\n`', replace: '`aishell: ${message}\\n`', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/index.js', find: 'for example: dsh --profile headless \\"run the tests\\"', replace: 'for example: aishell headless \\"run the tests\\"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/index.js', find: '`dsh: ${outcome.reason.error.code}: ${outcome.reason.error.message}\\n`', replace: '`aishell: ${outcome.reason.error.code}: ${outcome.reason.error.message}\\n`', expect: 1, hard: true },
+    // dsh-plugin-manager/lib/index.js — pnpm-operation stderr prefixes.
+    // The find-strings stop where inner FUNCTIONAL dsh tokens begin
+    // (`dsh.bundle` is a manifest key and keeps its spelling). The
+    // installation-rejected pair appears twice (two call sites).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: warning: ${name} declares no dsh.bundle', replace: 'aishell: warning: ${name} declares no dsh.bundle', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: ${path} does not name a package run', replace: 'aishell: ${path} does not name a package run', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: process ${String(tree.pid)}', replace: 'aishell: process ${String(tree.pid)}', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: installation rejected:', replace: 'aishell: installation rejected:', expect: 2, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: ${restoration}.', replace: 'aishell: ${restoration}.', expect: 2, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: pnpm output was cut short', replace: 'aishell: pnpm output was cut short', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: pnpm printed nothing for', replace: 'aishell: pnpm printed nothing for', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: warning: ${found.join', replace: 'aishell: warning: ${found.join', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: it stays installed but profile startup denies', replace: 'aishell: it stays installed but profile startup denies', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: connection to ${spec.host} timed out', replace: 'aishell: connection to ${spec.host} timed out', expect: 1, hard: true },
+    // dsh/lib/plugin-BiveYA7h.js — the `aishell plugin` subcommand helper.
+    // `for DSH ${...}` is the runtime-version label (DSH = the engine
+    // compatibility domain) and stays. The two `run: dsh plugin …` /
+    // `before running dsh plugin …` tails are user-copyable commands.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'Open DeepSeek Harness Desktop once to initialize its profile, then fully quit it before running dsh plugin --profile desktop.', replace: 'Open AI Shell Desktop once to initialize its profile, then fully quit it before running aishell plugin --profile desktop.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: warning: allowing incompatible plugin versions', replace: 'aishell: warning: allowing incompatible plugin versions', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: warning: ${warning}', replace: 'aishell: warning: ${warning}', expect: 2, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: ${command === "allow-version"', replace: 'aishell: ${command === "allow-version"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: ${String(error)}', replace: 'aishell: ${String(error)}', expect: 2, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: pnpm was not found', replace: 'aishell: pnpm was not found', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: to accept the risk, run: dsh plugin --profile', replace: 'aishell: to accept the risk, run: aishell plugin --profile', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: plugin command failed', replace: 'aishell: plugin command failed', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: git-hosted plugins', replace: 'aishell: git-hosted plugins', expect: 1, hard: true },
+    // dsh/lib/profile-boot-C14i-8IN.js — the CLI's profile boot. NAME is
+    // the diagnostic prefix feeding every ${NAME}: boot error at once.
+    // PROFILE_ROOT_CONFIG is written into the user's profile dir as
+    // cordis.yml (user-visible file header); its body's
+    // dsh.profile.bundles is the manifest JSON key and keeps its spelling.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js', find: 'const NAME = "dsh"', replace: 'const NAME = "aishell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js', find: 'dsh: profile cleanup failed', replace: 'aishell: profile cleanup failed', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js', find: 'dsh: profile startup and cleanup failed', replace: 'aishell: profile startup and cleanup failed', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js', find: '# dsh profile root — an empty entry list.', replace: '# AI Shell profile root — an empty entry list.', expect: 1, hard: true },
+    // dsh-app-boot/lib/index.js — profile-name validation error, the
+    // cannot-resolve guidance tail (binName is runtime-provided; the
+    // user-copyable command form is ours), and the profile patch template
+    // header written into the user's cordis.patch.yml on first seed.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: 'dsh: invalid profile name', replace: 'aishell: invalid profile name', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: "run 'dsh plugin --profile", replace: "run 'aishell plugin --profile", expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: '# Your patch layer for this dsh profile, applied after every bundle layer:', replace: '# Your patch layer for this AI Shell profile, applied after every bundle layer:', expect: 1, hard: true },
+    // app-boot doc comments quoting the command family (kept in step with
+    // the strings they describe; the battery's file-level grep reads raw
+    // lines, comments included).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: '`dsh --profile` launcher family', replace: '`aishell --profile` launcher family', expect: 1, soft: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: '(`dsh --profile <name>`)', replace: '(`aishell --profile <name>`)', expect: 1, soft: true },
+    // Browser UI locale/identity strings. Scoped whole-phrase rules per
+    // file: every occurrence in these files is locale table prose (no
+    // functional identifier shares the spelling — verified per file).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js', find: 'const productTitle = "DeepSeek Harness";', replace: 'const productTitle = "AI Shell";', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'can damage DeepSeek Harness or leak your data', replace: 'can damage AI Shell or leak your data', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: '可能损坏 DeepSeek Harness，或读取和泄露你的数据', replace: '可能损坏 AI Shell，或读取和泄露你的数据', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 6, hard: true },
+    // settings-account (2026-10-30, found by the whole-archive backstop
+    // audit's first real run): the onboarding/account/quota locale
+    // strings — 18 occurrences across the zh+en tables. It had escaped
+    // the earlier sweep because the file is 3.3MB and that sweep
+    // early-exited at 3MB; the in-repo audit (which has no size gate)
+    // caught it. The plugin IS mounted in the shipped web profile (no
+    // disabled row in web-app's patch yml), so the strings render.
+    // Scoped whole-phrase rule like settings-models: every occurrence in
+    // this file is locale-table prose (verified — no functional
+    // identifier shares the spelling).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-account/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 18, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'running DeepSeek Harness', replace: 'running AI Shell', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: '运行 DeepSeek Harness', replace: '运行 AI Shell', expect: 1, hard: true },
+    // Model-facing identity prose: the system-prompt harness-identity
+    // section and the dev-context prompt/legacy-prefix paragraphs (mounted
+    // in the web template — dump-config row harness-dev-context). Old
+    // sessions admitted under the previous wording keep their logged
+    // prompt (the frozen-prefix match simply never fires again), the same
+    // effect an upstream reword has.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js', find: 'You are an AI agent powered by DeepSeek Harness.', replace: 'You are an AI agent powered by AI Shell.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-harness-dev-context/lib/index.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 7, hard: true },
+    // SDK/error surfaces naming the product.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js', find: 'unknown DeepSeek Harness SDK runtime method', replace: 'unknown AI Shell SDK runtime method', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js', find: 'requires DeepSeek Harness ${refusal.requiredVersion}', replace: 'requires AI Shell ${refusal.requiredVersion}', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js', find: 'is not supported by DeepSeek Harness', replace: 'is not supported by AI Shell', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js', find: 'declares no input modality DeepSeek Harness supports', replace: 'declares no input modality AI Shell supports', expect: 1, hard: true },
+  ]
+  // Anchor-INSERT rules (brand-sweep task, 2026-10-29): content ADDITION,
+  // not replacement — the launcher help's Examples block has no acp row and
+  // upstream will never add one worded for this dist. Semantics: the anchor
+  // must appear exactly once in the working text (which chains after the
+  // replace rules — anchor on the POST-replace form); the insert line is
+  // spliced after the anchor's line; if the insert is already present the
+  // rule skips (idempotent); anchor drift (0 or >1, or insert present while
+  // anchor absent) throws. insert may carry {{dist}}.
+  const brandInserts = [
+    {
+      // Placed after the headless example (the closest kin: a one-shot
+      // serve-then-exit form; acp serves until the client disconnects).
+      // Column alignment matches the neighboring example rows' command
+      // column (aishell + verb phrases pad to the same 45-char column as
+      // the compiled HELP_EXAMPLES block).
+      path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js',
+      anchor: 'aishell headless "run the tests"              answer one task, print the result, and exit\n',
+      insert: '  aishell acp                 serve automation clients over ACP stdio until the client disconnects\n',
+    },
+    {
+      // sdk row (2026-10-30, same-class sweep): the Examples block named
+      // acp but not sdk, one of the five official profile templates
+      // (user-reachable: `--profile sdk -h`). Anchored on the acp row's
+      // POST-INSERT form (the chain above already spliced it), so the two
+      // dist-added rows stay adjacent and ordered.
+      // `--profile sdk` spelling matches the sdk-app's own branded help
+      // name (`Usage: aishell --profile sdk`), keeping the launcher and
+      // the app help in agreement.
+      path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js',
+      anchor: 'aishell acp                 serve automation clients over ACP stdio until the client disconnects\n',
+      insert: '  aishell --profile sdk       serve one SDK runtime until its client disconnects\n',
+    },
   ]
   const appliedCounts = new Map()
   // Working text per file: every rule for a file applies to the output of the
@@ -717,6 +873,7 @@ function swapAsarBrand(args, appDir) {
   const workText = new Map()
   let brandedAnything = false
   for (const rule of brandRules) {
+    const replace = resolveTemplate(rule.replace)
     const before = workText.get(rule.path) ?? readAsarText(rule.path)
     const occurrences = countOccurrences(before, rule.find)
     if (occurrences === 0) {
@@ -725,7 +882,7 @@ function swapAsarBrand(args, appDir) {
       // when the replacement is present (proof the surgery ran); with the
       // replacement ALSO absent the base changed the string — that drift
       // must fail the build, not pass silently.
-      const branded = countOccurrences(before, rule.replace) > 0 || countOccurrences(before, 'aishell web') > 0 || countOccurrences(before, 'program.name("aishell")') > 0
+      const branded = countOccurrences(before, replace) > 0 || countOccurrences(before, 'aishell web') > 0 || countOccurrences(before, 'program.name("aishell")') > 0
       if (!rule.hard || !branded) {
         if (!rule.hard) {
           record(`  brand: ${rule.path.split('/').pop()} skip (already clean): ${rule.find.slice(0, 50)}`)
@@ -741,10 +898,27 @@ function swapAsarBrand(args, appDir) {
       // changed the string — fail the build rather than half-branding.
       throw new Error(`brand swap: ${rule.path}: expected ${rule.expect} x ${JSON.stringify(rule.find.slice(0, 60))}, found ${occurrences}`)
     }
-    const after = before.split(rule.find).join(rule.replace)
+    const after = before.split(rule.find).join(replace)
     workText.set(rule.path, after)
     appliedCounts.set(rule.path, (appliedCounts.get(rule.path) ?? 0) + occurrences)
     brandedAnything = true
+  }
+  for (const rule of brandInserts) {
+    const insert = resolveTemplate(rule.insert)
+    const before = workText.get(rule.path) ?? readAsarText(rule.path)
+    if (countOccurrences(before, insert) > 0) {
+      record(`  brand: ${rule.path.split('/').pop()} insert skip (already present)`)
+      continue
+    }
+    const anchors = countOccurrences(before, rule.anchor)
+    if (anchors !== 1) {
+      throw new Error(`brand swap: ${rule.path}: insert anchor expected 1 x ${JSON.stringify(rule.anchor.slice(0, 60))}, found ${anchors} — base string drift, inspect and update the insert table`)
+    }
+    const after = before.replace(rule.anchor, `${rule.anchor}${insert}`)
+    workText.set(rule.path, after)
+    appliedCounts.set(rule.path, (appliedCounts.get(rule.path) ?? 0) + 1)
+    brandedAnything = true
+    record(`  brand: ${rule.path.split('/').pop()} — inserted example row`)
   }
   // One patch entry per file, built from the fully-chained working text.
   for (const [path, text] of workText) {

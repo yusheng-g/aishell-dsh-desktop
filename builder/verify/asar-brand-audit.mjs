@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+// asar-brand-audit.mjs — the open-set brand fence (2026-10-30). Sweeps
+// EVERY lib/*.js file inside a packed (or extracted) app.asar for
+// user-visible dsh/DeepSeek brand leaks, minus a classified allowlist of
+// functional identifiers that must survive.
+//
+// This is the backstop half of the brand contract:
+//   - builder/cli.mjs brandRules + brandInserts = the EDIT half (exact
+//     strings with hard counts; a base edit to a known string turns the
+//     BUILD red).
+//   - THIS script = the DISCOVERY half (whole-archive sweep; a NEW surface
+//     a future base introduces — a new UI string file, a new profile's
+//     help, a new error prefix — turns the BATTERY red here, even though
+//     no rule ever heard of it).
+// The allowlist below is the second half's data: every entry keeps its
+// spelling ON PURPOSE and carries the reason.
+//
+// Usage:
+//   node asar-brand-audit.mjs <path/to/app.asar>          (packed form)
+//   node asar-brand-audit.mjs --stage <extracted-dir>     (pre-extracted
+//     asar tree, e.g. verify.sh's $STAGE — one tree, no re-extract)
+// Optional: --asar-lib <dir> — the @electron/asar package dir (its lib/
+// is require'd for the packed form). Default: probe the same four worktree
+// candidates verify.sh uses, newest-first.
+// Exit 0 clean (after printing the scanned-file count); exit 1 with one
+// file-suffix:line: text per hit.
+
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+
+// ---------- the allowlist (the data half of the brand contract) ----------
+// Every entry: WHAT it exempts, and WHY it must keep its spelling.
+// Group A — internal metadata files: never rendered at runtime.
+const INTERNAL_FILE_SUFFIXES = [
+  /\/(README[^/]*|LICENSE|package\.json|README\.i18n\.yaml)$/,
+  /\/dsh-skill-badge\//, // base patch yml ships it `disabled: true` — unreachable
+  /\/dsh-experimental-inspector\//, // not mounted in web/acp profiles (dump-config verified)
+]
+// Group B — line-level functional identifiers (runtime contracts; renaming
+// any of these breaks module resolution, data domains, or manifests).
+const INTERNAL_LINE_PATTERNS = [
+  [/engines\.dsh/, 'npm manifest key'],
+  [/manifest\.dsh/, 'manifest key'],
+  [/dsh\.bundle/, 'manifest field'],
+  [/dsh\.profile\.bundles/, 'manifest key'],
+  [/\.dsh-module-fallback/, 'directory name'],
+  [/~\/\.dsh/, 'official data-domain display'],
+  [/\$DSH_HOME|DSH_HOME_ENV/, 'env var domain'],
+  [/dsh: \{|dsh: \(/, 'compiled object-literal key (manifest.dsh et al.)'],
+]
+// Group C — the leak markers themselves (what a hit looks like).
+const MARKERS = [/Usage: dsh\b/, /dsh: /, /dsh --profile/, /DeepSeek Harness/, /deepseek-harness-acp/]
+
+// ---------- argv ----------
+const argv = process.argv.slice(2)
+let asarPath = ''
+let stageDir = ''
+let asarLib = ''
+for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--stage') stageDir = resolve(argv[++i])
+  else if (argv[i] === '--asar-lib') asarLib = resolve(argv[++i])
+  else if (argv[i] === '--help' || argv[i] === '-h') { usage(); process.exit(0) }
+  else asarPath = resolve(argv[i])
+}
+if (!asarPath && !stageDir) { usage(); process.exit(2) }
+function usage() {
+  console.error('usage: node asar-brand-audit.mjs <app.asar> | --stage <extracted-dir> [--asar-lib <@electron/asar dir>]')
+}
+
+// ---------- load the archive (packed or extracted) ----------
+/** @returns {{ files: string[], read: (p: string) => string }} */
+function loadPacked(asarPath) {
+  if (!existsSync(asarPath)) { console.error(`no asar at ${asarPath}`); process.exit(2) }
+  const candidates = asarLib
+    ? [join(asarLib, 'lib', 'disk.js')]
+    : [
+        '/root/project/aishell-base-worktree/node_modules/.pnpm/@electron+asar@3.4.1/node_modules/@electron/asar/lib/disk.js',
+        '/tmp/aishell-base-worktree/node_modules/.pnpm/@electron+asar@3.4.1/node_modules/@electron/asar/lib/disk.js',
+      ]
+  let disk
+  for (const c of candidates) {
+    if (!existsSync(c)) continue
+    disk = createRequire(import.meta.url)(c)
+    break
+  }
+  if (!disk) { console.error('no @electron/asar found (pass --asar-lib or rebuild the base worktree)'); process.exit(2) }
+  const filesystem = disk.readFilesystemSync(asarPath)
+  const base = 8 + filesystem.headerSize
+  const buf = readFileSync(asarPath)
+  const files = []
+  ;(function walk(node, prefix) {
+    if (!node.files) return
+    for (const [name, entry] of Object.entries(node.files)) {
+      const p = prefix ? `${prefix}/${name}` : name
+      if (entry.files) walk(entry, p)
+      else if (!entry.unpacked) files.push(p)
+    }
+  })(filesystem.header, '')
+  return { files, read: p => {
+    const e = filesystem.getFile(p)
+    const off = parseInt(e.offset, 10) + base
+    return buf.subarray(off, off + e.size).toString('utf8')
+  } }
+}
+
+function loadStage(stageDir) {
+  if (!existsSync(stageDir)) { console.error(`no stage dir at ${stageDir}`); process.exit(2) }
+  // Walk the extracted tree; paths mirror the archive's internal paths.
+  const files = []
+  ;(function walk(dir, prefix) {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name)
+      const rel = prefix ? `${prefix}/${name}` : name
+      if (statSync(full).isDirectory()) walk(full, rel)
+      else files.push(rel)
+    }
+  })(stageDir, '')
+  return { files, read: p => readFileSync(join(stageDir, p), 'utf8') }
+}
+
+const { files, read } = stageDir ? loadStage(stageDir) : loadPacked(asarPath)
+
+// ---------- sweep ----------
+const internalFile = p => INTERNAL_FILE_SUFFIXES.some(re => re.test(p))
+const internalLine = l => INTERNAL_LINE_PATTERNS.some(([re]) => re.test(l))
+const isLibJs = p => /\/lib\/[^/]+\.js$/.test(p)
+
+const hits = []
+let scanned = 0
+for (const p of files) {
+  if (internalFile(p) || !isLibJs(p)) continue
+  let text
+  try { text = read(p) } catch { continue } // binary/unreadable → not a text surface
+  scanned++
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const t = line.trim()
+    if (t.startsWith('*') || t.startsWith('//') || t.startsWith('/*') || t.startsWith('#')) continue
+    if (internalLine(line)) continue
+    for (const m of MARKERS) {
+      if (m.test(line)) {
+        hits.push(`${p}:${i + 1}: ${t.slice(0, 140)}`)
+        break
+      }
+    }
+  }
+}
+
+if (hits.length > 0) {
+  // Group by file, at most 2 sample lines each, EVERY file listed: a
+  // display cap on LINES must never hide a whole FILE — the point of
+  // this fence is discovering surfaces the rule table never heard of,
+  // and "…and N more" did exactly that on its first poison test.
+  const byFile = new Map()
+  for (const h of hits) {
+    const file = h.slice(0, h.indexOf(':', h.lastIndexOf('/')))
+    if (!byFile.has(file)) byFile.set(file, [])
+    if (byFile.get(file).length < 2) byFile.get(file).push(h)
+  }
+  console.error(`brand backstop: ${hits.length} user-visible leak line(s) across ${byFile.size} file(s) in ${scanned} scanned lib/*.js files —`)
+  for (const [file, lines] of byFile) {
+    for (const l of lines) console.error(`  ${l}`)
+    const total = hits.filter(h => h.startsWith(file + ':')).length
+    if (total > lines.length) console.error(`  ${file}: … ${total - lines.length} more line(s) in this file`)
+  }
+  console.error('triage each: user-visible → new hard rule in builder/cli.mjs brandRules; internal → new allowlist entry HERE with a reason.')
+  process.exit(1)
+}
+console.log(`brand backstop: clean — 0 user-visible leak lines across ${scanned} scanned lib/*.js files`)
+process.exit(0)

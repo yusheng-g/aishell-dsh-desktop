@@ -82,6 +82,40 @@ preinstall 在启动时自动清旧链重装。**但发布方**(你/任何会话
 | 升级腿日志混指旧树(`grep -c <新版本>` ≠ 链接总数) | 本法 §0 同族缺陷,preinstall 清理范围再扩 |
 | verify.sh update 场景(feed 流)绿但 --previous 腿 RED | 以 --previous 为准——feed 流不覆盖 HOME 保留 |
 | 官方 tag 大版本(0.3) | 本法全流程 + payload peers 重切 + 插件仓 PR 先行 |
+| 品牌兜底腿 RED(底座新增了泄漏表面) | 本法 §5a 协议:逐条分诊,加规则或加豁免,电池再绿才算完 |
+| brandRules hard 规则构建红(底座改了已知字符串) | 按报错更新 find/expect(数新形态),不许删规则糊弄过去 |
+
+## 5a. 品牌协议(每次底座升级必做)
+
+品牌替换是"两半一份契约",升级 agent 必须同时知道两半:
+
+- **编辑半**: `builder/cli.mjs` 的 brandRules 表(精确字符串替换,
+  hard 计数锁)+ brandInserts(锚点插入)。上游**改动**任何被替换
+  字符串 → 构建红(计数双向漂移都拦)。
+- **发现半**: `builder/verify/asar-brand-audit.mjs`(全量兜底扫荡,
+  白名单内置于脚本)。上游**新增**任何泄漏表面(新 UI 文案文件、
+  新 profile 帮助、新报错前缀)→ 电池红。verify.sh 的
+  `brand: backstop sweep` 腿在每次电池运行时自动执行它。
+
+底座升级时的操作序:
+
+1. 电池跑起来,`brand: backstop sweep` 腿会给出 file:line 级泄漏
+   清单(手工路径: `node builder/verify/asar-brand-audit.mjs
+   <app.asar>`)。
+2. 逐条分诊,只有两类归宿:
+   - **用户可见**(帮助/报错/界面文案/协议身份/写给用户的文件)→
+     brandRules 加 hard 规则,find/expect 按实测计数;
+   - **内部标识**(包名/DSH_* 环境变量/manifest 键/禁用或未挂载
+     的包/README 元数据)→ asar-brand-audit.mjs 的白名单加条目,
+     **必须写理由注释**。
+3. 禁止:删规则或删白名单条目来"消红"而不记录原因——表面若真
+   在上游消失了,删除时要在提交信息里写明依据。
+4. 电池再绿(含兜底腿),品牌面才算升级完成。
+
+教训背景(2026-10-30):早期的全量扫荡带 3MB 文件早退,漏了
+settings-account 的 18 处文案;兜底腿第一次真跑就抓到了它。
+封闭清单(逐文件 grep)永远追不上开放表面(整个 asar),这就是
+兜底腿存在的原因。
 
 ## 6. 与既有规范的关系
 

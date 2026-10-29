@@ -186,9 +186,15 @@ Windows 经 NSIS 写入用户 PATH,macOS 经 install.sh 符号链(`/usr/local/bi
 
 ```bash
 aishell web                 # 启动 web profile:本地起网页 UI 服务
+aishell acp                 # 启动 ACP stdio 服务(供编辑器/IDE 智能体集成)
 aishell --version           # 打印发行版版本号
 aishell plugin --profile web add <包名>   # 官方 plugin 子命令(转发给 pnpm)
 ```
+
+**编辑器/IDE 智能体集成(ACP)**:`aishell acp` 通过 stdio 说 Agent Client
+Protocol。把支持 ACP 的编辑器或客户端指到这条命令(`aishell acp`,等价于
+`aishell --profile acp`);profile 首次使用自动装配,智能体以 `aishell-acp`
+身份应答。
 
 端口行为:`aishell web` 默认用系统随机空闲端口(启动器注入 `--port 0`——
 与桌面形态同款机制——因此不会与同机的 dsh 沙箱或官方默认 3080 端口上的

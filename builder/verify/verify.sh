@@ -138,7 +138,7 @@ trap stop EXIT
 
 note "== verify: app $APP home $HOME_DIR offline=$OFFLINE =="
 
-# ---- upgrade path, phase 1 (found broken in the wild: a scope change left
+# ---- upgrade path, leg 1 (found broken in the wild: a scope change left
 # both plugin sets installed and the Host died with "AI Shell is unavailable";
 # and 2026-10-19: a base bump left stale @deepseek-ai symlinks — a fresh-HOME
 # battery greened a build whose upgrade deadlocked, so this leg is a gate):
@@ -374,10 +374,17 @@ else
     # must carry zero dsh-brand strings — the exact same markers the surgery
     # rule table owns. A leak here means the rule table missed a surface (or a
     # base bump changed the strings without failing the build).
-    CLI_BRAND_FILES="dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh/lib/bin.js dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js"
+    # Brand-sweep extension (2026-10-29): every file the new rule blocks own.
+    # The grep also fails on a reverted agentInfo (deepseek-harness-acp) via
+    # the same marker set.
+    CLI_BRAND_FILES="dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh/lib/bin.js dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js dsh/node_modules/@deepseek-ai/dsh-headless/lib/index.js dsh/node_modules/@deepseek-ai/dsh-acp-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh-sdk-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh-acp/lib/index.js dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js dsh/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js dsh/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js dsh/node_modules/@deepseek-ai/dsh-harness-dev-context/lib/index.js dsh/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js"
     for CLI_FILE in $CLI_BRAND_FILES; do
       SHORT="$(printf '%s' "$CLI_FILE" | sed 's|.*/@deepseek-ai/||')"
-      if grep -qE 'dsh --profile|dsh web: |DeepSeek Harness' "$STAGE/$CLI_FILE" 2>/dev/null; then
+      # `dsh: {` / `dsh: (…)` are compiled object-literal keys (manifest.dsh
+      # etc.) — functional, keep; the grep pattern excludes them by demanding
+      # a non-`{(`/`(` follower after the space. -P is unavailable on
+      # minimal hosts, so the exclusion runs as a post-filter.
+      if grep -E 'dsh --profile|dsh web: |DeepSeek Harness|deepseek-harness-acp|dsh: ' "$STAGE/$CLI_FILE" 2>/dev/null | grep -vE 'dsh: \{|dsh: \(' >/dev/null; then
         bad "brand: dsh-brand strings still present in CLI file $SHORT"
       else
         ok "brand: no dsh-brand strings in CLI file $SHORT"
@@ -405,6 +412,22 @@ else
       else
         bad "brand: desktop-runtime.json has stale file hashes"
       fi
+    fi
+    # Backstop sweep (2026-10-30): the per-file greps above are a CLOSED
+    # list — they name the files the rule table owns.
+    # This leg is the open-set fence: the in-repo audit script sweeps EVERY
+    # lib/*.js in the extracted archive against a classified allowlist, so
+    # a NEW surface a future base introduces (new UI string file, new
+    # profile help, new error prefix) fails here even though no rule and no
+    # list entry ever heard of it. Its first real run caught a genuine
+    # earlier miss this way (settings-account, 18 strings behind a 3MB file
+    # the research sweep's size gate skipped). Triage guide lives in the
+    # script header.
+    if node "$HERE/asar-brand-audit.mjs" --stage "$STAGE" >/dev/null 2>&1; then
+      ok "brand: backstop sweep — whole-archive asar clean (every lib/*.js vs allowlist)"
+    else
+      LEAK_SUMMARY="$(node "$HERE/asar-brand-audit.mjs" --stage "$STAGE" 2>&1 | head -4 | tr '\n' ' ')"
+      bad "brand: backstop sweep found leaks the rule table does not cover ($LEAK_SUMMARY)"
     fi
   else
     bad "brand: asar extraction failed"
@@ -562,7 +585,10 @@ if [ -x "$CLI_LAUNCHER" ]; then
   # legs here guard the whole surgery rule table against regression — a base
   # bump that rewords a string would fail the build's exact-count contract,
   # and a missed surface would fail here.
-  for HELP_INV in "web -h" "--help" "headless -h"; do
+  # Brand-sweep extension (2026-10-29): the acp and sdk profile helps join
+  # the leak grep, and each new surface gets a POSITIVE form assert too (a
+  # grep that only checks "no dsh" passes on an empty/error output).
+  for HELP_INV in "web -h" "--help" "headless -h" "acp -h" "--profile acp --help" "--profile sdk --help"; do
     HELP_OUT="$(cli $HELP_INV 2>&1 || true)"
     if printf '%s' "$HELP_OUT" | grep -qE 'dsh --profile|dsh web: |DeepSeek Harness|Usage: dsh'; then
       bad "brand: 'aishell $HELP_INV' output leaks dsh branding (see launcher output)"
@@ -570,6 +596,24 @@ if [ -x "$CLI_LAUNCHER" ]; then
       ok "brand: 'aishell $HELP_INV' output carries no dsh branding"
     fi
   done
+  ACP_HELP_POS="$(cli acp -h 2>&1 || true)"
+  if printf '%s' "$ACP_HELP_POS" | grep -q 'aishell acp'; then
+    ok "brand: 'aishell acp -h' shows the aishell acp example"
+  else
+    bad "brand: 'aishell acp -h' positive form missing (got: $(printf '%s' "$ACP_HELP_POS" | grep -m1 -A1 Usage | tr '\n' ' '))"
+  fi
+  SDK_HELP_POS="$(cli --profile sdk --help 2>&1 || true)"
+  if printf '%s' "$SDK_HELP_POS" | grep -q 'Usage: aishell --profile sdk'; then
+    ok "brand: 'aishell --profile sdk --help' Usage line is aishell-branded"
+  else
+    bad "brand: 'aishell --profile sdk --help' Usage line missing or not aishell ('$(printf '%s' "$SDK_HELP_POS" | grep -m1 Usage)')"
+  fi
+  HELP_EXAMPLES_OUT="$(cli --help 2>&1 || true)"
+  if printf '%s' "$HELP_EXAMPLES_OUT" | grep -q 'aishell acp'; then
+    ok "brand: 'aishell --help' Examples block carries an acp row"
+  else
+    bad "brand: 'aishell --help' Examples block has no acp row (insert rule regression)"
+  fi
   WEB_HELP_USAGE="$(cli web -h 2>&1 || true)"
   if printf '%s' "$WEB_HELP_USAGE" | grep -q 'Usage: aishell web'; then
     ok "brand: 'aishell web -h' Usage line is aishell-branded"
@@ -752,6 +796,30 @@ s.bind(('127.0.0.1', 3080)); s.listen(1); time.sleep(300)
     ok "acp: initialize handshake answered (agentInfo present)"
   else
     bad "acp: no handshake answer (see $ACP_HANDSHAKE)"
+  fi
+  # Brand-sweep identity asserts (2026-10-29): the handshake's agentInfo
+  # must carry THIS channel's identity — name aishell-acp, title AI Shell,
+  # version = the dist version of the artifact under test (read from its
+  # own resources/aishell-version, never hardcoded; NOT upstream's 0.0.1
+  # placeholder, NOT the official base tag). $ACP_HANDSHAKE is the capture
+  # FILE PATH (mktemp) — grep reads it as a file operand, never as piped
+  # text (the first battery run piped the path string itself and all three
+  # asserts read "none"; the artifact was correct).
+  ARTIFACT_VERSION="$(cat "$APP/resources/aishell-version" 2>/dev/null | tr -d '\n')"
+  if grep -q '"name":"aishell-acp"' "$ACP_HANDSHAKE"; then
+    ok "acp: agentInfo name is aishell-acp"
+  else
+    bad "acp: agentInfo name is not aishell-acp (got: $(grep -m1 -o '"name":"[^"]*"' "$ACP_HANDSHAKE" || echo none))"
+  fi
+  if grep -q '"title":"AI Shell"' "$ACP_HANDSHAKE"; then
+    ok "acp: agentInfo title is AI Shell"
+  else
+    bad "acp: agentInfo title missing or wrong (got: $(grep -m1 -o '"title":"[^"]*"' "$ACP_HANDSHAKE" || echo none))"
+  fi
+  if [ -n "$ARTIFACT_VERSION" ] && grep -q "\"version\":\"$ARTIFACT_VERSION\"" "$ACP_HANDSHAKE"; then
+    ok "acp: agentInfo version equals the dist version ($ARTIFACT_VERSION)"
+  else
+    bad "acp: agentInfo version is not the dist version (expected $ARTIFACT_VERSION, got: $(grep -m1 -o '"version":"[^"]*"' "$ACP_HANDSHAKE" || echo none))"
   fi
   if grep -qE 'preinstall|aishell preinstall' "$ACP_HANDSHAKE"; then
     bad "acp: guard progress leaked onto protocol stdout (see $ACP_HANDSHAKE)"
@@ -1001,7 +1069,7 @@ else
 fi
 [ "$FAIL" = 0 ] || exit 1
 
-# ---- upgrade path, phase 2: leftover assertions after the new-app flow ----
+# ---- upgrade path, leg 2: leftover assertions after the new-app flow ----
 # The seeding itself ran BEFORE the main flow (the home is the upgrade path's
 # real state by the time the new app boots); what remains here are the
 # no-leftover assertions once that flow has completed.
