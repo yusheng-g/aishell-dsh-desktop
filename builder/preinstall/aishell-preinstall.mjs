@@ -38,10 +38,11 @@ const LOCK_FILENAME = '.aishell-preinstall-lock'
  * fresh-profile seed must write the template that matches the target — an acp
  * seed with the web bundles would boot a Host with no ACP server. Unknown
  * names keep the web template (the pre-acp behavior; the only guard targets
- * today are web and acp).
+ * today are web, acp, and sdk).
  */
 const PROFILE_TEMPLATE_BUNDLES = {
   acp: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-acp-app'],
+  sdk: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-sdk-app'],
   web: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'],
 }
 const DEFAULT_TEMPLATE_BUNDLES = PROFILE_TEMPLATE_BUNDLES.web
@@ -86,12 +87,27 @@ function isAcpProfile(profileDir) {
   return basename(profileDir) === 'acp'
 }
 
+/**
+ * Whether a profile owns its stdout for a wire protocol (JSON-RPC over
+ * stdio). acp and sdk both do — the guard's progress lines go to stderr
+ * for them, while the web/desktop surfaces observe stdout. Same-class
+ * generalization as the sdk guard dispatch (external-review follow-up,
+ * 2026-10-30): the sdk-app's stdout belongs to its JSON-RPC server
+ * exactly like the acp server's.
+ * @param {string} profileDir - the profile directory the guard targets.
+ * @returns {boolean} true when the profile's stdout is protocol-only.
+ */
+function isStdioProtocolProfile(profileDir) {
+  return basename(profileDir) === 'acp' || basename(profileDir) === 'sdk'
+}
+
 export async function preinstall(options) {
   const { profileDir } = options
-  // ACP owns stdout (the protocol's only transport is JSON-RPC stdio), so
-  // the guard's progress lines go to stderr when guarding the acp profile;
-  // every other target keeps stdout (the web/desktop surfaces observe it).
-  const defaultLog = isAcpProfile(profileDir)
+  // ACP and SDK own stdout (the protocol's only transport is JSON-RPC
+  // stdio), so the guard's progress lines go to stderr when guarding those
+  // profiles; every other target keeps stdout (the web/desktop surfaces
+  // observe it).
+  const defaultLog = isStdioProtocolProfile(profileDir)
     ? (line) => console.error(line)
     : (line) => console.log(line)
   const { log = defaultLog } = options

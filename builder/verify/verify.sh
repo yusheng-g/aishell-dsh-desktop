@@ -286,7 +286,7 @@ fi
 # Offline mode: the app runs inside its own network namespace, so the wire
 # checks are unreachable by design — the refusals are Host-side code, already
 # covered by the online run; skipping here is a mode limit, not a pass.
-WEB_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$LOG")"
+WEB_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$LOG" || true)"
 if [ "$OFFLINE" = 1 ]; then
   note "internalize: RPC wire checks skipped in offline mode (netns isolation)"
 elif [ -n "$WEB_URL" ]; then
@@ -377,14 +377,19 @@ else
     # Brand-sweep extension (2026-10-29): every file the new rule blocks own.
     # The grep also fails on a reverted agentInfo (deepseek-harness-acp) via
     # the same marker set.
-    CLI_BRAND_FILES="dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh/lib/bin.js dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js dsh/node_modules/@deepseek-ai/dsh-headless/lib/index.js dsh/node_modules/@deepseek-ai/dsh-acp-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh-sdk-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh-acp/lib/index.js dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js dsh/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js dsh/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js dsh/node_modules/@deepseek-ai/dsh-harness-dev-context/lib/index.js dsh/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js"
+    CLI_BRAND_FILES="dsh/node_modules/@deepseek-ai/dsh-web-app/lib/startup.js dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh/lib/bin.js dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js dsh/node_modules/@deepseek-ai/dsh-headless/lib/index.js dsh/node_modules/@deepseek-ai/dsh-acp-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh-sdk-app/lib/index.js dsh/node_modules/@deepseek-ai/dsh-acp/lib/index.js dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js dsh/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-account/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js dsh/node_modules/@deepseek-ai/dsh-system-prompt/lib/index.js dsh/node_modules/@deepseek-ai/dsh-harness-dev-context/lib/index.js dsh/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js dsh/node_modules/@deepseek-ai/dsh-client-connection/lib/index.js dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-market/lib/client.js dsh/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js dsh/node_modules/@deepseek-ai/dsh-experimental-client-ui-voice-input/lib/client.js dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js dsh/node_modules/@deepseek-ai/dsh-sandbox-policy/lib/index.js dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-browser/lib/client.js"
     for CLI_FILE in $CLI_BRAND_FILES; do
       SHORT="$(printf '%s' "$CLI_FILE" | sed 's|.*/@deepseek-ai/||')"
       # `dsh: {` / `dsh: (…)` are compiled object-literal keys (manifest.dsh
       # etc.) — functional, keep; the grep pattern excludes them by demanding
       # a non-`{(`/`(` follower after the space. -P is unavailable on
-      # minimal hosts, so the exclusion runs as a post-filter.
-      if grep -E 'dsh --profile|dsh web: |DeepSeek Harness|deepseek-harness-acp|dsh: ' "$STAGE/$CLI_FILE" 2>/dev/null | grep -vE 'dsh: \{|dsh: \(' >/dev/null; then
+      # minimal hosts, so the exclusion runs as a post-filter. The marker
+      # set matches the audit script's (bare 'dsh web'/'dsh plugin' shapes
+      # and the DSH-as-product-name prose included). Doc-comment lines are
+      # filtered the same way the audit script filters them — the rules
+      # brand user-visible copy, not comments, and an unfiltered grep
+      # flags comment-only mentions as false reds.
+      if grep -E 'dsh --profile|dsh web: |dsh web[^:]|dsh plugin|DeepSeek Harness|deepseek-harness-acp|dsh: |running DSH|DSH instance|DSH file policy|DSH file sandbox|的 DSH|the DSH|你的 DSH' "$STAGE/$CLI_FILE" 2>/dev/null | grep -vE 'dsh: \{|dsh: \(|^[[:space:]]*(\*|//|/\*|#)' >/dev/null; then
         bad "brand: dsh-brand strings still present in CLI file $SHORT"
       else
         ok "brand: no dsh-brand strings in CLI file $SHORT"
@@ -423,10 +428,17 @@ else
     # earlier miss this way (settings-account, 18 strings behind a 3MB file
     # the research sweep's size gate skipped). Triage guide lives in the
     # script header.
+    # set -e law (external review, 2026-10-30): the summary capture below
+    # MUST end in `|| true` — the audit exits 1 on a leak, and under
+    # `set -euo pipefail` a failing command substitution in an ASSIGNMENT
+    # kills the whole script before the bad() line runs (verified by a
+    # minimal repro: the leg printed NOTHING and the battery died at this
+    # line). The if-condition call above is safe (a condition's non-zero
+    # never triggers set -e); only the assignment needed the guard.
     if node "$HERE/asar-brand-audit.mjs" --stage "$STAGE" >/dev/null 2>&1; then
       ok "brand: backstop sweep — whole-archive asar clean (every lib/*.js vs allowlist)"
     else
-      LEAK_SUMMARY="$(node "$HERE/asar-brand-audit.mjs" --stage "$STAGE" 2>&1 | head -4 | tr '\n' ' ')"
+      LEAK_SUMMARY="$(node "$HERE/asar-brand-audit.mjs" --stage "$STAGE" 2>&1 | head -4 | tr '\n' ' ' || true)"
       bad "brand: backstop sweep found leaks the rule table does not cover ($LEAK_SUMMARY)"
     fi
   else
@@ -479,7 +491,7 @@ until grep -qE "aishell web: http|EADDRINUSE" "$PROXY_LOG" 2>/dev/null; do
   [ $SECONDS -ge $PROXY_DEADLINE ] && break
   sleep 3
 done
-PROXY_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$PROXY_LOG")"
+PROXY_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$PROXY_LOG" || true)"
 if [ -n "$PROXY_URL" ]; then
   PROXY_API="$(printf '%s\n' "$PROXY_URL" | sed 's|^aishell web: http://||; s|/.*||; s|?.*||')"
   PROXY_PORT="$(printf '%s\n' "$PROXY_API" | sed 's|.*:||')"
@@ -541,7 +553,7 @@ until grep -qE "aishell web: http|EADDRINUSE" "$NOPROXY_LOG" 2>/dev/null; do
   [ $SECONDS -ge $NOPROXY_DEADLINE ] && break
   sleep 3
 done
-NOPROXY_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$NOPROXY_LOG")"
+NOPROXY_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$NOPROXY_LOG" || true)"
 if [ -n "$NOPROXY_URL" ]; then
   NOPROXY_API="$(printf '%s\n' "$NOPROXY_URL" | sed 's|^aishell web: http://||; s|/.*||; s|?.*||')"
   # Unauthenticated /api request (no cookie, no token) must be rejected.
@@ -805,7 +817,7 @@ s.bind(('127.0.0.1', 3080)); s.listen(1); time.sleep(300)
   # FILE PATH (mktemp) — grep reads it as a file operand, never as piped
   # text (the first battery run piped the path string itself and all three
   # asserts read "none"; the artifact was correct).
-  ARTIFACT_VERSION="$(cat "$APP/resources/aishell-version" 2>/dev/null | tr -d '\n')"
+  ARTIFACT_VERSION="$(cat "$APP/resources/aishell-version" 2>/dev/null | tr -d '\n' || true)"
   if grep -q '"name":"aishell-acp"' "$ACP_HANDSHAKE"; then
     ok "acp: agentInfo name is aishell-acp"
   else
@@ -896,6 +908,48 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
     bad "acp: guard re-run did not skip (see stderr: $(printf '%s' "$ACP_GUARD_AGAIN" | tail -2))"
   fi
   rm -f "$ACP_HANDSHAKE" "$ACP_STDERR"
+
+  # V-sdk (sdk guard dispatch, 2026-10-30): the launcher help advertises
+  # `aishell --profile sdk`, so the guard must seed the sdk profile with
+  # the official sdk template + the Huawei Cloud plugin set (not the bare
+  # official auto-seed), and the composed config must route the default
+  # model to the aishell gateway via the aggregate's agent-default-model
+  # row. Both invocation shapes (subcommand + --profile form) dispatch;
+  # the dump-config shape below covers the flag form, the skip leg the
+  # sugar form. The sdk profile has no `id: acp`-style own model row, so
+  # unlike acp there is no dedicated route row to assert — the aggregate
+  # row IS the route.
+  SDK_BUNDLES="$(python3 -c "
+import json
+m = json.load(open('$HOME_DIR/.aishell/profiles/sdk/package.json'))
+print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
+" 2>/dev/null || echo parse-error)"
+  if printf '%s' "$SDK_BUNDLES" | grep -qw '@deepseek-ai/dsh-sdk-app' \
+    && printf '%s' "$SDK_BUNDLES" | grep -qw '@huaweidevtools/aishell-dsh-base' \
+    && [ -f "$HOME_DIR/.aishell/profiles/sdk/.aishell-preinstall-stamp" ]; then
+    ok "sdk: profile seeded with sdk template + plugin set + stamp"
+  else
+    bad "sdk: profile seed incomplete (bundles: $SDK_BUNDLES, stamp: $( [ -f "$HOME_DIR/.aishell/profiles/sdk/.aishell-preinstall-stamp" ] && echo yes || echo no))"
+  fi
+  SDK_DUMP="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" --profile sdk --dump-config 2>&1 || true)"
+  SDK_ROUTE_BLOCK="$(printf '%s' "$SDK_DUMP" | awk '/^- id: agent-default-model$/{f=1} f&&/^- id:/&&!/^- id: agent-default-model$/{exit} f')"
+  if printf '%s' "$SDK_ROUTE_BLOCK" | grep -q 'provider: aishell'; then
+    ok "sdk: composed config routes the default model to aishell"
+  else
+    bad "sdk: default-model route still on the official default (route block: $(printf '%s' "$SDK_ROUTE_BLOCK" | tr '\n' ' ' | cut -c1-140))"
+  fi
+  SDK_GUARD_AGAIN="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 150 "$FAKE_PATH/aishell" sdk < /dev/null 2>&1 || true)"
+  if printf '%s' "$SDK_GUARD_AGAIN" | grep -q 'set intact, skipping'; then
+    ok "sdk: guard re-run skips (stamp law holds, sugar form dispatched)"
+  else
+    bad "sdk: guard re-run did not skip (see stderr: $(printf '%s' "$SDK_GUARD_AGAIN" | tail -2))"
+  fi
+  WEB_DUMP_2="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" --profile web --dump-config 2>&1 || true)"
+  if printf '%s' "$WEB_DUMP_2" | grep -q 'entry "sdk-app-startup" not found'; then
+    bad "sdk: web profile gained an sdk-row warning (noise law broken)"
+  else
+    ok "sdk: web profile unaffected (no sdk-row warning on web boot)"
+  fi
 
   # V-coexist (runtime, AC5): relaunch the desktop app, wait for its Host,
   # then drive a CLI invocation WHILE it is running — both must stay healthy.

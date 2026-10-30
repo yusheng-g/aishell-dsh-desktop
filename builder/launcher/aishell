@@ -95,10 +95,20 @@ web_profile="$DSH_HOME/profiles/web"
 # the aishell model-route row itself; this launcher only picks the
 # directory. ACP is stdio-only, so the acp paths keep stdout protocol-clean
 # (guard 1>&2, update check discarded — see header note 2).
+# SDK dispatch (external-review follow-up, 2026-10-30): the same two shapes
+# guard the sdk profile — the launcher help's Examples row advertises it,
+# and an unguarded `--profile sdk` boot would seed the bare official
+# template (no Huawei Cloud plugin set, and the aggregate's
+# agent-default-model route to the aishell gateway would never install).
+# sdk-app's stdout belongs to JSON-RPC exactly like acp, so it rides the
+# same protocol-clean branch.
 guard_profile="$web_profile"
 is_acp_invocation=0
 if [ "${1-}" = "acp" ] || { [ "${1-}" = "--profile" ] && [ "${2-}" = "acp" ]; }; then
   guard_profile="$DSH_HOME/profiles/acp"
+  is_acp_invocation=1
+elif [ "${1-}" = "sdk" ] || { [ "${1-}" = "--profile" ] && [ "${2-}" = "sdk" ]; }; then
+  guard_profile="$DSH_HOME/profiles/sdk"
   is_acp_invocation=1
 fi
 

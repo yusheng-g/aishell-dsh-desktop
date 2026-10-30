@@ -20,12 +20,12 @@
 //   node asar-brand-audit.mjs --stage <extracted-dir>     (pre-extracted
 //     asar tree, e.g. verify.sh's $STAGE — one tree, no re-extract)
 // Optional: --asar-lib <dir> — the @electron/asar package dir (its lib/
-// is require'd for the packed form). Default: probe the same four worktree
-// candidates verify.sh uses, newest-first.
+// is require'd for the packed form). Default: glob the pnpm store under
+// the two known keep-worktree roots (version-agnostic).
 // Exit 0 clean (after printing the scanned-file count); exit 1 with one
 // file-suffix:line: text per hit.
 
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, globSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 
@@ -39,6 +39,12 @@ const INTERNAL_FILE_SUFFIXES = [
 ]
 // Group B — line-level functional identifiers (runtime contracts; renaming
 // any of these breaks module resolution, data domains, or manifests).
+// NOTE: the object-literal key shape `dsh: {` is NOT here — an exempt
+// pattern in this list exempts the WHOLE line, and a line like
+// `x = { dsh: { a: 1 }, msg: "run dsh plugin" }` would carry its user copy
+// past every marker (external review, 2026-10-30). Keys are handled by the
+// span-strip in the sweep loop instead: only the key's own braces are
+// removed, the remainder is marker-tested.
 const INTERNAL_LINE_PATTERNS = [
   [/engines\.dsh/, 'npm manifest key'],
   [/manifest\.dsh/, 'manifest key'],
@@ -47,10 +53,30 @@ const INTERNAL_LINE_PATTERNS = [
   [/\.dsh-module-fallback/, 'directory name'],
   [/~\/\.dsh/, 'official data-domain display'],
   [/\$DSH_HOME|DSH_HOME_ENV/, 'env var domain'],
-  [/dsh: \{|dsh: \(/, 'compiled object-literal key (manifest.dsh et al.)'],
 ]
-// Group C — the leak markers themselves (what a hit looks like).
-const MARKERS = [/Usage: dsh\b/, /dsh: /, /dsh --profile/, /DeepSeek Harness/, /deepseek-harness-acp/]
+// Group C — the leak markers themselves (what a hit looks like). Covers
+// the bare command forms too ('dsh web', 'dsh plugin' without a 'dsh: '
+// prefix or '--profile' suffix — the shapes an external review found
+// sailing past the first sweep's narrower marker set) and the uppercase
+// DSH-as-product-name prose ('running DSH', 'DSH instance'). No engine
+// label exemption survives here: the one 'for DSH ${version}' consumer
+// is covered by a brandRules replacement, so a marker hit on that shape
+// is now a true regression signal.
+const MARKERS = [
+  /Usage: dsh\b/,
+  /dsh: /,
+  /dsh --profile/,
+  /\bdsh web\b/,
+  /\bdsh plugin\b/,
+  /DeepSeek Harness/,
+  /deepseek-harness-acp/,
+  /running DSH/,
+  /DSH instance/,
+  /的 DSH\b/,
+  /the DSH\b/,
+  /你的 DSH\b/,
+  /\bDSH file (policy|sandbox)/,
+]
 
 // ---------- argv ----------
 const argv = process.argv.slice(2)
@@ -72,12 +98,16 @@ function usage() {
 /** @returns {{ files: string[], read: (p: string) => string }} */
 function loadPacked(asarPath) {
   if (!existsSync(asarPath)) { console.error(`no asar at ${asarPath}`); process.exit(2) }
+  // Discovery: glob the pnpm store under the known keep-worktree roots,
+  // version-agnostic — a store upgrade must not break the audit.
+  // --asar-lib overrides entirely.
   const candidates = asarLib
     ? [join(asarLib, 'lib', 'disk.js')]
-    : [
-        '/root/project/aishell-base-worktree/node_modules/.pnpm/@electron+asar@3.4.1/node_modules/@electron/asar/lib/disk.js',
-        '/tmp/aishell-base-worktree/node_modules/.pnpm/@electron+asar@3.4.1/node_modules/@electron/asar/lib/disk.js',
-      ]
+    : ['/root/project/aishell-base-worktree', '/tmp/aishell-base-worktree']
+      .flatMap(wt => {
+        try { return globSync('node_modules/.pnpm/@electron+asar@*/node_modules/@electron/asar/lib/disk.js', { cwd: wt }).map(rel => join(wt, rel)) }
+        catch { return [] }
+      })
   let disk
   for (const c of candidates) {
     if (!existsSync(c)) continue
@@ -123,7 +153,17 @@ const { files, read } = stageDir ? loadStage(stageDir) : loadPacked(asarPath)
 
 // ---------- sweep ----------
 const internalFile = p => INTERNAL_FILE_SUFFIXES.some(re => re.test(p))
+// internalLine is now SHAPE-AWARE (external review, 2026-10-30): a narrow
+// key-exemption must not exempt the whole line when user copy rides the
+// same line. The object-key patterns strip ONLY their own span; the
+// remaining text is re-tested by the caller's markers.
+// Two shapes (both verified in compiled output): same-line keys
+// (`dsh: { … }`) and line-trailing keys opening a MULTI-LINE object
+// (`dsh: {` at end of line, closing brace lines later — the strip leaves
+// nothing else on that line, so removing the trailing token is safe).
+const OBJECT_KEY_STRIP = [/dsh: \{[^}]*\}/g, /dsh: \([^)]*\)/g, /dsh: \{$/]
 const internalLine = l => INTERNAL_LINE_PATTERNS.some(([re]) => re.test(l))
+const stripObjectKeys = l => OBJECT_KEY_STRIP.reduce((acc, re) => acc.replace(re, ' '), l)
 const isLibJs = p => /\/lib\/[^/]+\.js$/.test(p)
 
 const hits = []
@@ -139,8 +179,11 @@ for (const p of files) {
     const t = line.trim()
     if (t.startsWith('*') || t.startsWith('//') || t.startsWith('/*') || t.startsWith('#')) continue
     if (internalLine(line)) continue
+    // Re-test the key-stripped remainder: a line whose ONLY dsh tokens are
+    // object keys stays clean; a line mixing keys with marker copy hits.
+    const residue = stripObjectKeys(line)
     for (const m of MARKERS) {
-      if (m.test(line)) {
+      if (m.test(residue)) {
         hits.push(`${p}:${i + 1}: ${t.slice(0, 140)}`)
         break
       }

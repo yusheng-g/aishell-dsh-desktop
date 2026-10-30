@@ -719,8 +719,10 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh <name>` abbreviates `dsh --profile <name>`', replace: '`aishell <name>` abbreviates `aishell --profile <name>`', expect: 1, soft: true },
     // ---- brand-sweep extension (2026-10-29): the full-sweep surfaces ----
     // Every count below was measured against the rc.2 compiled asar
-    // (alpha.42 artifact, audit script in the task's research/ dir); a
-    // drift in EITHER direction on a hard rule fails the build.
+    // (the 2026-10-29 pre-surgery artifact; re-derive with
+    // `node builder/verify/asar-brand-audit.mjs <asar>` on a fresh
+    // extraction); a drift in EITHER direction on a hard rule fails the
+    // build.
     // dsh-acp-app/lib/index.js — `aishell acp -h` surface. The .name feeds
     // the Usage line; the Example line is help "after" text. Both print on
     // --profile acp --help (live-verified against alpha.42).
@@ -832,6 +834,89 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js', find: 'requires DeepSeek Harness ${refusal.requiredVersion}', replace: 'requires AI Shell ${refusal.requiredVersion}', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js', find: 'is not supported by DeepSeek Harness', replace: 'is not supported by AI Shell', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js', find: 'declares no input modality DeepSeek Harness supports', replace: 'declares no input modality AI Shell supports', expect: 1, hard: true },
+    // ---- bare command forms + the running-DSH family (2026-10-30,
+    // external review). The first sweep's markers covered 'dsh: ' and
+    // 'dsh --profile' but NOT the bare 'dsh web' / 'dsh plugin' shapes or
+    // the uppercase DSH-as-product-name prose; the review caught 5, the
+    // same-class sweep below found the whole family (53 lines). All counts
+    // measured against the rc.2 compiled asar.
+    // dsh-client-connection: the auth-required HTML body — user-visible in
+    // a browser tab.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-connection/lib/index.js', find: 'dsh web authentication required; reopen the URL printed by dsh web.', replace: 'aishell web authentication required; reopen the URL printed by aishell web.', expect: 1, hard: true },
+    // UI locale tables, sessionInUse error (zh+en), 2 lines per file.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: '当前会话已被占用，可能是其他正在运行的 DSH 导致的（如其他 dsh web、桌面端），请退出其他正在运行的 DSH 后重试。', replace: '当前会话已被占用，可能是其他正在运行的 AI Shell 导致的（如其他 aishell web、桌面端），请退出其他正在运行的 AI Shell 后重试。', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: 'This session is already in use, possibly by another running DSH instance (such as dsh web or the desktop app). Quit other running DSH instances and try again.', replace: 'This session is already in use, possibly by another running AI Shell instance (such as aishell web or the desktop app). Quit other running AI Shell instances and try again.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: '当前会话已被占用，可能是其他正在运行的 DSH 导致的（如其他 dsh web、桌面端），请退出其他正在运行的 DSH 后重试。', replace: '当前会话已被占用，可能是其他正在运行的 AI Shell 导致的（如其他 aishell web、桌面端），请退出其他正在运行的 AI Shell 后重试。', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: 'This session is already in use, possibly by another running DSH instance (such as dsh web or the desktop app). Quit other running DSH instances and try again.', replace: 'This session is already in use, possibly by another running AI Shell instance (such as aishell web or the desktop app). Quit other running AI Shell instances and try again.', expect: 1, hard: true },
+    // dev-context prompt prose: the two 'only dsh web injects' mentions
+    // ride inside the WEB_SURFACE template + its frozen legacy suffix
+    // (whole-file DeepSeek Harness rule above covers the brand tokens;
+    // these two rules close the bare-command tokens in the same lines).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-harness-dev-context/lib/index.js', find: 'only dsh web injects', replace: 'only aishell web injects', expect: 2, hard: true },
+    // Plugin-market / plugin-manager / agent-preset locale rows — DSH as
+    // the product name ("running DSH {runtime}", "your DSH plugin").
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-market/lib/client.js', find: '此版本与当前的 DSH {runtime} 不兼容，它要求 DSH {range}', replace: '此版本与当前的 AI Shell {runtime} 不兼容，它要求 AI Shell {range}', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-market/lib/client.js', find: 'This version is not compatible with the running DSH {runtime}; it requires DSH {range}.', replace: 'This version is not compatible with the running AI Shell {runtime}; it requires AI Shell {range}.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-market/lib/client.js', find: 'This version is not compatible with the running DSH, but you set a compatibility exemption for it.', replace: 'This version is not compatible with the running AI Shell, but you set a compatibility exemption for it.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'the change replaces a package the DSH installation provides', replace: 'the change replaces a package the AI Shell installation provides', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'This plugin is incompatible with the running DSH version; running it may cause crashes or data loss.', replace: 'This plugin is incompatible with the running AI Shell version; running it may cause crashes or data loss.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js', find: '制作属于你的 DSH 插件', replace: '制作属于你的 AI Shell 插件', expect: 1, hard: true },
+    // Embedded-browser origin errors (zh+en locale rows).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-browser/lib/client.js', find: '不能在嵌入浏览器中打开 DSH 应用自身。', replace: '不能在嵌入浏览器中打开 AI Shell 应用自身。', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-browser/lib/client.js', find: 'The embedded browser cannot open the DSH application itself.', replace: 'The embedded browser cannot open the AI Shell application itself.', expect: 1, hard: true },
+    // voice-input locale: "the machine running DSH" ×8 — scoped
+    // whole-phrase rule (every occurrence is locale prose; no functional
+    // identifier shares the spelling).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-client-ui-voice-input/lib/client.js', find: 'the machine running DSH', replace: 'the machine running AI Shell', expect: 8, hard: true },
+    // MCP/typert tool-schema descriptions (model-visible: describe()
+    // strings travel to LLM tool consumers) — 13 identical rows per file.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 13, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 13, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 13, hard: true },
+    // Sandbox-policy tool-result prose (model-visible: returned to the
+    // agent on every policy query). Six DSH tokens across three return
+    // strings — two whole-phrase rules cover them exactly.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-sandbox-policy/lib/index.js', find: 'Current DSH file policy', replace: 'Current AI Shell file policy', expect: 3, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-sandbox-policy/lib/index.js', find: 'DSH file sandbox', replace: 'AI Shell file sandbox', expect: 3, hard: true },
+    // Plugin-subcommand helper: the two USER-VISIBLE DSH tokens — the
+    // warning's "package and DSH versions" and the confirmation's
+    // "for DSH ${runtimeVersion}". The `for DSH` form is the engine
+    // runtime-version label on FIRST read, but the confirmation line is
+    // copy a user reads and acts on; keeping the product name consistent
+    // there wins over the engine-label reading. Doc comments (DSH-owned,
+    // DSH exemption) stay — not runtime output.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'the exact package and DSH versions', replace: 'the exact package and AI Shell versions', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'for DSH ${request.runtimeVersion}', replace: 'for AI Shell ${request.runtimeVersion}', expect: 1, hard: true },
+    // The helper's usage strings (user-copyable commands).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'usage: dsh plugin', replace: 'usage: aishell plugin', expect: 2, hard: true },
+    // Plugin-manager runtime: the one user-copyable restoration hint (the
+    // other 'dsh plugin' mentions in this file are doc comments —
+    // excluded from user visibility and from the audit by its comment
+    // filter).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: "run 'dsh plugin install'", replace: "run 'aishell plugin install'", expect: 1, hard: true },
+    // MCP/typert tool-schema descriptions referencing the command family
+    // (model-visible; the jsDoc JSON blobs embed the same sentences).
+    // Scoped whole-phrase per file: every non-comment occurrence names
+    // the command a user/agent would type.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'dsh plugin', replace: 'aishell plugin', expect: 6, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'dsh plugin', replace: 'aishell plugin', expect: 2, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'dsh plugin', replace: 'aishell plugin', expect: 2, hard: true },
+    // Plugin-manager UI locale rows that teach the uninstall/add commands.
+    // 'dsh-xxx' stays: a generic npm package-name example, not a command.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: '中 dsh plugin add 或 pnpm add 之后的部分', replace: '中 aishell plugin add 或 pnpm add 之后的部分', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: '要停止后用 dsh plugin 卸载', replace: '要停止后用 aishell plugin 卸载', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'the part after dsh plugin add or pnpm add', replace: 'the part after aishell plugin add or pnpm add', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'uninstall the package with dsh plugin.', replace: 'uninstall the package with aishell plugin.', expect: 1, hard: true },
+    // app-boot compatibility diagnostic (user-visible on plugin refusal).
+    // One long sentence carrying four brand tokens — the first covered
+    // above, these three close the rest of it.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: 'is incompatible with dsh ${issue.runtimeVersion}', replace: 'is incompatible with AI Shell ${issue.runtimeVersion}', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: 'compatible with this dsh runtime', replace: 'compatible with this AI Shell runtime', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: 'on dsh ${issue.runtimeVersion}', replace: 'on AI Shell ${issue.runtimeVersion}', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: 'dsh plugin allow-version', replace: 'aishell plugin allow-version', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: 'then retry the installation or restart dsh.', replace: 'then retry the installation or restart AI Shell.', expect: 1, hard: true },
+    // app-boot create-profile guidance (user-copyable command).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: "create it with 'dsh plugin --profile", replace: "create it with 'aishell plugin --profile", expect: 1, hard: true },
   ]
   // Anchor-INSERT rules (brand-sweep task, 2026-10-29): content ADDITION,
   // not replacement — the launcher help's Examples block has no acp row and
@@ -850,7 +935,7 @@ function swapAsarBrand(args, appDir) {
       // the compiled HELP_EXAMPLES block).
       path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js',
       anchor: 'aishell headless "run the tests"              answer one task, print the result, and exit\n',
-      insert: '  aishell acp                 serve automation clients over ACP stdio until the client disconnects\n',
+      insert: '  aishell acp                                   serve automation clients over ACP stdio until the client disconnects\n',
     },
     {
       // sdk row (2026-10-30, same-class sweep): the Examples block named
@@ -862,8 +947,8 @@ function swapAsarBrand(args, appDir) {
       // name (`Usage: aishell --profile sdk`), keeping the launcher and
       // the app help in agreement.
       path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js',
-      anchor: 'aishell acp                 serve automation clients over ACP stdio until the client disconnects\n',
-      insert: '  aishell --profile sdk       serve one SDK runtime until its client disconnects\n',
+      anchor: 'aishell acp                                   serve automation clients over ACP stdio until the client disconnects\n',
+      insert: '  aishell --profile sdk                         serve one SDK runtime until its client disconnects\n',
     },
   ]
   const appliedCounts = new Map()
@@ -882,13 +967,51 @@ function swapAsarBrand(args, appDir) {
       // when the replacement is present (proof the surgery ran); with the
       // replacement ALSO absent the base changed the string — that drift
       // must fail the build, not pass silently.
-      const branded = countOccurrences(before, replace) > 0 || countOccurrences(before, 'aishell web') > 0 || countOccurrences(before, 'program.name("aishell")') > 0
+      // {{dist}} rules (external review, 2026-10-30): a re-run with a
+      // DIFFERENT --dist (the --fast lane's whole job: version-identity-
+      // only change) finds 0 (the literal 0.0.1 placeholder is gone) AND
+      // 0 of this run's resolved replace (the asar carries the OLD channel
+      // number). The version-shaped sentinel closes that false "drift" —
+      // AND the re-stamp below keeps the lane honest: skipping would leave
+      // the handshake reporting the old channel number (the battery's
+      // identity asserts would fail later and worse, a shipped artifact
+      // would lie). So for {{dist}} rules the "skip" is actually a
+      // RE-STAMP: replace any prior dist-version at the replacement's
+      // position with this run's resolved string.
+      // versionStamped is gated on isDistRule at its only CONSUMPTION
+      // point (the re-stamp below) but leaks into the generic `branded`
+      // check, where it could mask a REAL drift on a non-{{dist}} rule in
+      // the same file (the title+version shape proving one rule ran must
+      // not vouch for another). Two-step form: `branded` stays generic,
+      // the dist-aware acceptance is only consulted by the {{dist}} rule.
+      const versionStamped = countOccurrences(before, 'title: "AI Shell",') > 0
+        && /version: "\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?"/.test(before)
+      const isDistRule = rule.replace.includes('{{dist}}')
+      const branded = countOccurrences(before, replace) > 0
+        || countOccurrences(before, 'aishell web') > 0 || countOccurrences(before, 'program.name("aishell")')
+        || (isDistRule && versionStamped)
       if (!rule.hard || !branded) {
         if (!rule.hard) {
           record(`  brand: ${rule.path.split('/').pop()} skip (already clean): ${rule.find.slice(0, 50)}`)
           continue
         }
         throw new Error(`brand swap: ${rule.path}: expected ${rule.expect} x ${JSON.stringify(rule.find.slice(0, 60))}, found 0, and the replacement is absent — base string drift, inspect and update the rule table`)
+      }
+      if (isDistRule && versionStamped) {
+        // Re-stamp: swap the previously-baked dist version for this run's.
+        // Anchored on the title line so the splice cannot wander into
+        // unrelated version literals; only the version VALUE changes.
+        const restamped = before.replace(
+          /(name: "aishell-acp",\n\t\t\t\t\ttitle: "AI Shell",\n\t\t\t\t\tversion: ")[^"]*(")/,
+          `$1${args.dist}$2`,
+        )
+        if (restamped !== before) {
+          workText.set(rule.path, restamped)
+          appliedCounts.set(rule.path, (appliedCounts.get(rule.path) ?? 0) + 1)
+          brandedAnything = true
+          record(`  brand: ${rule.path.split('/').pop()} re-stamp dist version → ${args.dist}`)
+          continue
+        }
       }
       record(`  brand: ${rule.path.split('/').pop()} skip (already branded): ${rule.find.slice(0, 50)}`)
       continue
