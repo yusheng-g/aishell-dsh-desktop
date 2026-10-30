@@ -253,6 +253,19 @@ Approval gate — OBS upload needs explicit user instruction (standing
 team rule). Either pass `--yes`, or run without it on a terminal and type
 the exact version number when prompted. Neither → exit 1, nothing uploaded.
 
+**Installer root-sync (automatic, 2026-10-30)**: before the check gate,
+publish compares the bucket-root `install.sh` / `uninstall.sh` against
+`builder/install/` and uploads the repo version to the ROOT whenever
+they differ (or the root copy is missing), then re-pulls from the public
+URL and byte-verifies. Byte-identical scripts skip. A failed sync upload
+or verify fails the publish before any feed flip — the one-click entry
+never outlives its fix session. This is the placement law's executor:
+install.sh is never a versioned artifact, and its upload rides the same
+publish that ships the change (the alpha.34 incident's class). A
+red check item 11 at publish time therefore means the sync could not
+run or could not verify — investigate; it is no longer "someone forgot
+to upload".
+
 Upload: `hcloud obs cp` each of tar / sidecar / feed to the version dir
 AND `latest/` (`-f -acl=public-read`; obsutil and SDK are forbidden). Every
 cp's exit code is checked individually — a half-uploaded release never

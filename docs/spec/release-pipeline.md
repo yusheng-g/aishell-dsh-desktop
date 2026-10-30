@@ -108,6 +108,16 @@ release law; changing one is a release decision, not a refactor):
   because the entry points refuse to proceed without it, not because
   anyone remembers to. Verified by red-item simulation (stale root
   install.sh -> publish stops, nothing uploaded).
+  EXECUTOR (2026-10-30): publish now runs an installer root-sync BEFORE
+  its check gate — bucket-root install.sh/uninstall.sh are compared
+  against `builder/install/` and the repo version uploaded to the ROOT
+  on any difference, then re-pulled from the public URL and
+  byte-verified; a failed sync fails the publish before the feed flip.
+  The stopped-line guard remains (check item 11), but it now guards a
+  sync FAILURE, not operator memory — a red item 11 at publish time
+  means the sync could not run or could not verify. Ordering law: the
+  sync must precede the check gate; after it, check-11's freshness
+  verdict deadlocks the very upload that would green it.
 
 ## 4. Validation & Error Matrix
 

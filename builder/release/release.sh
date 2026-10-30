@@ -1202,6 +1202,61 @@ cmd_publish() {
   # after build + battery, and the bucket/repo may have moved underneath in
   # that window (someone else's mid-session upload). Fresh-at-the-door beats
   # fresh-an-hour-ago.
+  # Installer root-sync (the placement law's executor, 2026-10-30): the
+  # check gate (item 11) STOPS the publish when the bucket-root
+  # install.sh/uninstall.sh drift from builder/install/ — but a stopped
+  # line only hands the problem to a human, and "upload the repo version
+  # to the ROOT" as a manual step is exactly how a stale one-click entry
+  # outlives its fix session (the alpha.34 incident class). The law says
+  # the upload rides the same session as the change; this block IS that
+  # ride. It MUST run BEFORE the check gate below — check-11's freshness
+  # verdict is the deadlock otherwise: install.sh changed in the repo →
+  # check red → publish stopped → the sync that would green it never
+  # runs. Running first also leaves check as the sync's INDEPENDENT
+  # verifier (a second probe over fresh bytes), not its competitor.
+  # Mechanics: for each installer script, pull the current ROOT copy and cmp
+  # against the repo's; on any difference (or a missing/404 root copy)
+  # upload the repo version to the ROOT — never to a version dir — then
+  # re-pull and re-cmp to verify what the world will curl. Byte-identical
+  # scripts skip (no churn); a FAILED upload or a failed re-verify fails
+  # the publish BEFORE the feed sweep, same as the artifact gates.
+  # Scratch space is its OWN mktemp (publish_verify_dir's pattern), not
+  # BATTERY_ROOT — that path belongs to the battery's stand-in lifecycle
+  # and to check's rootcopy probes; a publish must not depend on either.
+  local inst inst_bad=0 inst_dir
+  inst_dir="$(mktemp -d /tmp/aishell-publish-XXXXXX)"
+  for inst in install.sh uninstall.sh; do
+    local inst_code
+    inst_code="$(curl -sS --max-time 30 -o "$inst_dir/${inst}.rootsync" -w '%{http_code}' "$OBS_PUBLIC/${inst}" 2>/dev/null)" || inst_code=000
+    if [ "$inst_code" != 200 ]; then
+      echo "  installer root-sync: $OBS_PUBLIC/$inst unreachable (HTTP $inst_code) — uploading the repo version"
+    elif cmp -s "$inst_dir/${inst}.rootsync" "$DIST_REPO/builder/install/${inst}"; then
+      echo "  installer root-sync: $inst already current at the bucket root"
+      continue
+    else
+      echo "  installer root-sync: $inst stale at the bucket root — uploading the repo version"
+    fi
+    if hcloud obs cp "$DIST_REPO/builder/install/${inst}" "$OBS_BUCKET/${inst}" -f -acl=public-read >/dev/null 2>&1; then
+      echo "  uploaded $OBS_BUCKET/${inst} (bucket root)"
+    else
+      echo "FAIL: installer root-sync upload $OBS_BUCKET/${inst}" >&2
+      inst_bad=1
+      continue
+    fi
+    # Re-verify what the PUBLIC network now serves — never trust the
+    # upload tool's own success (same law as the artifact pull-back).
+    local inst_code2
+    inst_code2="$(curl -sS --max-time 30 -o "$inst_dir/${inst}.rootverify" -w '%{http_code}' "$OBS_PUBLIC/${inst}" 2>/dev/null)" || inst_code2=000
+    if [ "$inst_code2" = 200 ] && cmp -s "$inst_dir/${inst}.rootverify" "$DIST_REPO/builder/install/${inst}"; then
+      echo "  installer root-sync: $inst verified at the bucket root (public pull-back matches the repo)"
+    else
+      echo "FAIL: installer root-sync verify $OBS_PUBLIC/$inst — HTTP $inst_code2 or bytes differ from the repo version" >&2
+      inst_bad=1
+    fi
+  done
+  rm -rf "$inst_dir"
+  [ "$inst_bad" = 0 ] || { echo "publish: installer root-sync FAILED — the one-click entry is not current; nothing else flipped (feed sweep not run)" >&2; return 1; }
+
   echo "== publish: mandatory check gate =="
   if ! AISHELL_CHECK_VERSION="$V" bash "$SCRIPT_PATH" check --target "$TARGET"; then
     echo "STOPPED AT check (publish precondition) — nothing uploaded" >&2
