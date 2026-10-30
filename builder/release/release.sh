@@ -119,6 +119,27 @@ SKIP_BATTERY=0
 SKIP_UPGRADE_LEG=0
 TAGOPT=0
 
+# Version-shape helpers — defined ABOVE the parser because parse-time checks
+# (the --tag contradiction below) call them.
+semver_shaped() {
+  printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+}
+
+# Test-build channel (owner decision 2026-10-30): a version whose prerelease
+# segment carries '-test' (9.9.9-test-acp, 0.0.1-alpha.42-test-repro) is a
+# THROWAWAY build — the version string is the anchor because it travels with
+# the artifact (out dir name, feed version, aishell-version file); a CLI flag
+# would not. Test builds use the FRONT DOOR (release.sh, with the check gate)
+# instead of bypassing release.sh for cli.mjs — the bypass skipped every gate,
+# which was the incident that motivated this lane. Behavior: tag gate and
+# changelog audit are SKIPPED (a test build is not a release; no tag, no
+# changelog entry), publish-side check items downgrade to WARN (they already
+# do under AISHELL_CHECK_SCOPE=build), and publish REFUSES the version
+# outright — a test artifact must never reach the public channel.
+test_version() {
+  printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]-[0-9A-Za-z.-]*test([-.]|$)'
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
     check|build|battery|publish|all)
@@ -159,9 +180,14 @@ if [ "$CMD" != build ] && [ "$CMD" != all ]; then
   [ "$TAGOPT" = 0 ] || { echo "error: --tag only applies to build (and all, passed through)" >&2; usage; exit 2; }
 fi
 
-semver_shaped() {
-  printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
-}
+# Contradictory intent (2026-10-30 test-build lane): --tag on a -test version
+# asks to mint a release tag for a throwaway build — refuse at the door rather
+# than silently dropping the flag in the tag gate's skip branch. (The helper
+# sits ABOVE the argument parser on purpose: this check runs at parse time.)
+if [ "$TAGOPT" = 1 ] && [ -n "$V" ] && test_version "$V"; then
+  echo "error: --tag contradicts a -test version ('$V') — test builds skip the release tag by design; drop --tag or use a real version" >&2
+  exit 2
+fi
 
 # ---------- check ----------
 cmd_check() {
@@ -398,7 +424,11 @@ cmd_check() {
   #     chain-internal with no user surface — the warning says
   #     "user-visible-ish" and leaves the judgment to the operator, one
   #     decision before publish.
-  if [ -n "${AISHELL_CHECK_VERSION:-}" ]; then
+  # Test-build lane (2026-10-30): a -test version never carries a changelog
+  # (it is not a release) — the audit would cry wolf on every test build.
+  if [ -n "${AISHELL_CHECK_VERSION:-}" ] && test_version "$AISHELL_CHECK_VERSION"; then
+    echo "SKIP: 9b. changelog coverage — test build ('$AISHELL_CHECK_VERSION'), no changelog by design"
+  elif [ -n "${AISHELL_CHECK_VERSION:-}" ]; then
     CHANGELOG_MD="$DIST_REPO/builder/release/changelog/$AISHELL_CHECK_VERSION.md"
     last_tag="$(git -C "$DIST_REPO" tag --sort=-creatordate | head -1)"
     cl_commits=0; cl_bullets=0
@@ -706,11 +736,14 @@ cmd_build() {
   # must not point at some other commit (a stale tag from an aborted
   # attempt). Pushing to the remotes stays the operator's explicit act —
   # the gate only demands the local tag exists and is honest.
-  # --tag: create it right here (shorthand for the one-liner below), so a
-  # release session stays "one command" when the operator intends exactly
-  # this HEAD as the release commit.
+  # Test-build lane (2026-10-30): a -test version skips the tag gate — a
+  # throwaway build is not a release and must not mint release tags. The
+  # check gate above still ran in full (release-side items WARNed), so the
+  # front door is used, only the release record is not.
   local dist_tag="v$V"
-  if [ "$TAGOPT" = 1 ]; then
+  if test_version "$V"; then
+    echo "build: test build ('$V') — tag gate skipped (throwaway, never publish this version)"
+  elif [ "$TAGOPT" = 1 ]; then
     if git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1 \
        && [ "$(git -C "$DIST_REPO" rev-parse "$dist_tag^{commit}")" != "$(git -C "$DIST_REPO" rev-parse HEAD)" ]; then
       echo "error: tag $dist_tag exists but points at a different commit — inspect before re-tagging (git tag -d $dist_tag && git tag -a $dist_tag)" >&2
@@ -722,17 +755,20 @@ cmd_build() {
       echo "build: tagged $dist_tag at HEAD $(git -C "$DIST_REPO" rev-parse --short HEAD)"
     fi
   fi
-  if ! git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1; then
-    echo "error: release tag $dist_tag does not exist — tag the commit you are building from FIRST:" >&2
-    echo "  git tag -a $dist_tag -m 'dist release $V'   # then: git push origin $dist_tag && git push upstream $dist_tag" >&2
-    echo "  (or pass --tag to create it at HEAD in this run)" >&2
-    return 1
+  if ! test_version "$V"; then
+    if ! git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1; then
+      echo "error: release tag $dist_tag does not exist — tag the commit you are building from FIRST:" >&2
+      echo "  git tag -a $dist_tag -m 'dist release $V'   # then: git push origin $dist_tag && git push upstream $dist_tag" >&2
+      echo "  (or pass --tag to create it at HEAD in this run)" >&2
+      return 1
+    fi
+    if [ "$(git -C "$DIST_REPO" rev-parse "$dist_tag^{commit}")" != "$(git -C "$DIST_REPO" rev-parse HEAD)" ]; then
+      echo "error: release tag $dist_tag points at $(git -C "$DIST_REPO" rev-parse --short "$dist_tag^{commit}") but HEAD is $(git -C "$DIST_REPO" rev-parse --short HEAD)" >&2
+      echo "  build from the tagged commit (checkout $dist_tag) or re-tag the current HEAD (git tag -d $dist_tag && git tag -a $dist_tag)" >&2
+      return 1
+    fi
+    echo "build: release tag $dist_tag @ $(git -C "$DIST_REPO" rev-parse --short HEAD) ✓"
   fi
-  if [ "$(git -C "$DIST_REPO" rev-parse "$dist_tag^{commit}")" != "$(git -C "$DIST_REPO" rev-parse HEAD)" ]; then
-    echo "error: release tag $dist_tag points at $(git -C "$DIST_REPO" rev-parse --short "$dist_tag^{commit}") but HEAD is $(git -C "$DIST_REPO" rev-parse --short HEAD) — build from the tagged commit (checkout $dist_tag) or re-tag the current HEAD (git tag -d $dist_tag && git tag -a $dist_tag)" >&2
-    return 1
-  fi
-  echo "build: release tag $dist_tag @ $(git -C "$DIST_REPO" rev-parse --short HEAD) ✓"
 
   # Re-building the same version requires an explicit wipe.
   if [ -f "$out_dir/$tar_name" ]; then
@@ -1129,6 +1165,15 @@ cmd_battery() {
 
 # ---------- publish ----------
 cmd_publish() {
+  # Test-build hard refusal (owner decision 2026-10-30): a -test version is
+  # a throwaway build lane — it must NEVER reach the public channel. Refuse
+  # before any credential, any probe, any network: the strongest gate is the
+  # one that never starts.
+  if test_version "$V"; then
+    echo "error: '$V' is a test build (version carries '-test') — test artifacts are never published. Rebuild under a real version (and tag it) to release." >&2
+    return 1
+  fi
+
   # Publish is platform-agnostic: hcloud obs cp + curl pull-back + python3 json
   # merge, all from this Linux host (hcloud CLI has no Windows build; arm64's
   # manual-mode pattern uploads from the Linux driver too). The win-x64
@@ -1430,6 +1475,13 @@ publish_verify_dir() {
 # ---------- all ----------
 cmd_all() {
   semver_shaped "$V" || { echo "error: version '$V' is not semver-shaped" >&2; return 1; }
+  # Test-build lane (2026-10-30): 'all' ends in publish — a -test version
+  # cannot ride it (publish refuses -test versions by design). Run
+  # 'build <V> --target <T>' + 'battery' for a test build instead.
+  if test_version "$V"; then
+    echo "error: 'all' is the release lane (check → build → battery → publish) and '$V' is a -test version — test builds never publish. Use: bash builder/release/release.sh build $V --target $TARGET && bash builder/release/release.sh battery <unpacked-dir>" >&2
+    return 1
+  fi
   local steps=4
   [ "$SKIP_BATTERY" = 1 ] && steps=3
   echo "== release all: version $V, target $TARGET, $steps steps =="
