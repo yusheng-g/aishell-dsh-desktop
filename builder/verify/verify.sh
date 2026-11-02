@@ -234,19 +234,16 @@ else
 fi
 
 if [ -d "$PROFILE/node_modules/@huaweidevtools" ] \
-  && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 7 ]; then
-  ok "preinstall: seven plugin packages present (6 plugins + the MCP server)"
+  && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 8 ]; then
+  ok "preinstall: eight plugin packages present (7 plugins + the aggregate base)"
 else
-  bad "preinstall: plugin packages missing under $PROFILE (expected 7: 6 plugins + mcp-huaweicloud-ops-deploy)"
+  bad "preinstall: plugin packages missing under $PROFILE (expected 8: base/brand/client-credentials/credentials-store/deploy/e2b/huaweicloud-docs/llm)"
 fi
 
-# The MCP server entry the ops-deploy plugin spawns directly (offline-launch
-# fix): without it the permission switch greys out permanently.
-if [ -f "$PROFILE/node_modules/@huaweidevtools/mcp-huaweicloud-ops-deploy/dist/index.js" ]; then
-  ok "preinstall: MCP server entry present in the profile"
-else
-  bad "preinstall: MCP server entry (mcp-huaweicloud-ops-deploy/dist/index.js) missing from the profile"
-fi
+# The MCP server is gone from the 0.0.12 plugin line (in-process cloud tools
+# replaced it, plugins-main 4311c2d): the deploy plugin runs the tools
+# directly and there is no spawned server entry to assert. The count check
+# above carries the plugin-set shape.
 
 STAMP="$PROFILE/.aishell-preinstall-stamp"
 PAYLOAD_MANIFEST="$APP/resources/aishell-payload/aishell-payload-manifest.json"

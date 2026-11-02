@@ -30,6 +30,25 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
+Current pin — the 0.0.12 line (yusheng-g/aishell-dsh-plugins main
+@ 30a5b3a, 2026-11-02, packed for the formal 0.0.1 release): eleven
+commits over the ad5487b line — the credential rework (sign in to
+Huawei Cloud in a browser, one card with two states, a probe that is
+not a login, a security review card), cloud tools running in-process
+(the MCP server is GONE from the plugin set — no separate spawned
+server, deploy runs the tools directly), the e2b sandbox-deploy plugin
+(ops-deploy split into aishell-deploy + aishell-e2b), and the IdP
+dual-half plugin's UX iteration landing via the merge. Gates on
+30a5b3a: pnpm run fetch-examples FIRST (terraform-examples.zip is
+fetched, not committed — a fresh clone fails build/deploy-bridge tests
+without it), then typecheck pass, 625 tests pass (47 files), lint
+clean, check-packages 8/8 (all 0.0.12). Eight plugin tgzs re-cut with
+the full pack discipline (pnpm build before pack — the 0.0.7 stale-lib
+lesson). The dist side adapts in the same commit: verify.sh's
+plugin-count assertion moves 7 → 8 and the MCP-server entry assertion
+is deleted; check item 10's name map trades ops-deploy for
+deploy/e2b.
+
 Current pin — the 0.0.7 line RE-CUT (team/main @ ad5487b, 2026-10-26, mac side): the
 first 0.0.7 cut shipped STALE BUILD OUTPUT — `pnpm pack` ran without a preceding
 `pnpm build`, so the llm tgz's compiled `lib/index.js` still carried the pre-migration

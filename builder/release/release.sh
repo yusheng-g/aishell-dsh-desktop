@@ -486,10 +486,10 @@ cmd_check() {
         for pin in "$DIST_REPO"/builder/payload/in/huaweidevtools-*.tgz; do
           [ -e "$pin" ] || continue
           pinned="$(basename "$pin" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-a-z0-9.]*\.tgz' | sed 's/\.tgz$//')"
-          # Skip the MCP server: it is pinned to npm's latest FORMAL release,
-          # not to the plugins repo's version line (PAYLOAD-IN.md policy).
-          case "$(basename "$pin")" in mcp-*) continue ;; esac
           # Map the dist tgz name back to the plugins repo's package dir.
+          # (The MCP-server exemption is gone: the 0.0.12 line removed the
+          # server from the plugin set entirely — in-process cloud tools
+          # replaced it, plugins-main 4311c2d.)
           case "$(basename "$pin")" in
             *aishell-dsh-base-*)                     pkg_dir=aishell-base ;;
             *aishell-dsh-brand-*)                    pkg_dir=aishell-brand ;;
@@ -497,7 +497,8 @@ cmd_check() {
             *aishell-dsh-credentials-store-*)        pkg_dir=credentials-store ;;
             *aishell-dsh-huaweicloud-docs-*)         pkg_dir=aishell-huaweicloud-docs ;;
             *aishell-dsh-llm-*)                      pkg_dir=aishell-llm ;;
-            *aishell-dsh-ops-deploy-*)               pkg_dir=aishell-ops-deploy ;;
+            *aishell-dsh-deploy-*)                   pkg_dir=aishell-deploy ;;
+            *aishell-dsh-e2b-*)                      pkg_dir=aishell-e2b ;;
             *) continue ;;
           esac
           declared="$(git -C "$plugins_repo" show team/main:packages/$pkg_dir/package.json 2>/dev/null | grep -m1 '"version"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-.a-z0-9]*' | tr -d '"')"
