@@ -30,6 +30,19 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
+Current pin — the 0.0.13 line (yusheng-g/aishell-dsh-plugins main
+@ 3387613, 2026-11-02, packed for the formal 0.0.1 release): three
+commits over the 30a5b3a 0.0.12 line — two credentials fixes (0fda23c:
+show the conversation that has the form, stop treating a refused popup
+as an error; 38126c1: open the sign-in tab on about:blank, say when it
+was refused) plus the 3387613 version bump. No package-structure change
+over 0.0.12: still eight plugin tgzs, no MCP server (deploy/e2b split
+carried over). Gates on 3387613: pnpm run fetch-examples FIRST, then
+typecheck pass, tests pass, lint clean, check-packages 8/8 (all 0.0.13).
+Eight plugin tgzs re-cut with the full pack discipline (pnpm build before
+pack). Payload regeneration triggers automatically: pin drift gate (the
+in/ hashes no longer match the 0.0.12 manifest).
+
 Current pin — the 0.0.12 line (yusheng-g/aishell-dsh-plugins main
 @ 30a5b3a, 2026-11-02, packed for the formal 0.0.1 release): eleven
 commits over the ad5487b line — the credential rework (sign in to
@@ -329,14 +342,14 @@ to the OBS channel.
 
 | Package | Version | File |
 |---|---|---|
-| @huaweidevtools/aishell-dsh-base | 0.0.7 | huaweidevtools-aishell-dsh-base-0.0.7.tgz |
-| @huaweidevtools/aishell-dsh-brand | 0.0.7 | huaweidevtools-aishell-dsh-brand-0.0.7.tgz |
-| @huaweidevtools/aishell-dsh-client-credentials | 0.0.7 | huaweidevtools-aishell-dsh-client-credentials-0.0.7.tgz |
-| @huaweidevtools/aishell-dsh-credentials-store | 0.0.7 | huaweidevtools-aishell-dsh-credentials-store-0.0.7.tgz |
-| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.7 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.7.tgz |
-| @huaweidevtools/aishell-dsh-llm | 0.0.7 | huaweidevtools-aishell-dsh-llm-0.0.7.tgz |
-| @huaweidevtools/aishell-dsh-ops-deploy | 0.0.7 | huaweidevtools-aishell-dsh-ops-deploy-0.0.7.tgz |
-| @huaweidevtools/mcp-huaweicloud-ops-deploy | 0.0.6 | huaweidevtools-mcp-huaweicloud-ops-deploy-0.0.6.tgz |
+| @huaweidevtools/aishell-dsh-base | 0.0.13 | huaweidevtools-aishell-dsh-base-0.0.13.tgz |
+| @huaweidevtools/aishell-dsh-brand | 0.0.13 | huaweidevtools-aishell-dsh-brand-0.0.13.tgz |
+| @huaweidevtools/aishell-dsh-client-credentials | 0.0.13 | huaweidevtools-aishell-dsh-client-credentials-0.0.13.tgz |
+| @huaweidevtools/aishell-dsh-credentials-store | 0.0.13 | huaweidevtools-aishell-dsh-credentials-store-0.0.13.tgz |
+| @huaweidevtools/aishell-dsh-deploy | 0.0.13 | huaweidevtools-aishell-dsh-deploy-0.0.13.tgz |
+| @huaweidevtools/aishell-dsh-e2b | 0.0.13 | huaweidevtools-aishell-dsh-e2b-0.0.13.tgz |
+| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.13 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.13.tgz |
+| @huaweidevtools/aishell-dsh-llm | 0.0.13 | huaweidevtools-aishell-dsh-llm-0.0.13.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
 directory and update the table above. The server tgz comes from
