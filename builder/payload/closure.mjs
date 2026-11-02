@@ -119,14 +119,19 @@ function buildStoreIndex(repo) {
     }
     const packageDir = join(entryPath, 'node_modules', name)
     if (!existsSync(join(packageDir, 'package.json'))) continue
-    // pnpm names a peer-pinned instance with no inline version — the segment
-    // after '@' is a peer hash (`@modelcontextprotocol+node@_52297d4…`), so the
-    // slice above yields an empty string and packTgz would build a versionless
-    // filename. Fall back to the manifest's version field (the source of truth
-    // npm pack also uses for its archive name).
-    if (version === '') {
-      version = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).version
-    }
+    // The directory-name version is NOT authoritative. pnpm strips a trailing
+    // `.0` from the version in the .pnpm dir name (2.2.0 -> 2.2, 1.0.0 -> 1.0),
+    // and peer-pinned instances carry no inline version at all (the segment
+    // after '@' is a peer hash, e.g. `@modelcontextprotocol+node@_52297d4…` ->
+    // empty string). packTgz builds the expected archive name from this version
+    // while npm pack names the archive from the manifest's `version` field, so a
+    // directory version of 2.2 vs a manifest 2.2.0 makes packTgz expect
+    // `...-2.2.tgz` while npm produces `...-2.2.0.tgz` and the produced-archive
+    // check fails (@connectrpc/connect-web 2.2.0, @valibot/to-json-schema 1.0.0
+    // both hit this). Always read the manifest's version — it is the source of
+    // truth npm pack also uses for its archive name, and the dir check above
+    // guarantees package.json exists here.
+    version = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).version
     const versions = index.get(name) ?? []
     versions.push({ version, dir: packageDir })
     index.set(name, versions)
