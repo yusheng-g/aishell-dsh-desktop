@@ -318,14 +318,13 @@ function materializeOfficialTree(home, peers, log) {
   // must be discoverable by walking up from the package, exactly like the
   // asar tree they were copied from.
   const out = join(home, '.official-tree', version, 'node_modules')
-  // Materialize the peers AND their official-tree dependency closure: a
-  // profile copy of dsh-mcp-client resolves its own imports (schemastery,
-  // ...) inside this tree — copying only the six peer packages left every
-  // transitive dep unresolvable and the plugins that import them failed to
-  // activate ("aishell-ops-deploy: failed to import", found on a real
-  // desktop). Closure walk: read each asar-side package.json's dependencies,
-  // keep the vendored scopes the official tree ships, recurse to a fixed point.
-  const VENDORED_SCOPES = ['@deepseek-ai/', '@earendil-works/', '@koromix/']
+  // Materialize the peers AND their full dependency closure: a profile copy
+  // of dsh-mcp-client resolves its own imports (schemastery, ...) inside this
+  // tree — copying only the six peer packages left every transitive dep
+  // unresolvable and the plugins that import them failed to activate
+  // ("aishell-ops-deploy: failed to import", found on a real desktop).
+  // Closure walk: read each asar-side package.json's dependencies AND
+  // peerDependencies, recurse to a fixed point.
   const wanted = new Set()
   const queue = peers.filter(p => p.source === 'official-tree' || p.source === 'plugin-declared-peer').map(p => p.name)
   // The peer list comes from the payload manifest, which the closure generator
@@ -336,6 +335,19 @@ function materializeOfficialTree(home, peers, log) {
   // and its loader entry dies with "failed to import". The defense: walk BOTH
   // dependencies and peerDependencies of every asar-side package, so any
   // official-tree package the peers reach through either edge materializes.
+  // NO scope filter: a materialized package resolves its own imports relative
+  // to its real path in THIS tree, so every transitive dep must materialize
+  // too, whatever its scope. The 2026-11-02 filter to vendored scopes
+  // (@deepseek-ai/, @earendil-works/, @koromix/) left dsh-settings without
+  // 'yaml' and cordis without '@standard-schema/spec'; the boot loader then
+  // resolved dsh-settings through the profile link, the import failed, the
+  // settings namespace died, and every desktop launch crashed with
+  // "desktop welcome: Web RPC failed" (0.0.1 field incident, mac-x64). The
+  // honest closure of a peer set that includes dsh-base is the whole official
+  // tree (~400MB on disk) — a one-time copy per base version, skipped by the
+  // complete check below and swept when no profile links the version any
+  // more. Windows and Linux run this same code path: the fix is additive
+  // materialization, not a behavior change for complete trees.
   while (queue.length > 0) {
     const name = queue.pop()
     if (wanted.has(name)) continue
@@ -345,9 +357,7 @@ function materializeOfficialTree(home, peers, log) {
     const manifest = safeJson(join(from, 'package.json')) ?? {}
     const children = [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {})]
     for (const child of children) {
-      if (VENDORED_SCOPES.some(scope => child.startsWith(scope)) && !wanted.has(child)) {
-        queue.push(child)
-      }
+      if (!wanted.has(child)) queue.push(child)
     }
   }
   let complete = false
