@@ -327,7 +327,7 @@ function materializeOfficialTree(home, peers) {
   // keep the vendored scopes the official tree ships, recurse to a fixed point.
   const VENDORED_SCOPES = ['@deepseek-ai/', '@earendil-works/', '@koromix/']
   const wanted = new Set()
-  const queue = peers.filter(p => p.source === 'official-tree').map(p => p.name)
+  const queue = peers.filter(p => p.source === 'official-tree' || p.source === 'plugin-declared-peer').map(p => p.name)
   // The peer list comes from the payload manifest, which the closure generator
   // seeds from plugin tgz peerDependencies. Anything a plugin imports from the
   // @deepseek-ai domain at runtime but failed to declare anywhere (the
