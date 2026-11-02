@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Shell 构建看板</title>
+<style>
+  :root {
+    --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3;
+    --muted: #8b949e; --green: #3fb950; --red: #f85149; --amber: #d29922;
+    --blue: #58a6ff; --accent: #1f6feb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px; background: var(--bg); color: var(--text);
+    font: 14px/1.5 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  header button {
+    margin-left: auto; background: var(--card); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px;
+  }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .card.failed { border-color: var(--red); }
+  .card.done { border-color: #2ea04340; }
+  .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .card-head .name { font-weight: 600; font-size: 15px; font-family: ui-monospace, monospace; }
+  .badge {
+    margin-left: auto; font-size: 11px; padding: 2px 8px; border-radius: 10px;
+    border: 1px solid var(--border); color: var(--muted); white-space: nowrap;
+  }
+  .badge.running { color: var(--amber); border-color: #d2992250; }
+  .badge.done { color: var(--green); border-color: #3fb95050; }
+  .badge.failed { color: var(--red); border-color: #f8514950; }
+  .badge.publish { color: var(--blue); border-color: #58a6ff50; }
+  .bar { height: 8px; background: #21262d; border-radius: 4px; overflow: hidden; margin: 6px 0 10px; }
+  .bar > div { height: 100%; background: var(--accent); transition: width .6s ease; border-radius: 4px; }
+  .bar.failed > div { background: var(--red); }
+  .bar.done > div { background: var(--green); }
+  .row { display: flex; gap: 10px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+  .row b { color: var(--text); font-weight: 500; }
+  .phase { color: var(--text); font-size: 13px; margin: 2px 0 0; }
+  .phase .label { color: var(--blue); }
+  .detail { color: var(--muted); font-size: 12px; margin-top: 4px; font-family: ui-monospace, monospace;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .error { color: var(--red); font-size: 12px; margin-top: 4px; font-family: ui-monospace, monospace;
+           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  section { margin-top: 24px; }
+  section h2 { font-size: 14px; color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 10px 4px 0; }
+  td { padding: 4px 10px 4px 0; border-top: 1px solid #21262d; font-family: ui-monospace, monospace; }
+  td.ok { color: var(--green); } td.bad { color: var(--red); }
+  .mono { font-family: ui-monospace, monospace; }
+  #log { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+         margin-top: 10px; font: 11px/1.6 ui-monospace, monospace; color: var(--muted); max-height: 220px;
+         overflow: auto; white-space: pre-wrap; word-break: break-all; }
+  #log .ph { color: var(--text); }
+  .empty { color: var(--muted); font-size: 13px; padding: 30px 0; text-align: center; grid-column: 1/-1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Shell 构建看板</h1>
+  <span class="sub">builder/dashboard · 5s 轮询 · 只读</span>
+  <button id="notify-btn">开启通知</button>
+</header>
+<div id="grid"></div>
+<section>
+  <h2>历史构建</h2>
+  <table id="history"><thead><tr>
+    <th>版本</th><th>目标</th><th>模式</th><th>结果</th><th>耗时</th><th>结束于</th><th>sha256（短）</th><th>错误</th>
+  </tr></thead><tbody></tbody></table>
+</section>
+<section>
+  <h2>当前构建关键行（build-log.txt 相位行）</h2>
+  <div id="log"><span class="muted">（暂无构建日志）</span></div>
+</section>
+
+<script>
+'use strict'
+const PHASE_LABELS = {
+  start: '启动', check: 'check 门', prepare: 'D-set 工作树', payload: 'payload 闭包',
+  prechain: '预链注入', chain: '官方链（最长段）', postbuild: '后处理', feed: 'feed 生成',
+  verify: 'spot checks', done: '完成', publish: '发布上传', failed: '失败',
+}
+const PHASE_ORDER = ['start','check','prepare','payload','prechain','chain','postbuild','feed','verify','done']
+const BASELINE_MIN = { full: 45, fast: 3 }
+
+const state = { builds: [], prevPhases: new Map() }
+const fmtDur = s => s == null ? '—' : s < 90 ? `${Math.round(s)}s` : `${Math.round(s / 60)}m${String(Math.round(s % 60)).padStart(2, '0')}s`
+const fmtAgo = iso => { const d = (Date.now() - Date.parse(iso)) / 1000
+  return d < 90 ? `${Math.round(d)}s 前` : d < 5400 ? `${Math.round(d / 60)}m 前` : `${Math.round(d / 3600)}h 前` }
+const fmtClock = iso => new Date(iso).toLocaleTimeString('zh-CN', { hour12: false })
+
+function eta(b) {
+  const el = (Date.now() - Date.parse(b.startedAt)) / 1000
+  const pct = b.pct ?? 0
+  const base = (BASELINE_MIN[b.mode] ?? 45) * 60
+  if (b.phase === 'done' || b.phase === 'publish') return `总耗时 ${fmtDur(el)}`
+  if (b.phase === 'failed') return `已跑 ${fmtDur(el)} 后失败`
+  if (pct > 4 && el > 20) {
+    const pace = el / pct
+    return `已 ${fmtDur(el)} · 按当前节奏 ETA ${fmtDur(pace * (100 - pct))}（基线 ${Math.round(base / 60)}m）`
+  }
+  return `已 ${fmtDur(el)}（基线 ${Math.round(base / 60)}m）`
+}
+
+function render() {
+  const grid = document.getElementById('grid')
+  const running = b => !['done','failed','publish'].includes(b.phase)
+  const rows = [...state.builds].sort((a, b) =>
+    (running(b) - running(a)) || (Date.parse(b.updatedAt) - Date.parse(a.updatedAt)))
+  if (rows.length === 0) {
+    grid.innerHTML = '<div class="empty">还没有任何构建状态 —— 跑一次 release.sh build 或 cli.mjs 后这里会出现卡片</div>'
+  } else {
+    grid.innerHTML = rows.map(b => {
+      const badge = running(b) ? ['running', '进行中'] : b.phase === 'failed' ? ['failed', '失败'] : b.phase === 'publish' ? ['publish', '发布中'] : ['done', '完成']
+      const ph = PHASE_LABELS[b.phase] ?? b.phase
+      const steps = PHASE_ORDER.map(p => `<span style="color:${p === b.phase ? 'var(--blue)' : PHASE_ORDER.indexOf(p) < PHASE_ORDER.indexOf(b.phase ?? 'start') ? 'var(--green)' : 'var(--muted)'}">${p}</span>`).join('<span style="color:#30363d">·</span>')
+      return `<div class="card ${b.phase}">
+        <div class="card-head">
+          <span class="name">${b.dist} · ${b.target}</span>
+          <span class="badge ${badge[0]}">${badge[1]}${b.mode === 'fast' ? ' (fast)' : ''}</span>
+        </div>
+        <div class="bar ${b.phase}"><div style="width:${b.pct ?? 0}%"></div></div>
+        <p class="phase"><span class="label">${ph}</span> —— ${eta(b)}</p>
+        <div class="row" style="margin-top:4px">${steps}</div>
+        <p class="detail" title="${(b.detail ?? '').replaceAll('"','&quot;')}">${b.detail ?? ''}</p>
+        ${b.error ? `<p class="error" title="${b.error.replaceAll('"','&quot;')}">✖ ${b.error}</p>` : ''}
+        ${b.sha ? `<div class="row"><span>sha <b class="mono">${b.sha.slice(0, 12)}…</b></span>${b.artifact ? `<span>${b.artifact.split('/').pop()}</span>` : ''}</div>` : ''}
+        <div class="row"><span>更新于 ${fmtAgo(b.updatedAt)}</span></div>
+      </div>`
+    }).join('')
+  }
+}
+
+function renderHistory(items) {
+  const tb = document.querySelector('#history tbody')
+  tb.innerHTML = [...items].reverse().map(h => `<tr>
+    <td>${h.dist}</td><td>${h.target}</td><td>${h.mode ?? '—'}</td>
+    <td class="${h.phase === 'done' ? 'ok' : 'bad'}">${h.phase === 'done' ? '✓ 完成' : '✖ 失败'}</td>
+    <td>${fmtDur(h.durationSec)}</td><td>${fmtClock(h.endedAt)}</td>
+    <td>${h.sha ? h.sha.slice(0, 12) + '…' : '—'}</td>
+    <td class="bad">${h.error ?? ''}</td></tr>`).join('')
+}
+
+function renderLog(lines) {
+  const el = document.getElementById('log')
+  el.innerHTML = lines.length === 0
+    ? '<span class="muted">（暂无构建日志）</span>'
+    : lines.map(l => `<div class="${/^(\[|done:|aishell)/.test(l.trim()) ? 'ph' : ''}">${l.replace(/</g, '&lt;')}</div>`).join('')
+}
+
+async function tick() {
+  try {
+    const [b, h, l] = await Promise.all([
+      fetch('/api/builds').then(r => r.json()),
+      fetch('/api/history').then(r => r.json()),
+      fetch('/api/log?lines=40').then(r => r.json()),
+    ])
+    for (const build of b) {
+      const prev = state.prevPhases.get(`${build.dist}-${build.target}`)
+      if (prev !== undefined && prev !== build.phase
+          && (build.phase === 'done' || build.phase === 'failed')
+          && typeof Notification === 'function' && Notification.permission === 'granted') {
+        new Notification(`${build.dist} · ${build.target} ${build.phase === 'done' ? '构建完成' : '构建失败'}`,
+          { body: build.phase === 'failed' ? (build.error ?? '') : (build.detail ?? '') })
+      }
+      state.prevPhases.set(`${build.dist}-${build.target}`, build.phase)
+    }
+    state.builds = b
+    render(); renderHistory(h); renderLog(l)
+  } catch { /* server down → keep last render, retry next tick */ }
+}
+
+document.getElementById('notify-btn').onclick = async () => {
+  if (typeof Notification !== 'function') return alert('此浏览器不支持通知')
+  const p = await Notification.requestPermission()
+  alert(p === 'granted' ? '通知已开启：构建完成/失败会弹提醒' : '通知未开启（' + p + '）')
+}
+
+tick()
+setInterval(tick, 5000)
+</script>
+</body>
+</html>

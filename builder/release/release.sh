@@ -33,6 +33,13 @@ SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DIST_REPO="$(cd "$HERE/../.." && pwd)"
 
+# Build-status telemetry (builder/dashboard/status.mjs, best-effort by law):
+# phase events from release.sh + cli.mjs feed the local dashboard
+# (node builder/dashboard/serve.mjs → http://localhost:8765). Fire-and-forget
+# on both sides — emit.mjs always exits 0 and `|| true` guards the exec itself,
+# so a broken or missing dashboard can never redden a build.
+status_emit() { node "$DIST_REPO/builder/dashboard/emit.mjs" "$@" >/dev/null 2>&1 || true; }
+
 # Fixed contracts (do not derive these at runtime — they ARE the release law).
 PINNED_TAG="dsh-v0.2.1-rc.2"
 OFFICIAL_BASE_VERSION="0.2.1-rc.2"  # packaged asar manifest version; the DIST version lives ONLY in resources/aishell-version
@@ -719,8 +726,11 @@ cmd_build() {
   # WARN — a build-only host (root-700 hcloud, manual bucket owner) must
   # not be blocked from building. Everything else stays FAIL.
   echo "== build: mandatory check gate =="
+  status_emit --dist "$V" --target "$TARGET" --phase start --detail "release.sh build lane (FULL)"
+  status_emit --dist "$V" --target "$TARGET" --phase check --detail "mandatory check gate"
   if ! AISHELL_CHECK_VERSION="$V" AISHELL_CHECK_SCOPE=build bash "$SCRIPT_PATH" check --target "$TARGET"; then
     echo "STOPPED AT check (build precondition)" >&2
+    status_emit --dist "$V" --target "$TARGET" --phase failed --error "check gate red — build refused"
     return 1
   fi
 
@@ -804,8 +814,13 @@ cmd_build() {
       || { echo "error: builder/cli.mjs failed — see $DIST_REPO/builder/out/build-log.txt" >&2; return 1; }
   fi
 
-  build_spot_checks "$V" "$TARGET" "$tar_name" || return 1
+  status_emit --dist "$V" --target "$TARGET" --phase verify --detail "dmg spot checks"
+  if ! build_spot_checks "$V" "$TARGET" "$tar_name"; then
+    status_emit --dist "$V" --target "$TARGET" --phase failed --error "spot checks red — build product refused"
+    return 1
+  fi
   echo "build: OK — $out_dir/$tar_name"
+  status_emit --dist "$V" --target "$TARGET" --phase done --detail "build: OK + spot checks green ($tar_name)"
   return 0
 }
 
@@ -1175,6 +1190,8 @@ cmd_publish() {
     return 1
   fi
 
+  status_emit --dist "$V" --target "$TARGET" --phase publish --detail "hcloud obs upload + three-way sha + feed sweep"
+
   # Publish is platform-agnostic: hcloud obs cp + curl pull-back + python3 json
   # merge, all from this Linux host (hcloud CLI has no Windows build; arm64's
   # manual-mode pattern uploads from the Linux driver too). The win-x64
@@ -1475,6 +1492,7 @@ print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
   # re-run re-cps the same objects and re-sweeps the feeds — no duplicates,
   # no corruption, by construction.
   echo "publish: OK — $OBS_BUCKET/$V/ + latest/ carry $V ($TARGET), all feeds swept"
+  status_emit --dist "$V" --target "$TARGET" --phase publish --detail "publish: OK — $OBS_BUCKET/$V/ + latest/ flipped ($TARGET)"
   return 0
 }
 

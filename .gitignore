@@ -2,6 +2,7 @@ node_modules/
 dist/
 builder/payload/out/
 builder/out/
+builder/dashboard/status/
 *.log
 .workbuddy/
 tools/

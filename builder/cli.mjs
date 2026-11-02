@@ -34,6 +34,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { parseReleaseChangelog } from './update/update-lib.mjs'
+import { emitStatus, phaseFromRecordLine } from './dashboard/status.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DIST_REPO = resolve(HERE, '..')
@@ -91,7 +92,37 @@ const isSealedTarget = t => t === 'win-x64' || t === 'mac-x64' || t === 'mac-arm
 
 /** Build log lines collected for the audit trail (AC6 evidence lives here). */
 const log = []
-function record(line) { log.push(line); console.log(line) }
+function record(line) { log.push(line); console.log(line); emitFromRecord(line) }
+
+/**
+ * Dashboard telemetry hook (builder/dashboard/status.mjs): every phase marker
+ * already funnels through record() ([1/5]…[5/5], feed, done, artifact, sha),
+ * so ONE hook here tracks the whole run — no per-phase edits anywhere else.
+ * Fire-and-forget by contract: emitStatus swallows its own errors, and this
+ * wrapper swallows the rest (args is only read after parseArgs; any earlier
+ * record() call — none exist today — is skipped by the TDZ throw landing in
+ * the catch).
+ */
+function emitFromRecord(line) {
+  try {
+    const hit = phaseFromRecordLine(line)
+    if (hit !== null) emitStatus({ dist: args.dist, target: args.target, ...(args.resumePost ? { mode: 'fast' } : {}), ...hit })
+  } catch { /* telemetry must never redden a build */ }
+}
+
+// Failed-state telemetry: the CLI is top-level sync code, so ANY throw (chain
+// exit code, spot check, feed parse) surfaces here. Emit the failed phase for
+// the dashboard, then reproduce the default handler's visibility (stack print
+// + exit 1). The try around the emit covers the pre-parse window where args
+// is still in its temporal dead zone.
+process.on('uncaughtException', err => {
+  try {
+    emitStatus({ dist: args.dist, target: args.target, phase: 'failed',
+      error: String(err?.message ?? err).split('\n')[0], ...(args.resumePost ? { mode: 'fast' } : {}) })
+  } catch { /* args not parsed yet — nothing to report on */ }
+  console.error(err)
+  process.exit(1)
+})
 
 /**
  * Locate a node-loadable pnpm JS entry (pnpm.mjs) for npm_execpath, so
