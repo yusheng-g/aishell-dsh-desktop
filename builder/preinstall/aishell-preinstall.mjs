@@ -23,7 +23,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 
 const STAMP_FILENAME = '.aishell-preinstall-stamp'
@@ -258,7 +258,7 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
     if (p.source === 'official-tree') peers[p.name] = '*'
   }
   writeProfileManifest(profileDir, pluginDeps, peers, manifest)
-  const officialTree = materializeOfficialTree(homeOf(profileDir), manifest.peers)
+  const officialTree = materializeOfficialTree(homeOf(profileDir), manifest.peers, log)
   writeProfileWorkspace(profileDir, manifest, officialTree)
   writeCompliancePatch(profileDir)
 
@@ -306,7 +306,7 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
  * @param {ReadonlyArray<{name: string, source: string}>} peers - manifest peers.
  * @returns {string} Directory whose children are the copied packages.
  */
-function materializeOfficialTree(home, peers) {
+function materializeOfficialTree(home, peers, log) {
   if (process.resourcesPath === undefined) {
     throw new Error('aishell preinstall: no resourcesPath — not running inside the packaged app')
   }
@@ -367,7 +367,55 @@ function materializeOfficialTree(home, peers) {
       copyTree(from, to)
     }
   }
+  sweepStaleOfficialTrees(home, version, log)
   return out
+}
+
+/**
+ * Remove `.official-tree/<version>` directories no profile still links to.
+ *
+ * A materialization for base v2 leaves v1's tree on disk forever; the
+ * 2026-11-02 VM still carried 0.2.1-alpha.1 beside rc.2. A stale tree is
+ * the reservoir for link-staleness incidents (the .30→.31 upgrade deadlock
+ * family: a profile link pointing into an old tree while the host runs the
+ * new base — half-old-half-new service set, startup starvation). Sweep
+ * AFTER materialization, keeping the just-written version and every version
+ * any profile's node_modules/@deepseek-ai link still targets. Deleting is
+ * safe-by-construction: only unreferenced directories go, and a racing
+ * older-binary relink would re-materialize its own tree on next preinstall.
+ * @param {string} home - aishell home (~/.aishell).
+ * @param {string} keepVersion - the version this materialization just wrote.
+ * @param {(line: string) => void} log - preinstall logger (profile-owned sink).
+ */
+function sweepStaleOfficialTrees(home, keepVersion, log) {
+  const root = join(home, '.official-tree')
+  if (!existsSync(root)) return
+  const referenced = new Set([keepVersion])
+  const profilesDir = join(home, 'profiles')
+  if (existsSync(profilesDir)) {
+    for (const profile of readdirSync(profilesDir)) {
+      const scoped = join(profilesDir, profile, 'node_modules', '@deepseek-ai')
+      if (!existsSync(scoped)) continue
+      for (const entry of readdirSync(scoped)) {
+        const link = join(scoped, entry)
+        try {
+          if (!existsSync(link)) continue // broken link: targets nothing keepable
+          const real = realpathSync(link)
+          // shape: <root>/<version>/node_modules/@deepseek-ai/<pkg>
+          const marker = `${root}/`
+          if (real.startsWith(marker)) {
+            referenced.add(real.slice(marker.length).split('/')[0])
+          }
+        } catch { /* unreadable link: never a reason to skip the sweep */ }
+      }
+    }
+  }
+  for (const entry of readdirSync(root)) {
+    if (!referenced.has(entry)) {
+      rmSync(join(root, entry), { recursive: true, force: true })
+      log(`aishell preinstall: swept stale official-tree ${entry} (unreferenced by any profile)`)
+    }
+  }
 }
 
 /** Recursive copy that works from asar sources: readdir + copyFileSync. */
