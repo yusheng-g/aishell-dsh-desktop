@@ -256,13 +256,11 @@ else
   bad "preinstall: stamp or payload manifest missing"
 fi
 
-PEER_LINK="$PROFILE/node_modules/@deepseek-ai/dsh-mcp-client"
-if [ -e "$PEER_LINK/package.json" ]; then
-  v="$(python3 -c "import json;print(json.load(open('$PEER_LINK/package.json'))['version'])")"
-  ok "peer: dsh-mcp-client resolves to official tree $v"
-else
-  bad "peer: dsh-mcp-client not resolvable in profile"
-fi
+# The dsh-mcp-client peer assertion is retired with the 0.0.12 plugin line:
+# the MCP server is gone from the plugin set (in-process cloud tools
+# replaced it, plugins-main 4311c2d), so the closure no longer declares the
+# peer and the profile never materializes it — asserting its presence
+# redded the first formal-0.0.1 battery on a healthy artifact.
 
 # ---- 2b internalize (plan §2.2 rewritten rules, task internalize-aishell-plugins) ----
 # The aishell set is the product, not an add-on: invisible on the Plugins page,
