@@ -502,7 +502,13 @@ function writeCompliancePatch(profileDir) {
     if (!out.includes(`- id: ${id}\n  disabled: true`)) out = appendRowBlock(out, `- id: ${id}\n  disabled: true\n`)
   }
   writeFileSync(patchPath, out)
-  writeWelcomeSuppression(profileDir, patchPath, out)
+  // Chain law (prompt-rows bug, 2026-11-03): every later writer must read
+  // back the CURRENT file, never the stale pre-prompt-rows `out` — passing
+  // it here silently erased the rows the previous line had just written
+  // (found by the verify battery, which the unit tests missed because they
+  // exercised each writer in isolation).
+  writePromptRows(profileDir, patchPath)
+  writeWelcomeSuppression(profileDir, patchPath, readFileSync(patchPath, 'utf8'))
   writeAcpModelRoute(profileDir, patchPath)
 }
 
@@ -594,6 +600,65 @@ function appendRowBlock(text, row) {
   if (text.length > 0 && !text.endsWith('\n')) return text + '\n' + row
   return text + row
 }
+
+/**
+ * Suppress the official harness identity line and the developer-facing
+ * harness-dev-context sections in the model's system prompt (prompt
+ * productization, 2026-11-03). The brand plugin's `aishell:identity`
+ * section (plugins repo af42d98) opens the prompt instead, so "DeepSeek
+ * Harness" appears exactly once — in the identity line that says AI Shell
+ * is powered by it.
+ *
+ * Two rows, two different reach laws:
+ *
+ * `system-prompt` — every guard target. The row id exists in the base and
+ * every app bundle layer, so an id-targeted override is safe everywhere.
+ * `includeHarnessIdentity: false` switches off the hardcoded
+ * "You are an AI agent powered by DeepSeek Harness." opener. The whole
+ * `config` object is restated verbatim (the acp-row law: a patch replaces
+ * a row's config wholesale — omitting `personaPrefix` would silently wipe
+ * the deployment persona the bundle layer set, changing non-brand prompt
+ * behavior with the brand change).
+ *
+ * `harness-dev-context` — the web-form profiles ONLY (web and desktop).
+ * The row id exists in the web-app bundle layer alone; acp-app, sdk-app
+ * and headless do not carry it, and the loader fails a profile's boot with
+ * `patch: entry "harness-dev-context" not found` when the user patch layer
+ * names a row the composition never mounted (the exact failure mode the
+ * acp row's profile guard exists for, mirrored here). The desktop
+ * profile's bundle set is the web template's, so it takes the row too.
+ *
+ * Idempotent line-surgery in the writeCompliancePatch style: an existing
+ * row of either id (ours, drifted, or user-authored — these ids are
+ * distribution-owned) is replaced with the canonical form; every other
+ * line passes through byte-for-byte. Exported for the unit test
+ * (test-prompt-rows.mjs) — the export is the function itself.
+ * @param {string} profileDir - profile whose patch layer carries the rows.
+ * @param {string} patchPath - the profile's cordis.patch.yml path.
+ */
+const SYSTEM_PROMPT_ROW = '- id: system-prompt\n'
+  + '  config:\n'
+  + '    includeHarnessIdentity: false\n'
+  + "    personaPrefix: 'You are a coding agent powered by the {{model}} model.'\n"
+function writePromptRows(profileDir, patchPath) {
+  let text = readFileSync(patchPath, 'utf8')
+  const identity = replaceRowBlock(text, 'system-prompt', SYSTEM_PROMPT_ROW)
+  text = identity.replaced ? identity.text : appendRowBlock(text, SYSTEM_PROMPT_ROW)
+  // Web-form compositions only: the web-app bundle layer carries the
+  // harness-dev-context row; acp-app, sdk-app and headless do not, and the
+  // loader fails a profile's boot with `patch: entry not found` when the
+  // user patch layer names a row the composition never mounted (the exact
+  // failure mode the acp row's profile guard exists for, mirrored here).
+  // The desktop profile IS a web-form composition (its bundle set is the
+  // web template's), so it takes the row too.
+  if (basename(profileDir) === 'web' || basename(profileDir) === 'desktop') {
+    const ROW = '- id: harness-dev-context\n  disabled: true\n'
+    const devContext = replaceRowBlock(text, 'harness-dev-context', ROW)
+    text = devContext.replaced ? devContext.text : appendRowBlock(text, ROW)
+  }
+  writeFileSync(patchPath, text)
+}
+export { writePromptRows }
 
 /**
  * Suppress the official preview-notice dialog (plan §1.5 brand consistency;

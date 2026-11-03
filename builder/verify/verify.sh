@@ -452,6 +452,40 @@ for row in session-telemetry-otel desktop-product-telemetry product-analytics; d
   fi
 done
 
+# ---- 4b prompt productization: identity off, dev-context off, brand once ----
+# (2026-11-03) The profile patch layer must carry the prompt-productization
+# rows: system-prompt with includeHarnessIdentity off and the deployment
+# persona restated verbatim (a patch replaces the row's config wholesale —
+# a dropped personaPrefix silently changes non-brand prompt behavior), and
+# the harness-dev-context disable on the WEB profile only (the acp/sdk/
+# headless compositions never mount that row id; writing it there fails
+# their boot with `patch: entry not found`). The brand plugin installed
+# into the profile must carry the aishell:identity section that opens the
+# prompt in the harness identity slot.
+if grep -A3 '^- id: system-prompt' "$PATCH" 2>/dev/null | grep -q 'includeHarnessIdentity: false'; then
+  ok "prompt: system-prompt includeHarnessIdentity off"
+else
+  bad "prompt: system-prompt row missing or identity still on (see $PATCH)"
+fi
+if grep -A4 '^- id: system-prompt' "$PATCH" 2>/dev/null | grep -q "personaPrefix: 'You are a coding agent powered by the {{model}} model.'"; then
+  ok "prompt: personaPrefix restated verbatim"
+else
+  bad "prompt: personaPrefix restatement missing (see $PATCH)"
+fi
+if [ "$(basename "$PROFILE")" = web ] || [ "$(basename "$PROFILE")" = desktop ]; then
+  if grep -A1 '^- id: harness-dev-context' "$PATCH" 2>/dev/null | grep -q 'disabled: true'; then
+    ok "prompt: harness-dev-context disabled (web-form profile)"
+  else
+    bad "prompt: harness-dev-context row missing (see $PATCH)"
+  fi
+fi
+BRAND_JS="$PROFILE/node_modules/@huaweidevtools/aishell-dsh-brand/lib/index.js"
+if [ -f "$BRAND_JS" ] && grep -q 'You are AI Shell' "$BRAND_JS"; then
+  ok "prompt: installed brand plugin carries the aishell:identity section"
+else
+  bad "prompt: identity section missing from installed brand plugin"
+fi
+
 # ---- proxy-auth (D13): --proxy-auth flag gates cookie-auth short-circuit ----
 # The Workspace WAF strips Set-Cookie, breaking the token→Cookie exchange.
 # D13 adds a conditional --proxy-auth flag: with it, authorizeIndex and
@@ -676,6 +710,22 @@ if [ -x "$CLI_LAUNCHER" ]; then
   else
     bad "cli: web profile stamp missing"
   fi
+  # V-web-prompt-rows (2026-11-03): the web profile's patch layer carries the
+  # harness-dev-context disable (web-form composition only — see check 4b's
+  # note for the boot-breaking counterfactual on acp/sdk).
+  if grep -A1 '^- id: harness-dev-context' "$WEB_PROFILE/cordis.patch.yml" 2>/dev/null | grep -q 'disabled: true'; then
+    ok "cli: web profile harness-dev-context disabled"
+  else
+    bad "cli: web profile harness-dev-context row missing (see $WEB_PROFILE/cordis.patch.yml)"
+  fi
+  # V-acp-sdk-no-devcontext: those profiles' patch layers must NOT name the
+  # row id at all (their compositions never mount it).
+  for _p in acp sdk; do
+    _pd="$HOME_DIR/.aishell/profiles/$_p"
+    if [ -f "$_pd/cordis.patch.yml" ] && grep -q '^- id: harness-dev-context' "$_pd/cordis.patch.yml"; then
+      bad "cli: $_p profile carries a harness-dev-context row (boot-breaking)"
+    fi
+  done
   # V-bundles: the seeded official web template survived the overlay —
   # without it the web app never boots (found during A5 development).
   WEB_BUNDLES="$(python3 -c "

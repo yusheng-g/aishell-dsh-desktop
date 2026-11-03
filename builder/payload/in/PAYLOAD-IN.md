@@ -30,6 +30,28 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
+Current pin — the 0.0.14 line (yusheng-g/aishell-dsh-plugins main
+@ 3354738, 2026-11-03): the formal release of the identity-section
+change. Two commits over the 3387613 0.0.13 line: PR #29
+(feat(brand): introduce the model as AI Shell in the harness identity
+slot, af42d98) adding the `aishell:identity` system-prompt section
+(exports IDENTITY_SECTION_NAME / IDENTITY_PROMPT) plus a new declared
+peer `@deepseek-ai/dsh-system-prompt` (manifest source
+plugin-declared-peer, resolved from the official tree), and the 3354738
+version bump. All eight tgzs are the npm-published 0.0.14 tarballs,
+downloaded from the registry and sha1-verified against
+`npm view dist.shasum` per package (the tgz provenance law: the npm
+tarball is the authority, never a locally re-cut copy). New brand sha
+256: 1b6a8d79353127134612b751142560cda20349fb74126c3498ab0efbafdfe397.
+During verification the line briefly carried an intermediate brand-only
+cut at af42d98 with the version field still 0.0.13 (same content, sha
+aa88e383…); superseded by this formal line. Companion desktop change
+(same task): preinstall writePromptRows — system-prompt row
+(includeHarnessIdentity off, personaPrefix restated) for every guard
+target, harness-dev-context disabled for the web-form profiles (web +
+desktop) only; the acp/sdk/headless compositions never mount that row
+id and the loader fails their boot if the patch names it.
+
 Current pin — the 0.0.13 line (yusheng-g/aishell-dsh-plugins main
 @ 3387613, 2026-11-02, packed for the formal 0.0.1 release): three
 commits over the 30a5b3a 0.0.12 line — two credentials fixes (0fda23c:
