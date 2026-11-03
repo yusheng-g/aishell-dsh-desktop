@@ -69,6 +69,11 @@ pkg = {
     'peerDependencies': peers,
     'dsh': {'profile': {'bundles': ['@huaweidevtools/aishell-dsh-base']}},
 }
+# NOTE: no packageManager field, on purpose. Pinning it makes pnpm 12 resolve
+# itself as a config dependency through its package mirror (fresh HOME →
+# empty mirror → offline failure); leaving it unset lets the corepack shim
+# resolve its last-known-good version straight from COREPACK_HOME's cache,
+# which the install below pins to the invoking user's real cache.
 open(f'{profile}/package.json', 'w').write(json.dumps(pkg, indent=2) + '\n')
 # The official-tree stand-in for @deepseek-ai/* peers comes from the
 # preinstaller's materialized copy (~/.aishell/.official-tree/<version>/ from
@@ -90,19 +95,30 @@ open(f'{profile}/pnpm-workspace.yaml', 'w').write('\n'.join(workspace) + '\n')
 print(f'profile manifest written: {len(deps)} deps, {len(peers)} peers, {len(manifest["overrides"]) + len(peers)} overrides')
 PY
 
+# corepack shim network pin (2026-11-03 flake fix): the shim resolves pnpm
+# per project; with no packageManager pin in the generated manifest it asks
+# the registry for "pnpm/latest" — on an unreliable network that fetch
+# intermittently times out and crashes the dry-run, and the `tail -5` below
+# truncates the crash to its last line, hiding the cause. The generated
+# manifest pins the pnpm the environment already cached, and COREPACK_HOME
+# points back at the invoking user's cache even under the fresh HOME below,
+# so the OFFLINE dry-run never touches the network while the pnpm store
+# still lives in the fresh HOME (the isolation the dry-run exists for).
+USER_COREPACK_HOME="${COREPACK_HOME:-$HOME/.cache/node/corepack}"
+
 cd "$PROFILE"
 echo "== pnpm install --offline (fresh HOME, no cache) =="
 FRESH_HOME="$(mktemp -d /tmp/aishell-offline-home-XXXXXX)"
-HOME="$FRESH_HOME" "${PNPM_RUN[@]}" install --offline --ignore-scripts 2>&1 | tail -5
+HOME="$FRESH_HOME" COREPACK_HOME="$USER_COREPACK_HOME" "${PNPM_RUN[@]}" install --offline --ignore-scripts 2>&1 | tail -5
 rm -rf "$FRESH_HOME"
 
 echo
 echo "== plugin presence =="
 ls node_modules/@huaweidevtools/ | sort
 N=$(ls node_modules/@huaweidevtools/ | wc -l)
-[ "$N" -ge 7 ] || { echo "expected 7 plugin packages (6 plugins + the MCP server), found $N" >&2; exit 1; }
-# The MCP server must be present as a package with a runnable entry: the
-# ops-deploy plugin spawns its dist entry directly (offline-launch fix).
-[ -f node_modules/@huaweidevtools/mcp-huaweicloud-ops-deploy/dist/index.js ] \
-  || { echo "MCP server entry (dist/index.js) missing from the offline install" >&2; exit 1; }
-echo "offline dry-run OK ($N plugin packages present, MCP server entry present)"
+# Eight plugin packages since the 0.0.12 payload line (PAYLOAD-IN.md): the
+# MCP server tgz left the payload when ops-deploy split into aishell-deploy +
+# aishell-e2b (the deploy plugin runs its tools in-process). The
+# mcp-huaweicloud-ops-deploy assertion below was removed with it.
+[ "$N" -eq 8 ] || { echo "expected 8 plugin packages, found $N" >&2; exit 1; }
+echo "offline dry-run OK ($N plugin packages present)"
