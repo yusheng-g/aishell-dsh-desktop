@@ -21,7 +21,7 @@
 #   2b internalize — aishell set hidden for real (set present in the Host list,
 #                   scope filter shipped in the client bundle), writes refused
 #   3 brand       — no official identity strings in the shell asar bundle
-#   4 compliance  — profile patch layer carries the three telemetry disables
+#   4 compliance  — product telemetry rows disabled; session feedback ON
 #   5 restore     — crash-recovery deselection auto-restored on relaunch
 #   proxy-auth    — D13: --proxy-auth flag gates cookie-auth short-circuit + API
 #                   fence skip; without the flag the auth path is identical to
@@ -442,15 +442,25 @@ else
   rm -rf "$STAGE"
 fi
 
-# ---- 4 compliance: profile patch layer disables telemetry ----
+# ---- 4 compliance: product telemetry off; session feedback on ----
 PATCH="$PROFILE/cordis.patch.yml"
-for row in session-telemetry-otel desktop-product-telemetry product-analytics; do
+for row in desktop-product-telemetry product-analytics; do
   if grep -q "id: $row" "$PATCH" 2>/dev/null && grep -A1 "id: $row" "$PATCH" | grep -q 'disabled: true'; then
     ok "compliance: $row disabled in profile patch"
   else
     bad "compliance: $row not disabled (see $PATCH)"
   fi
 done
+# Session feedback (the Like/Dislike pair and /feedback) ships ON since
+# 2026-11-04 (D4 retired): the layer must NOT carry a session-telemetry-otel
+# disable row — the preinstall migration deletes it from upgraded installs,
+# and the row's config comes from the base plugin's bundle default
+# (FEEDBACK_ONLY, the AI Shell collector).
+if grep -A1 'id: session-telemetry-otel' "$PATCH" 2>/dev/null | grep -q 'disabled: true'; then
+  bad "compliance: session-telemetry-otel disabled (session feedback must ship ON — preinstall writeCompliancePatch migration)"
+else
+  ok "compliance: session feedback on (no session-telemetry-otel disable row)"
+fi
 
 # ---- 4b prompt productization: identity off, dev-context off, brand once ----
 # (2026-11-03) The profile patch layer must carry the prompt-productization

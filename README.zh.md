@@ -123,7 +123,6 @@ docs/                 # 设计文档
 | D1 | linux-support | Linux 打包链 + 平台类型 |
 | D2 | home-dir | 用户数据落在 `~/.aishell` 而非 `~/.dsh` |
 | D3 | welcome | 禁用欢迎页;启动只读 locale |
-| D4 | telemetry | Host 启动前置位 `DSH_TELEMETRY_DISABLED=1` |
 | D5 | preinstall-entry | profile 初始化锁内的离线 payload 安装 |
 | D6 | windows-brand | Windows 品牌:NSIS 字符串、locale、欢迎页字标、安装器资产(exe 内嵌,产物级替换够不着) |
 | D7 | internalize-plugins | 预装的 `@huaweidevtools/*` 集合在 Plugins 页隐藏,写路径一律拒绝(`management-required`) |

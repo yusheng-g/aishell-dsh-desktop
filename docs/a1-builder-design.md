@@ -52,12 +52,11 @@ A1 同时要闭环方案里三个显式标注"未实测"的点:
 | D1 | linux-support.patch | 多文件(整链改动是一个逻辑单元) | Linux 打包链(从现有补丁平移,已验证贴 tag 干净) |
 | D2 | home-dir.patch | packages/util/home-paths/src/index.ts | DSH_HOME_DIR_NAME:'.dsh' → '.aishell' |
 | D3 | welcome.patch | apps/desktop/src/welcome-api.ts | needsWelcome 硬编码 false |
-| D4 | telemetry.patch | apps/desktop/src/main.ts | Host spawn 前一行 `process.env.DSH_TELEMETRY_DISABLED = '1'` |
 | D5 | preinstall-entry.patch | apps/desktop/src/project-manager.ts | applyRelease 锁内调用预装器(带守卫) |
 
 拆五个单补丁而非一个大系列:可审计(D manifest 枚举即验收项)、各自独立 rebase、apply 失败时点名到具体补丁。每个补丁在官方吸收对应能力后独立删除(A4 终态 D→0)。
 
-遥测的另外三行(profile patch 层禁 `session-telemetry-otel` / `desktop-product-telemetry` / `product-analytics`)不走源码补丁,随预装器写入 profile,键级替换。
+遥测的行级禁用不走源码补丁,随预装器写入 profile,键级替换(D4 于 2026-11-04 退役:session feedback 开启,见 MANIFEST 的 RETIRED 行;产品分析两行 `desktop-product-telemetry` / `product-analytics` 仍禁用)。
 
 ## 3. payload 与预装器
 

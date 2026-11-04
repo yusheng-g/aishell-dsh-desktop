@@ -139,7 +139,6 @@ Every change to official source is a single, minimal patch, enumerated in
 | D1 | linux-support | Linux packaging chain + platform types |
 | D2 | home-dir | user data under `~/.aishell` instead of `~/.dsh` |
 | D3 | welcome | welcome entry disabled; locale-only startup read |
-| D4 | telemetry | `DSH_TELEMETRY_DISABLED=1` before any Host spawn |
 | D5 | preinstall-entry | offline payload install inside the profile-init lock |
 | D6 | windows-brand | Windows brand: NSIS strings, locale, welcome wordmark, installer assets (embedded in the exe where post-build swaps cannot reach) |
 | D7 | internalize-plugins | the preinstalled `@huaweidevtools/*` set hidden from the Plugins page and its write paths refused (`management-required`) |

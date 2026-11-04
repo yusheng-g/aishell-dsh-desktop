@@ -13,7 +13,7 @@
 #   2 preinstall  — plugins in the profile, stamp digest matches the shipped manifest
 #   2b internalize — D7 shipped: scope filter in the asar, Host write refusals over RPC
 #   3 brand       — no "DeepSeek Harness" strings in lib/main.js (shell bundle only)
-#   4 compliance  — profile patch layer carries the three telemetry disables
+#   4 compliance  — product telemetry rows disabled; session feedback ON
 #   5 restore     — crash-recovery deselection auto-restored on relaunch
 #   6 aishell     — D12: shim lane (shim dir on PATH + forwards to real cmd),
 #                   real aishell.cmd in install dir, --version runs via shim, menu removed
@@ -260,19 +260,27 @@ $brandHits = ([regex]::Matches($mainCode, 'DeepSeek Harness')).Count
 Write-Check 'brand: no official strings in lib/main.js' ($brandHits -eq 0) "$brandHits 'DeepSeek Harness' hits in lib/main.js code (comments stripped; raw count $(([regex]::Matches($mainText, 'DeepSeek Harness')).Count))"
 if ($brandHits -ne 0) { exit 1 }
 
-# --- 4. compliance: three telemetry disables in the profile patch ---------------
+# --- 4. compliance: product telemetry off; session feedback on -------------
+# Session feedback (the Like/Dislike pair and /feedback) ships ON since
+# 2026-11-04 (D4 retired): the layer must NOT carry a session-telemetry-otel
+# disable row — the preinstall migration deletes it from upgraded installs,
+# and the row's config comes from the base plugin's bundle default
+# (FEEDBACK_ONLY, the AI Shell collector).
 $patchPath = Join-Path $profileDir 'cordis.patch.yml'
 if (-not (Test-Path $patchPath)) { Write-Check 'compliance: patch file' $false 'cordis.patch.yml missing'; exit 1 }
 $patch = Get-Content $patchPath -Raw
-$rows = @('session-telemetry-otel', 'desktop-product-telemetry', 'product-analytics')
+$rows = @('desktop-product-telemetry', 'product-analytics')
 $allDisabled = $true
 foreach ($row in $rows) {
   if ($patch -notmatch "id:\s*$row" -or $patch -notmatch '(?s)id:\s*' + [regex]::Escape($row) + '.*?disabled:\s*true') {
     $allDisabled = $false
   }
 }
-Write-Check 'compliance: telemetry disabled' $allDisabled "$($rows.Count) rows checked in cordis.patch.yml"
+Write-Check 'compliance: product telemetry disabled' $allDisabled "$($rows.Count) rows checked in cordis.patch.yml"
 if (-not $allDisabled) { exit 1 }
+$sessionOff = $patch -match '(?s)id:\s*session-telemetry-otel.*?disabled:\s*true'
+Write-Check 'compliance: session feedback on' (-not $sessionOff) 'cordis.patch.yml carries a session-telemetry-otel disable row (preinstall writeCompliancePatch migration missing?)'
+if ($sessionOff) { exit 1 }
 
 # --- 5 restore: crash-recovery deselection auto-restored on relaunch ----------
 # Official recovery (fatal-recovery "disable third-party plugins") rewrites

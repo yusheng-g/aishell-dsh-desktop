@@ -503,26 +503,39 @@ function linkDir(target, link) {
 }
 
 /**
- * Compliance (plan §2.3): disable every telemetry row the official bundles
- * mount for the desktop profile. The D4 source patch sets the master switch
- * (DSH_TELEMETRY_DISABLED), which readProfilePatches turns into a disable of
- * the `session-telemetry-otel` row; the web-app bundle's
- * `desktop-product-telemetry` and `product-analytics` rows are NOT covered by
- * that switch (their own `disabled` expressions key off the profile name), so
- * the profile's user patch layer carries the row-level disables. Rows a future
- * official base no longer carries are ignored by the loader (id-targeted).
+ * Compliance (plan §2.3, re-scoped 2026-11-04): keep the PRODUCT telemetry
+ * rows off (the web-app bundle's `desktop-product-telemetry` and
+ * `product-analytics` rows — their own `disabled` expressions key off the
+ * profile name, so the profile's user patch layer carries the row-level
+ * disables) and the account-entry closure rows off (see DISABLE_IDS_ACCOUNT
+ * below). Session feedback (`session-telemetry-otel`, the Like/Dislike pair
+ * and `/feedback`) is now ON by product decision: the row's config comes
+ * from the base plugin's aggregate (FEEDBACK_ONLY mode, OTLP export to the
+ * AI Shell collector), and the official feedback dialog discloses what a
+ * submission carries before the user submits. D4 — the master switch that
+ * force-disabled it before any Host spawn — was retired from the D-set the
+ * same day (see MANIFEST's RETIRED row).
+ *
+ * Migration (upgrade path): installs from the pre-2026-11-04 builds carry
+ * `- id: session-telemetry-otel` / `disabled: true` in this layer, written
+ * by the old compliance surgery — a fresh preinstall that merely stopped
+ * writing it would leave every upgraded machine with feedback still off.
+ * The row is distribution-owned (the acp-row law): any existing block —
+ * ours, drifted, or user-authored — is DELETED, letting the bundle default
+ * apply. Rows a future official base no longer carries are ignored by the
+ * loader (id-targeted).
  * @param {string} profileDir - Desktop plugin profile directory.
  */
-function writeCompliancePatch(profileDir) {
+export function writeCompliancePatch(profileDir) {
   const patchPath = join(profileDir, 'cordis.patch.yml')
-  // Disable exactly the three telemetry rows; preserve every other line of
-  // the file byte-for-byte. The official saveSelection writes user choices
-  // (agent-default-model's provider/model config, and any other row with
-  // content) into this same layer — a parse-and-rebuild that only understood
-  // id/disabled rows erased those on every preinstall re-run, resetting the
-  // user's saved model selection back to the bundle default. Line-level
-  // surgery keeps that from ever happening.
-  const DISABLE_IDS = new Set(['session-telemetry-otel', 'desktop-product-telemetry', 'product-analytics'])
+  // Disable exactly the two product-telemetry rows; preserve every other
+  // line of the file byte-for-byte. The official saveSelection writes user
+  // choices (agent-default-model's provider/model config, and any other row
+  // with content) into this same layer — a parse-and-rebuild that only
+  // understood id/disabled rows erased those on every preinstall re-run,
+  // resetting the user's saved model selection back to the bundle default.
+  // Line-level surgery keeps that from ever happening.
+  const DISABLE_IDS = new Set(['desktop-product-telemetry', 'product-analytics'])
   // Account-entry closure (2026-11-04, product decision in the brand-sweep
   // 3 inventory): the official account flow (Settings → account page →
   // DeepSeek web sign-in → official-API models) ships mounted but serves
@@ -541,9 +554,11 @@ function writeCompliancePatch(profileDir) {
   // with rows present the array is expressed by the '-' items themselves.
   text = text.replace(/^\[\]\s*$/m, '')
   // Strip our own canonical marker lines (idempotence: a previous run's
-  // output must be invisible to this run's surgery), then replace the three
-  // telemetry row blocks via the shared surgery (each `- id:` match consumes
-  // its whole block and emits the canonical disable in its place).
+  // output must be invisible to this run's surgery), then the row-block
+  // surgeries: the session-feedback migration delete first (an empty
+  // canonical row removes the whole block), then the product-telemetry and
+  // account-entry disables (each `- id:` match consumes its whole block and
+  // emits the canonical disable in its place).
   let out = ''
   let i = 0
   while (i < text.length) {
@@ -553,6 +568,11 @@ function writeCompliancePatch(profileDir) {
     out += line
     i = lineEnd
   }
+  // Session-feedback enablement migration (2026-11-04): delete any existing
+  // session-telemetry-otel block — ours from the old compliance surgery, a
+  // drifted form, or user-authored. Empty canonical row = the block vanishes
+  // and the bundle default (FEEDBACK_ONLY, the AI Shell collector) applies.
+  out = replaceRowBlock(out, 'session-telemetry-otel', '').text
   for (const id of DISABLE_IDS) {
     const result = replaceRowBlock(out, id, `- id: ${id}\n  disabled: true\n`)
     out = result.text

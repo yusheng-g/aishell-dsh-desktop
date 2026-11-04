@@ -3,8 +3,9 @@
 Base tag: `dsh-v0.2.1-rc.2` (687f282e8625c6b8d11ff58211a90524be2e4317)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-Chain audit (fresh replay on the pinned tag, 2026-11-02, 21/21 patches):
-57 files changed, 1630 insertions(+), 213 deletions(-) — release.sh check
+Chain audit (fresh replay on the pinned tag, 2026-11-04, 20/20 patches —
+D4 retired that day, see the table note):
+57 files changed, 1624 insertions(+), 213 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag (tracked
 changes only; the chain's five NEW files enter the count only through the
@@ -12,7 +13,7 @@ recorded audit-convention stats in the history below). Keep THIS line
 current with every patch-chain change (the historical audit records below
 keep their as-measured numbers and must not be edited).
 
-**D = 21** — five single-point patches (D1–D5), each independently rebasable and
+**D = 20** — four single-point patches (D1, D2, D3, D5), each independently rebasable and
 independently deletable when the official base absorbs the capability, plus fourteen
 later entries: D6, a permanent Windows branding patch that is never deleted (the
 brand is the distribution, not a feature the upstream will absorb); D7, the
@@ -127,7 +128,7 @@ no stable anchor to rebind across base bumps (full rationale: A1 design.md §3
 | D1 | `linux-support.patch` | 22 files (packaging chain) | Linux platform support: runtime platform gates, electron-builder targets, platform types; mac widening (2026-10-20): the three unsigned guards (electron-builder-config, package-target `--unsigned`, smoke) admit darwin unsigned internal builds, `localMacOSPackageEnvironment` pins `com.huaweicloud.aishell`, and the smoke mac path reads `AI Shell.app` (productName is this patch's own) |
 | D2 | `home-dir.patch` | `packages/util/home-paths/src/index.ts` | `DSH_HOME_DIR_NAME` `'.dsh'` → `'.aishell'` (user data isolation) |
 | D3 | `welcome.patch` | `apps/desktop/src/welcome-api.ts` | `needsWelcome` hardcoded `false` (auth comes from the preinstalled plugin set) |
-| D4 | `telemetry.patch` | `apps/desktop/src/main.ts` | `process.env.DSH_TELEMETRY_DISABLED = '1'` at `main()` start, before any Host spawn |
+| RETIRED | ~~D4~~ `telemetry.patch` (deleted 2026-11-04) | `apps/desktop/src/main.ts` | Was `process.env.DSH_TELEMETRY_DISABLED = '1'` at `main()` start. Retired by product decision: session feedback (Like/Dislike + `/feedback`) now ships ON, uploaded via the base plugin's OTLP config to the AI Shell collector `https://public.aishell.openbuildlab.com/feedback` (FEEDBACK_ONLY mode — the official feedback dialog discloses what a submission carries). The account-entry and product-analytics rows stay disabled in the preinstall compliance layer, which also deletes any stale session-telemetry-otel disable row from old installs. The row number is not reused. |
 | D5 | `preinstall-entry.patch` | `apps/desktop/src/project-manager.ts` | `applyRelease()` lock calls `preinstallAishellPayload()` between `createPluginProfile` and `removeLinkProjections`; no-op without the extraResources marker; dynamic import uses `pathToFileURL` for Windows ESM compatibility |
 | D6 | `windows-brand.patch` | 7 files (`installer/strings.nsh`, `installer/extract-report.h`, `src/locale.ts`, `renderer/assets/welcome-brand.svg`, `scripts/electron-builder-config.mjs`, `scripts/smoke-packaged-runtime.ts`, `package.json`) | Windows brand + NSIS payload extraResources injection point + smoke exe name fix; the extraResources payload gate widened to sealed packagers (win NSIS + mac dmg, 2026-10-20 — the dmg's .app is ad-hoc signed in the same one-shot call, so mac rides the identical pre-pack seal); package.json `description` rewritten to "AI Shell Desktop" so the NSIS installer exe FileDescription and the shortcut tooltip stop showing the dsh-native "Electron desktop shell for a bundled dsh runtime…" (the field was the lone brand string D6 missed); **permanent** (the brand is the distribution — not a feature the upstream will absorb) |
 | D7 | `internalize-plugins.patch` | 2 files (plugin-manager Host + client page) | AI Shell plugin scope internalized: hidden from the Plugins page's Installed list (scope filter beside BUILTIN_PROFILE_BUNDLES) and Host write refusals (management-required) for enable/disable/uninstall |
@@ -273,8 +274,9 @@ patch's forward-check fails (the silent-skip that lost D7 from the Windows list
 and D6's locale hunk in alpha.2 is closed by that guard plus `.gitattributes`
 pinning `*.patch`/`apply.sh` to LF).
 Deletion path (A4 direction): each of D1–D5 dies alone the day the official base provides
-its capability (Linux support → D1; a real ambient-env injection mechanism → D4 could
-move to the installer; an official preinstall hook → D5). D6 is different — it is a
+its capability (Linux support → D1; an official preinstall hook → D5; D4 already died
+this way on 2026-11-04, by product decision rather than base absorption — session
+feedback was turned on and the master switch deleted). D6 is different — it is a
 permanent branding patch: the strings, locale, welcome wordmark, and smoke exe name are
 the distribution's identity, and the extraResources payload seam retires only when an
 official preinstall hook lands (then D6 loses its extraResources hunk but keeps the

@@ -145,6 +145,7 @@
   ① **官方总开关**:主进程源码一行 `process.env.DSH_TELEMETRY_DISABLED = '1'`(spawn Host 前置位;不能靠启动 env 注入——打包态无注入机制,与 DSH_HOME 同因);
   ② `session-telemetry-otel` + `desktop-product-telemetry` + `product-analytics` 三行显式 disable(profile patch 层,键级替换,Loader 会 dispose 被禁 fiber);
   验收以**抓包无官方遥测域名**为准;
+  > **2026-11-04 更新:session feedback 转为开启**。①(D4 补丁)退役删除,②中 `session-telemetry-otel` 行不再写入且预装器主动清除旧装机残留(升级迁移);反馈经 base 插件的 OTLP 配置上报 AI Shell 自有收集端 `public.aishell.openbuildlab.com/feedback`(FEEDBACK_ONLY 模式,官方反馈弹窗提交前披露随附内容)——流向的是自有端点而非官方采集,产品分析两行(`desktop-product-telemetry` / `product-analytics`)仍保持禁用。B3 反馈闭环由此落地第一阶段。
 - Welcome 行为:官方门槛是 `!loggedIn && !hasApiKey`,其中 hasApiKey 查**凭据后端真实 key**(HOST RPC 的 credentials.describe),非配置层——**配置预设短路已证伪**(0.2.1 代码核验,见 R3),采用源码级短路 + 启动读只取 locale(并入 D-set D3,A1 实测:完整 welcome 读依赖官方账号插件 RPC,我们的 profile 没有,首启必挂)。
 
 ### 2.4 底座跟随:tag + 单 patch

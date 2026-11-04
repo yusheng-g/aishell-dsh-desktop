@@ -16,7 +16,8 @@ byte-identical by construction.
 
 `apps/desktop/src/main.ts` carries hunks belonging to two different D-points:
 
-- `@@ -313,6` telemetry env line → `telemetry.patch` (D4)
+- `@@ -313,6` telemetry env line → `telemetry.patch` (D4) — patch deleted 2026-11-04
+  (session feedback enabled by product decision; see MANIFEST's RETIRED row)
 - `@@ -438 / -925 / -1294` Linux platform branches → `linux-support.patch` (D1)
 
 Hunks were split with a per-hunk filter (`/tmp/split-hunks.py`, throwaway) so each patch
