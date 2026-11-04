@@ -1023,6 +1023,11 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js', find: 'but this harness reads only v', replace: 'but this build reads only v', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js', find: 'the log was written by a newer harness — upgrade the harness to open it', replace: 'the log was written by a newer build — upgrade AI Shell to open it', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js', find: 'unknown to this harness', replace: 'unknown to this build', expect: 1, hard: true },
+    // Context B's fourth variant (found by the battery's backstop sweep,
+    // 0.0.2 re-cut on the 0.0.15 line): the ignorable-event refusal message
+    // carries the same 'written by a newer harness' build-capability sense —
+    // the party that wrote the log is the product.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js', find: 'it was likely written by a newer harness', replace: 'it was likely written by a newer AI Shell', expect: 1, hard: true },
     // Context C: image-normalization error (user-facing): the party that
     // normalized the bytes is the product.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js', find: 'already normalized by the harness;', replace: 'already normalized by AI Shell;', expect: 2, hard: true },
