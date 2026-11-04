@@ -52,6 +52,17 @@ target, harness-dev-context disabled for the web-form profiles (web +
 desktop) only; the acp/sdk/headless compositions never mount that row
 id and the loader fails their boot if the patch names it.
 
+Current pin — the 0.0.15 line (yusheng-g/aishell-dsh-plugins main
+@ 817fa17, 2026-11-04, packed for the 0.0.2 re-cut): four commits over
+the 3387613 line — the team-agreed identity copy v2 (75584cf), the
+handbook plugin (962ee44, NEW ninth package: tells the LLM how AI Shell
+behaves), and the permission-mode widening prompt (1d24702: ask before
+widening, as Full access does). Gates on 817fa17: typecheck pass, 655
+tests pass (50 files), lint clean, check-packages 9/9 (all 0.0.15).
+Nine plugin tgzs re-cut with pnpm build before pack; the closure
+regenerates at the next build via pin drift (the 8→9 package-set
+change also grows the expected plugin count).
+
 Current pin — the 0.0.13 line (yusheng-g/aishell-dsh-plugins main
 @ 3387613, 2026-11-02, packed for the formal 0.0.1 release): three
 commits over the 30a5b3a 0.0.12 line — two credentials fixes (0fda23c:
