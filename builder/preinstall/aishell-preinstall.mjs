@@ -23,7 +23,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 
 const STAMP_FILENAME = '.aishell-preinstall-stamp'
@@ -226,7 +226,11 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   // scope's rows too forces the re-link against the freshly materialized
   // tree; the copy cost is trivial (symlinks) and the pnpm store is untouched.
   for (const scope of [...AISHELL_SCOPES, '@deepseek-ai/']) {
-    rmSync(join(profileDir, 'node_modules', scope), { recursive: true, force: true })
+    // rmTree, not rmSync: the @deepseek-ai rows are junctions into the
+    // official tree (and mixed real/junction rows are the alpha-legacy norm);
+    // a recursive rmSync over them half-removes on Electron's Node — see
+    // rmTree's doc comment (the 0.0.1 field deadlock).
+    rmTree(join(profileDir, 'node_modules', scope))
   }
   // The profile lockfile: delete it so the offline install re-resolves the
   // plugin file: specs against the NEW tgz (its integrity hashes are from the
@@ -365,7 +369,11 @@ function materializeOfficialTree(home, peers, log) {
     complete = [...wanted].every(name => existsSync(join(out, name, 'package.json')))
   } catch { complete = false }
   if (!complete) {
-    rmSync(out, { recursive: true, force: true })
+    // rmTree, not rmSync: a prior half-removal leaves broken junctions in
+    // this tree; rmSync skips them silently on Electron's Node and the
+    // mkdirSync/copyTree below then dies ENOENT through the dead reparse
+    // point — the permanent every-launch deadlock (0.0.1 field incident).
+    rmTree(out)
     mkdirSync(out, { recursive: true })
     for (const name of wanted) {
       const from = join(asarTree, name)
@@ -422,10 +430,49 @@ function sweepStaleOfficialTrees(home, keepVersion, log) {
   }
   for (const entry of readdirSync(root)) {
     if (!referenced.has(entry)) {
-      rmSync(join(root, entry), { recursive: true, force: true })
+      // rmTree: a stale tree carries the alpha-era bridges into the profile
+      // (junctions, some broken once the profile dropped their rows) —
+      // rmSync half-removes those on Electron's Node and leaves the corpse.
+      rmTree(join(root, entry))
       log(`aishell preinstall: swept stale official-tree ${entry} (unreferenced by any profile)`)
     }
   }
+}
+
+/**
+ * Recursive directory removal that never traverses a reparse point.
+ *
+ * fs.rmSync(recursive) under Electron's Node (24.21, Electron 44.7) silently
+ * SKIPS a broken junction on Windows: the call resolves OK, the junction
+ * survives, and the parent directory stays because it is no longer empty
+ * (probed live: `rm=OK` then `after=["link"]`). Node's own 24.20 removes the
+ * same shape clean, so the divergence hides from system-node testing. A
+ * half-removed official-tree was the 0.0.1 field deadlock (2026-11-03): the
+ * surviving bridge pointed at a deleted profile row, the next preinstall's
+ * mkdirSync crossed the broken reparse point and died ENOENT, and every
+ * launch looped on that — plus the deletion of a junction forest that points
+ * back at the deletion root surfaced as Win32 448 (untrusted mount point).
+ *
+ * The walk is lstat-first: entries that are links are unlinked directly
+ * (unlinkSync on a junction removes the reparse point itself), real
+ * directories recurse, real files unlink. Broken links cost one unlink.
+ * @param {string} path - directory (or file/link) to remove, idempotent.
+ */
+function rmTree(path) {
+  let stat
+  try {
+    stat = lstatSync(path)
+  } catch {
+    return // absent: force:true semantics
+  }
+  if (!stat.isDirectory()) {
+    unlinkSync(path)
+    return
+  }
+  for (const entry of readdirSync(path)) {
+    rmTree(join(path, entry))
+  }
+  rmdirSync(path)
 }
 
 /** Recursive copy that works from asar sources: readdir + copyFileSync. */
@@ -773,7 +820,9 @@ function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
       const name = `${scope}${entry}`
       if (current.includes(name)) continue
       if (!RETIRED_PLUGIN_HINTS.some(hint => entry === hint)) continue
-      rmSync(join(scopeDir, entry), { recursive: true, force: true })
+      // rmTree: a retired plugin row may be a junction (pnpm or a prior
+      // bridge); keep the removal total on Electron's Node.
+      rmTree(join(scopeDir, entry))
     }
   }
 }
@@ -804,7 +853,13 @@ function bridgeTreeExternalDeps(profileDir, officialTreeDir, manifest) {
     const inProfile = join(profileModules, name)
     if (!existsSync(inProfile)) continue
     mkdirSync(dirnameOf(inTree), { recursive: true })
-    rmSync(inTree, { force: true })
+    // rmTree, not rmSync(force): a stale bridge here can be a broken
+    // junction (its profile row was deleted); rmSync skips it silently on
+    // Electron's Node and the linkDir below dies EEXIST. rmTree unlinks the
+    // reparse point itself; the existsSync guard above keeps this a no-op
+    // when nothing is there. A broken link does NOT satisfy existsSync, so
+    // a dead bridge re-materializes here instead of being skipped.
+    rmTree(inTree)
     linkDir(inProfile, inTree)
   }
 }
