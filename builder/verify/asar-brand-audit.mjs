@@ -53,6 +53,10 @@ const INTERNAL_LINE_PATTERNS = [
   [/\.dsh-module-fallback/, 'directory name'],
   [/~\/\.dsh/, 'official data-domain display'],
   [/\$DSH_HOME|DSH_HOME_ENV/, 'env var domain'],
+  // Private HTTP header family sent ONLY to the DeepSeek official API —
+  // a server-side protocol contract, not user-visible (the dist's aishell
+  // route never sends them).
+  [/x-deepseek-harness-(user-id|session-id|compact)/, 'DeepSeek API private header contract'],
 ]
 // Group C — the leak markers themselves (what a hit looks like). Covers
 // the bare command forms too ('dsh web', 'dsh plugin' without a 'dsh: '
@@ -62,6 +66,14 @@ const INTERNAL_LINE_PATTERNS = [
 // label exemption survives here: the one 'for DSH ${version}' consumer
 // is covered by a brandRules replacement, so a marker hit on that shape
 // is now a true regression signal.
+// The deepseek-harness spelling family (2026-11-04 inventory): every
+// RULED consumer is covered by brandRules (dir segment, sdk identity, UA
+// tokens) — a marker hit is a true regression or a NEW surface the
+// rules never heard of; package.json/README metadata stays file-exempt
+// (Group A) and the x-deepseek-harness-* header family is
+// INTERNAL_LINE-exempt above. The bare-'harness' self-reference phrases
+// are enumerated by concrete word shapes (NOT a blanket \bharness\b —
+// 'test harnesses' is a generic CS term and must not hit).
 const MARKERS = [
   /Usage: dsh\b/,
   /dsh: /,
@@ -70,12 +82,20 @@ const MARKERS = [
   /\bdsh plugin\b/,
   /DeepSeek Harness/,
   /deepseek-harness-acp/,
+  /deepseek-harness(?!-user-id|-session-id|-compact|-acp)/,
   /running DSH/,
   /DSH instance/,
   /的 DSH\b/,
   /the DSH\b/,
   /你的 DSH\b/,
   /\bDSH file (policy|sandbox)/,
+  /the harness never stores/,
+  /\bthis harness (reads|never)/,
+  /newer harness/,
+  /the harness host\b/,
+  /the harness listeners/,
+  /by the harness\b/,
+  /unknown to this harness/,
 ]
 
 // ---------- argv ----------

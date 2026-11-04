@@ -523,6 +523,18 @@ function writeCompliancePatch(profileDir) {
   // user's saved model selection back to the bundle default. Line-level
   // surgery keeps that from ever happening.
   const DISABLE_IDS = new Set(['session-telemetry-otel', 'desktop-product-telemetry', 'product-analytics'])
+  // Account-entry closure (2026-11-04, product decision in the brand-sweep
+  // 3 inventory): the official account flow (Settings → account page →
+  // DeepSeek web sign-in → official-API models) ships mounted but serves
+  // no route this distribution offers — the aishell gateway is the model
+  // path. Closing the ENTRY, not the plumbing: the three rows below are
+  // the user-facing surfaces (account settings page, its API controller,
+  // the sign-in platform binding). deepseek-llm-api-extensions is
+  // DELIBERATELY kept — it is a request-layer extension on the LLM seam,
+  // not an entry surface, and disabling it would touch the model-request
+  // path the aishell route composes with; its own UI is unreachable once
+  // the account page is gone.
+  const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account'])
   let text = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
   // The official template's empty layer is a bare '[]' line; appending rows
   // after it is invalid YAML ("a document separator is expected"). Drop it —
@@ -546,6 +558,13 @@ function writeCompliancePatch(profileDir) {
     out = result.text
   }
   for (const id of DISABLE_IDS) {
+    if (!out.includes(`- id: ${id}\n  disabled: true`)) out = appendRowBlock(out, `- id: ${id}\n  disabled: true\n`)
+  }
+  for (const id of DISABLE_IDS_ACCOUNT) {
+    const result = replaceRowBlock(out, id, `- id: ${id}\n  disabled: true\n`)
+    out = result.text
+  }
+  for (const id of DISABLE_IDS_ACCOUNT) {
     if (!out.includes(`- id: ${id}\n  disabled: true`)) out = appendRowBlock(out, `- id: ${id}\n  disabled: true\n`)
   }
   writeFileSync(patchPath, out)

@@ -948,6 +948,90 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: 'then retry the installation or restart dsh.', replace: 'then retry the installation or restart AI Shell.', expect: 1, hard: true },
     // app-boot create-profile guidance (user-copyable command).
     { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: "create it with 'dsh plugin --profile", replace: "create it with 'aishell plugin --profile", expect: 1, hard: true },
+    // ---- product-self-reference inventory (2026-11-04, from the 0.0.2
+    // artifact sweep): the deepseek-harness spelling family and the bare
+    // 'harness' self-reference sentences. Every count measured on the
+    // 0.0.2 asar; the per-occurrence decision table lives in the task's
+    // research/inventory-002.md.
+    // D1 workspace directory segment: the on-disk first-use Workspace the
+    // user sees (~/Documents/<segment>/default-workspace). Spelling aligns
+    // with the ~/.aishell data domain (dist convention: single-word
+    // aishell* for domain-internal identifiers; ai-shell-* is the
+    // artifact-FILENAME layer only). Existing users keep their old
+    // directory: the registry reuses the recorded defaultWorkspaceId and
+    // never re-resolves the path (workspace initializeDefault source law)
+    // — only NEW first-use creation gets the new segment. The compiled
+    // pair lives in index.js + types/default-directory.js (same string,
+    // two sites: the bundler emits the module both as a top-level export
+    // and in the types/ dir).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-workspace-controller/lib/index.js', find: 'join(directory, "deepseek-harness", DEFAULT_WORKSPACE_DIRECTORY)', replace: 'join(directory, "aishell", DEFAULT_WORKSPACE_DIRECTORY)', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-workspace-controller/lib/types/default-directory.js', find: "join(directory, 'deepseek-harness', DEFAULT_WORKSPACE_DIRECTORY)", replace: "join(directory, 'aishell', DEFAULT_WORKSPACE_DIRECTORY)", expect: 1, hard: true },
+    // D2 SDK runtime identity: the name SDK clients display for the
+    // runtime server — same class as the ACP agentInfo identity, same
+    // aishell- spelling.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js', find: 'name: "deepseek-harness-sdk-runtime"', replace: 'name: "aishell-sdk-runtime"', expect: 1, hard: true },
+    // D3 LLM attribution identity (the User-Agent every base-adapter LLM
+    // request carries; the upstream explicitly designs it as the
+    // white-label seam). Three coordinated fields, two files:
+    // - product token: deepseek-harness -> aishell (domain-identifier
+    //   spelling, aligned with D1/D2).
+    // - version: upstream reads the BASE package version at runtime
+    //   (createRequire('../package.json')); the dist's identity is the
+    //   CHANNEL version (the aishell-version artifact-side law: the
+    //   number the gateway should use to correlate a user's report is
+    //   the one they can name). Injection: the compiled expression is
+    //   replaced with the {{dist}} literal — this drops the
+    //   package.json linkage (acceptable: the base version is recorded
+    //   beside the artifact in the feed and the spot checks; the UA
+    //   carries the number a user knows). Idempotence: the sentinel
+    //   (isDistRule) matches the aishell product + any stamped version.
+    // - url: the upstream repo pointer -> the dist's public channel
+    //   (OBS), the address that actually answers 200 for "what is this
+    //   client" (the GitHub repos are private; a 404 self-reference is
+    //   worse than none). Same literal the installer's BUCKET_BASE uses.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js', find: 'product: "deepseek-harness",', replace: 'product: "aishell",', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js', find: 'url: "https://github.com/deepseek-ai/deepseek-harness"', replace: 'url: "https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js', find: 'const { version } = createRequire(import.meta.url)("../package.json");', replace: 'const version = "{{dist}}";', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm/lib/types/attribution.js', find: "product: 'deepseek-harness',", replace: "product: 'aishell',", expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm/lib/types/attribution.js', find: "url: 'https://github.com/deepseek-ai/deepseek-harness'", replace: "url: 'https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg'", expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm/lib/types/attribution.js', find: "const { version } = createRequire(import.meta.url)('../package.json');", replace: "const version = '{{dist}}';", expect: 1, hard: true },
+    // D4 web User-Agents (search/fetch/api): product token swap only; the
+    // literal 0.0.1 version stays (its semantics — an upstream-compiled
+    // constant, not the dist channel — change nothing user-facing; a
+    // token-swap rule keeps the blast radius minimal). 'explicit product
+    // agent, never a browser disguise' is the upstream design stance; we
+    // change the product name, not the stance. Watch point (recorded in
+    // the task doc): any future 'site X started blocking fetches' report
+    // names these three rules first.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-search-deepseek/lib/index.js', find: 'deepseek-harness/0.0.1', replace: 'aishell/0.0.1', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-deepseek-api/lib/index.js', find: 'deepseek-harness/0.0.1', replace: 'aishell/0.0.1', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-fetch-http/lib/index.js', find: 'deepseek-harness/0.0.1', replace: 'aishell/0.0.1', expect: 1, hard: true },
+    // D5 bare-'harness' self-reference sentences, judged per CONTEXT (the
+    // word refers to different things in different sentences — a blanket
+    // swap would corrupt semantics). Decision table: inventory-002.md.
+    // Context A: the interrogation-credential promise in the MCP tool
+    // schema (model-facing). typert.host/remote-client + api-remotes
+    // carry the same sentence (4+4+4 occurrences).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm/lib/typert.host.js', find: 'the harness never stores it.', replace: 'AI Shell never stores it.', expect: 4, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm/lib/typert.remote-client.js', find: 'the harness never stores it.', replace: 'AI Shell never stores it.', expect: 4, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'the harness never stores it.', replace: 'AI Shell never stores it.', expect: 4, hard: true },
+    // Context B: session-format-mismatch error (user-facing). 'harness'
+    // twice means THIS BUILD's capability (the product is not
+    // 'reads-only-v2'), once means the product to upgrade — reworded
+    // per-sense, not blanket-swapped. The line 184 sibling carries
+    // 'unknown to this harness' (same build-capability sense).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js', find: 'but this harness reads only v', replace: 'but this build reads only v', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js', find: 'the log was written by a newer harness — upgrade the harness to open it', replace: 'the log was written by a newer build — upgrade AI Shell to open it', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-session-persistence/lib/index.js', find: 'unknown to this harness', replace: 'unknown to this build', expect: 1, hard: true },
+    // Context C: image-normalization error (user-facing): the party that
+    // normalized the bytes is the product.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js', find: 'already normalized by the harness;', replace: 'already normalized by AI Shell;', expect: 2, hard: true },
+    // Context D: tool-cordis API catalog descriptions (model-facing):
+    // 'the harness host' = this product's host process.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-tool-cordis/lib/types/api-catalog.js', find: 'the harness host filesystem.', replace: 'the AI Shell host filesystem.', expect: 3, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-tool-cordis/lib/types/api-catalog.js', find: 'the harness listeners that raise their events.', replace: 'the AI Shell listeners that raise their events.', expect: 2, hard: true },
+    // Context E ('test harnesses', the generic CS term) is DELIBERATELY
+    // untouched: rebranding a common noun would corrupt the sentence.
   ]
   // Anchor-INSERT rules (brand-sweep task, 2026-10-29): content ADDITION,
   // not replacement — the launcher help's Examples block has no acp row and
