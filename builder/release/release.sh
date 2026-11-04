@@ -455,6 +455,22 @@ cmd_check() {
     else
       pass "9b. changelog coverage: $cl_commits commits vs $cl_bullets bullets since $last_tag (within threshold or covered)"
     fi
+    # 9c. Changelog process-vocabulary sweep (the 0.0.2 lesson, 2026-11-04:
+    #     "the team-agreed identity text" shipped — the wording was carried
+    #     verbatim from a git commit message, whose vocabulary is developer-
+    #     process talk. Commit messages narrate HOW the change came to be;
+    #     the changelog tells the user WHAT changed. The audience rule gates
+    #     which BULLETS enter; this gates the WORDS inside them.) Blacklist
+    #     = team/decision/review process words that have no user meaning;
+    #     WARN not FAIL, same copywriting-emergency philosophy as 9b.
+    if [ -f "$CHANGELOG_MD" ]; then
+      cl_process_words="$(grep -inE 'team-agreed|team agreed|agreed by|owner decision|owner review|per the team|after review|was decided' "$CHANGELOG_MD" | head -3 || true)"
+      if [ -n "$cl_process_words" ]; then
+        warn "9c. changelog wording: process-narrative vocabulary found (rewrite as the user-visible result): $(printf '%s' "$cl_process_words" | head -c 200)"
+      else
+        pass "9c. changelog wording: no process-narrative vocabulary (reader = the user)"
+      fi
+    fi
   fi
 
   # 10. Plugins-repo team-line sync + pin freshness (the 0.0.6 incident,
