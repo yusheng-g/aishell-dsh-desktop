@@ -74,6 +74,13 @@ function changelogOffendingChar(text) {
  * the build fails red so the author fixes the copy at authoring time
  * (an emergency hotfix simply omits the file; nothing here gates the
  * release itself).
+ *
+ * Bullet ORDER (convention, 0.0.1-alpha.39; the renderer shows the file
+ * order verbatim — no sorting exists anywhere): Added first (new things
+ * catch the eye), then Improved, then Changed, then Fixed, then Removed.
+ * This is a human convention, not machine-enforced — but the en/zh pairs
+ * must list the same items in the same order so the two languages read
+ * as translations of one list.
  * @param {string} text - Raw file body.
  * @param {string} sourceName - Path/name for error messages.
  * @returns {{ changelog: { en?: string, zh?: string } } | { error: string }}
