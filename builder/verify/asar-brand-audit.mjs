@@ -96,6 +96,24 @@ const MARKERS = [
   /the harness listeners/,
   /by the harness\b/,
   /unknown to this harness/,
+  // Non-letter-suffix dsh: the terminal prompt shape (found live in the
+  // 0.0.2 post-surgery artifact — no other marker matched 'dsh> ').
+  // The functional-suffix forms (dsh://, dsh-app://, dsh-resource://,
+  // dsh.typert.*, dsh-inspector-*) are identifiers, excluded by shape.
+  /"dsh> /,
+  // USER-DISK filename templates: string/template literals building a
+  // dsh- prefixed FILE name that lands on the user's disk (the
+  // session-log download, found by an end user 2026-11-04 — the most
+  // user-visible class there is: the file sits in their Downloads
+  // folder). TWO shapes, both verified against live occurrences: the
+  // template form `dsh-session-${...}.zip` (prefix + interpolation +
+  // extension) and the plain form "dsh-xxx.ext". The internal URI
+  // schemes (dsh://, dsh-resource://, dsh-app://) carry no file
+  // extension and stay unmatched; mkdtemp scratch dirs (/tmp,
+  // system-layer) are exempt by the trailing-dash shape — extend
+  // INTERNAL_LINE if one ever needs a documented keep.
+  /["'`]dsh-[A-Za-z0-9_-]+\$\{[^}]*\}[A-Za-z0-9_-]*\.(zip|json|log|txt|md|tar|gz|csv|yaml|yml)["'`]/,
+  /["'`]dsh-[A-Za-z0-9_-]+\.(zip|json|log|txt|md|tar|gz|csv|yaml|yml)["'`]/,
 ]
 
 // ---------- argv ----------

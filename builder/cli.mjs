@@ -1037,6 +1037,37 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-tool-cordis/lib/types/api-catalog.js', find: 'the harness listeners that raise their events.', replace: 'the AI Shell listeners that raise their events.', expect: 2, hard: true },
     // Context E ('test harnesses', the generic CS term) is DELIBERATELY
     // untouched: rebranding a common noun would corrupt the sentence.
+    // Terminal prompt (2026-11-04, found while answering the bare-dsh
+    // audit question): the bash PS1 / pwsh prompt literal "dsh> " — the
+    // string a user sees before EVERY command in the terminal panel.
+    // Escaped every earlier sweep because no marker shape matches a
+    // non-letter suffix (dsh needed ': ' or a following word). Three
+    // sites in one file, changed IN SYNC: the CONTROLLED_PROMPT constant,
+    // the prompt-tail echo comparison at the graceful-exit check, and the
+    // pwsh prompt function's literal — the detection logic compares the
+    // shell's echoed tail against the same constant, so a partial swap
+    // breaks the "command finished" boundary detection (a mismatched
+    // tail reads as mid-command output forever). Replacement
+    // "aishell> ": same self-reference class as the launcher diagnostic
+    // prefix, same domain spelling.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-terminal-bash/lib/index.js', find: 'const CONTROLLED_PROMPT = "dsh> ";', replace: 'const CONTROLLED_PROMPT = "aishell> ";', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-terminal-bash/lib/index.js', find: '"dsh> ".startsWith(this.promptTail)', replace: '"aishell> ".startsWith(this.promptTail)', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-terminal-bash/lib/index.js', find: "]133;D;' + [int]$LASTEXITCODE + [char]7); 'dsh> ' }", replace: "]133;D;' + [int]$LASTEXITCODE + [char]7); 'aishell> ' }", expect: 1, hard: true },
+    // Session-log export filename (2026-11-04, found by an END USER and
+    // relayed by the owner): the browser download lands on the user's
+    // disk as dsh-session-<id>.zip — a brand leak in the user's own
+    // filesystem, harder visibility than UI copy. Same non-letter-suffix
+    // family as the terminal prompt: no earlier marker matched a
+    // filename-template shape. Verified SAFE to change: the export is
+    // download-only (no upload/restore path filters by filename prefix —
+    // restore reads the persistence directory, not user zip files), so
+    // the template is pure presentation. Existing old-named zips on
+    // user disks keep working forever (nothing parses their name).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-session-log-export/lib/client.js', find: 'dsh-session-${String(sessionId).replace(/[^A-Za-z0-9_-]/g, "_")}.zip', replace: 'aishell-session-${String(sessionId).replace(/[^A-Za-z0-9_-]/g, "_")}.zip', expect: 1, hard: true },
+    // Host-side twin of the same download template (the bundle compiles
+    // the filename helper into both client.js and index.js — the
+    // filename-marker's first run surfaced this second site).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-session-log-export/lib/index.js', find: 'dsh-session-${safeSessionIdSegment(sessionId)}.zip', replace: 'aishell-session-${safeSessionIdSegment(sessionId)}.zip', expect: 1, hard: true },
   ]
   // Anchor-INSERT rules (brand-sweep task, 2026-10-29): content ADDITION,
   // not replacement — the launcher help's Examples block has no acp row and
