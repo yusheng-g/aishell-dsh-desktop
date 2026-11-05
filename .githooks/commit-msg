@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Conventional-commit subject gate: <type>(<scope>): <subject>
+# Bare-topic prefixes (dset:, release:, brand:, payload:, preinstall: ...)
+# are the recurring incident class (three force-push rewrites on
+# 2026-11-05). The regex below is the law; violations abort the commit.
+# git passes the message FILE as $1 (stdin is empty in hook context).
+msg_file="${1:-/dev/stdin}"
+subject="$(sed -n '1p' "$msg_file")"
+if ! printf '%s\n' "$subject" | grep -qE '^(feat|fix|docs|chore|refactor|test|build|ci|perf|revert)(\([a-z0-9-]+\))?!?: .+'; then
+  echo "commit-msg: subject does not follow conventional commits: $subject" >&2
+  echo "  expected: <type>(<scope>): <subject>   e.g. fix(preinstall): ..." >&2
+  echo "  types: feat fix docs chore refactor test build ci perf revert" >&2
+  exit 1
+fi
