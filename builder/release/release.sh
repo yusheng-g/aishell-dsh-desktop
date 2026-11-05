@@ -667,6 +667,24 @@ cmd_check() {
   done
   [ "$ut_fail" = 0 ] && pass "14. unit tests: $ut_count test file(s) green, $ut_skip skipped (platform-bound)"
 
+  # 15. Worktree intermediates from a PREVIOUS base are a mixed-build risk:
+  #     .desktop-build sits in .gitignore, so the pin-move cure (reset +
+  #     clean -fdq) does NOT remove it — a stale targets/ tree could feed
+  #     the official chain's fast paths with old bytes (base-upgrade-law
+  #     upgrade-surface item, 2026-11-05). The build regenerates targets/
+  #     itself, but an explicit wipe removes the stale-bytes class; state
+  #     the freshness relative to the patch stamp.
+  if [ -d "$KEEP_WORKTREE/apps/desktop/.desktop-build/targets" ] && [ -n "${stamp:-}" ] && [ -f "$stamp" ]; then
+    newest_target="$(find "$KEEP_WORKTREE/apps/desktop/.desktop-build/targets" -maxdepth 2 -type d -newer "$stamp" 2>/dev/null | head -1)"
+    if [ -n "$newest_target" ]; then
+      pass "15. worktree intermediates: .desktop-build/targets newer than the patch stamp (regenerated on this base)"
+    else
+      warn "15. worktree intermediates: .desktop-build/targets OLDER than the patch stamp — stale bytes from a previous base; wipe before building: rm -rf $KEEP_WORKTREE/apps/desktop/.desktop-build"
+    fi
+  else
+    pass "15. worktree intermediates: no stale .desktop-build/targets"
+  fi
+
   echo "== check summary: $CHECK_FAILS failed =="
   [ "$CHECK_FAILS" = 0 ] || return 1
   return 0
