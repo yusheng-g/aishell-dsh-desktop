@@ -263,6 +263,6 @@ diff --git a/apps/desktop/package.json b/apps/desktop/package.json
    "name": "@deepseek-ai/dsh-desktop",
 -  "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
 +  "description": "AI Shell Desktop",
-   "version": "0.2.1-rc.2",
+   "version": "0.2.1-rc.5",
    "private": true,
    "license": "MIT",

@@ -41,8 +41,8 @@ DIST_REPO="$(cd "$HERE/../.." && pwd)"
 status_emit() { node "$DIST_REPO/builder/dashboard/emit.mjs" "$@" >/dev/null 2>&1 || true; }
 
 # Fixed contracts (do not derive these at runtime — they ARE the release law).
-PINNED_TAG="dsh-v0.2.1-rc.2"
-OFFICIAL_BASE_VERSION="0.2.1-rc.2"  # packaged asar manifest version; the DIST version lives ONLY in resources/aishell-version
+PINNED_TAG="dsh-v0.2.1-rc.5"
+OFFICIAL_BASE_VERSION="0.2.1-rc.5"  # packaged asar manifest version; the DIST version lives ONLY in resources/aishell-version
 KEEP_WORKTREE="$DIST_REPO/../aishell-base-worktree"
 BASE_REPO="$DIST_REPO/../deepseek-harness"
 OBS_BUCKET="obs://aishell/pkg"
