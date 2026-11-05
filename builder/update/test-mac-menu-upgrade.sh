@@ -18,7 +18,7 @@
 #      /Applications, launch it with AISHELL_BUCKET_BASE exported, click
 #      Application → Check for Updates… → 下载更新, and watch:
 #      notification → app quits → dmg mounts → app reopens as the fake-new
-#      version (About → 程序版本 shows it);
+#      version (About → 应用版本 shows it);
 #   4. on Ctrl-C: server stops, workdir kept for log inspection
 #      (~/Library/Application Support/AI Shell/upgrade-*.log carries the
 #      install chain's own log).
@@ -101,7 +101,7 @@ echo "     expect: 发现新版本 $FAKE_NEW dialog → click 下载更新"
 echo "  4. Watch: notification (background download) → app stays usable →"
 echo "     notification (install) → app quits → dmg mounts → app REOPENS"
 echo "     as $FAKE_NEW."
-echo "  5. Verify: Application → About AI Shell → 程序版本 $FAKE_NEW"
+echo "  5. Verify: Application → About AI Shell → 应用版本 $FAKE_NEW"
 echo "     install log: ~/Library/Application\\ Support/AI\\ Shell/upgrade-*.log"
 echo "     state dir must be OUTSIDE the bundle:"
 echo "     ls '/Applications/AI Shell.app/Contents/.aishell-update' 2>&1  # must NOT exist"

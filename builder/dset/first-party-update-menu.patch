@@ -33,7 +33,7 @@ index 8006e14bca..31cfbca86f 100644
    updateVerifying: '正在校验更新文件…',
    updateInstalling: '正在准备重启…',
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 29f9251919..f7aa5b37ec 100644
+index fbd40d1827..9d1c657b55 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -2,7 +2,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
@@ -47,7 +47,7 @@ index 29f9251919..f7aa5b37ec 100644
  import { join } from 'node:path'
  import { fileURLToPath } from 'node:url'
  import {
-@@ -385,6 +387,10 @@ async function main(): Promise<void> {
+@@ -379,6 +381,10 @@ async function main(): Promise<void> {
      ordinaryDialogs.add(controller)
      try {
        const parent = currentDialogWindow()
@@ -58,35 +58,28 @@ index 29f9251919..f7aa5b37ec 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -393,10 +399,340 @@ async function main(): Promise<void> {
+@@ -387,10 +393,333 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
 +    // AI Shell distribution (D14): the About box reports the DISTRIBUTION's
-+    // own identity, never the base version (app.getVersion() reports the
-+    // upstream base — which is not what a user comparing releases needs).
-+    // Two lines: the app (dist) version from the A3 version file, and the
-+    // plugin-set version from the payload manifest shipped beside it; either
-+    // may be absent (dev runs) and degrades to the official single-line form.
++    // own identity, never the base version alone (app.getVersion() reports
++    // the upstream base — not what a user comparing releases needs on its
++    // own). Two lines: the app (dist) version from the A3 version file, and
++    // the DSH base version from app.getVersion(); dev runs without the
++    // version file degrade to the official single-line form.
 +    let appVersion: string | undefined
 +    try {
 +      appVersion = (await readFile(join(process.resourcesPath, 'aishell-version'), 'utf8')).trim()
 +    } catch { /* dev layout — no version file */ }
-+    let pluginVersion: string | undefined
-+    try {
-+      const manifest: unknown = JSON.parse(await readFile(join(process.resourcesPath, 'aishell-payload', 'aishell-payload-manifest.json'), 'utf8'))
-+      const plugins = (manifest as { plugins?: Array<{ name?: string, version?: string }> }).plugins
-+      const base = plugins?.find(plugin => plugin?.name === '@huaweidevtools/aishell-dsh-base')
-+      if (typeof base?.version === 'string' && base.version !== '') pluginVersion = base.version
-+    } catch { /* stripped payload — no manifest */ }
-+    // Localized labels (zh: 程序版本/插件版本, others: App/Plugin version) — the
++    // Localized labels (zh: 应用版本/DSH 版本, others: App/DSH version) — the
 +    // About box follows the UI language, never mixed bilingual.
 +    const zh = locale.id === 'zh-CN'
-+    const appLabel = zh ? '程序版本' : 'App version'
-+    const pluginLabel = zh ? '插件版本' : 'Plugin version'
++    const appLabel = zh ? '应用版本' : 'App version'
++    const dshLabel = zh ? 'DSH 版本' : 'DSH version'
 +    const detail = appVersion === undefined
 +      ? formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() })
-+      : `${appLabel} ${appVersion}${pluginVersion === undefined ? '' : `\n${pluginLabel} ${pluginVersion}`}`
++      : `${appLabel} ${appVersion}\n${dshLabel} ${app.getVersion()}`
      await ordinaryMessageBox({ type: 'info', title: locale.messages.aboutMenu, message: locale.messages.aboutProduct,
 -      detail: formatDesktopMessage(locale.messages.aboutVersion, { version: app.getVersion() }),
 +      detail,
@@ -400,7 +393,7 @@ index 29f9251919..f7aa5b37ec 100644
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -802,6 +1138,14 @@ async function main(): Promise<void> {
+@@ -796,6 +1125,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -415,7 +408,7 @@ index 29f9251919..f7aa5b37ec 100644
      await openUpdatePrompt()
    })
  
-@@ -939,9 +1283,17 @@ async function main(): Promise<void> {
+@@ -933,9 +1270,17 @@ async function main(): Promise<void> {
  
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
      : join(process.resourcesPath, 'icon.png')
@@ -434,7 +427,7 @@ index 29f9251919..f7aa5b37ec 100644
      // The release has no separate build number; omit Electron's bundle version.
      version: '',
      copyright: '',
-@@ -960,14 +1312,23 @@ async function main(): Promise<void> {
+@@ -954,14 +1299,23 @@ async function main(): Promise<void> {
        { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
      : []
    const applicationItems = (): MenuItemConstructorOptions[] => [
