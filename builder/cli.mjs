@@ -862,9 +862,11 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-harness-dev-context/lib/index.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 7, hard: true },
     // SDK/error surfaces naming the product.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js', find: 'unknown DeepSeek Harness SDK runtime method', replace: 'unknown AI Shell SDK runtime method', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js', find: 'requires DeepSeek Harness ${refusal.requiredVersion}', replace: 'requires AI Shell ${refusal.requiredVersion}', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js', find: 'is not supported by DeepSeek Harness', replace: 'is not supported by AI Shell', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek-account/lib/index.js', find: 'declares no input modality DeepSeek Harness supports', replace: 'declares no input modality AI Shell supports', expect: 1, hard: true },
+    // rc.5 moved the refusal-string family from llm-deepseek-account to
+    // llm-deepseek (listed-catalog.ts now throws the upgrade-required error).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js', find: 'requires DeepSeek Harness ${refusal.requiredVersion}', replace: 'requires AI Shell ${refusal.requiredVersion}', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js', find: 'is not supported by DeepSeek Harness', replace: 'is not supported by AI Shell', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js', find: 'declares no input modality DeepSeek Harness supports', replace: 'declares no input modality AI Shell supports', expect: 1, hard: true },
     // ---- bare command forms + the running-DSH family (2026-10-30,
     // external review). The first sweep's markers covered 'dsh: ' and
     // 'dsh --profile' but NOT the bare 'dsh web' / 'dsh plugin' shapes or
@@ -892,6 +894,14 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'the change replaces a package the DSH installation provides', replace: 'the change replaces a package the AI Shell installation provides', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'This plugin is incompatible with the running DSH version; running it may cause crashes or data loss.', replace: 'This plugin is incompatible with the running AI Shell version; running it may cause crashes or data loss.', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js', find: '制作属于你的 DSH 插件', replace: '制作属于你的 AI Shell 插件', expect: 1, hard: true },
+    // rc.5 navigation-entry customization (#6247): the createPrompt rows name
+    // the product inside the sidebar/rightbar creation copy.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-entry-customization/lib/client.js', find: 'Create a DSH plugin with a left sidebar entry.', replace: 'Create an AI Shell plugin with a left sidebar entry.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-entry-customization/lib/client.js', find: 'Create a DSH conversation view plugin.', replace: 'Create an AI Shell conversation view plugin.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-entry-customization/lib/client.js', find: 'Create a DSH plugin with a right sidebar entry.', replace: 'Create an AI Shell plugin with a right sidebar entry.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-entry-customization/lib/client.js', find: '创建一个带左侧栏入口的 DSH 插件。', replace: '创建一个带左侧栏入口的 AI Shell 插件。', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-entry-customization/lib/client.js', find: '创建一个 DSH 会话视图插件。', replace: '创建一个 AI Shell 会话视图插件。', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-entry-customization/lib/client.js', find: '创建一个带右侧栏入口的 DSH 插件。', replace: '创建一个带右侧栏入口的 AI Shell 插件。', expect: 1, hard: true },
     // Embedded-browser origin errors (zh+en locale rows).
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-browser/lib/client.js', find: '不能在嵌入浏览器中打开 DSH 应用自身。', replace: '不能在嵌入浏览器中打开 AI Shell 应用自身。', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-browser/lib/client.js', find: 'The embedded browser cannot open the DSH application itself.', replace: 'The embedded browser cannot open the AI Shell application itself.', expect: 1, hard: true },
