@@ -365,6 +365,19 @@ else
     else
       ok "brand: no 'DeepSeek Harness' in shell bundle"
     fi
+    # Session feedback (the Like/Dislike pair and /feedback) uploads through
+    # session-telemetry-otel's OTLP pipeline; the retired 2026-11-04 telemetry
+    # master switch (DSH_TELEMETRY_DISABLED, ex-D4) turns the pipeline off at
+    # Host boot (app-boot resolveTelemetryPatch appends the disable patch, last
+    # write wins) while the acknowledgement toast still shows — feedback data
+    # never leaves the machine and no other battery check inspects lib/main.js
+    # for it. The 0.0.3 linux build shipped the residue this way. Retired-patch
+    # residue in the packaged shell bundle must fail the battery loud.
+    if grep -q 'DSH_TELEMETRY_DISABLED' "$STAGE/lib/main.js" 2>/dev/null; then
+      bad "compliance: DSH_TELEMETRY_DISABLED master switch still in lib/main.js (retired-patch residue kills session-feedback upload)"
+    else
+      ok "compliance: no telemetry master switch in lib/main.js (session feedback can upload)"
+    fi
     # CLI surface (web CLI branding task, 2026-10-20): the dsh-tree CLI files
     # must carry zero dsh-brand strings — the exact same markers the surgery
     # rule table owns. A leak here means the rule table missed a surface (or a

@@ -37,8 +37,10 @@ table records it as "packaging chain + platform types".
 5. packages/credentials/deepseek-account (D1-touched): patched vs pristine-tag error
    sets are identical after path normalization (10 pre-existing TS6305 reference-build
    errors each, zero new). Same class verified for deepseek-account-platform.
-6. `grep -n DSH_TELEMETRY_DISABLED apps/desktop/src/main.ts` → exactly one insertion
-   at line 321.
+6. (Historical, ex-D4 telemetry hunk — retired 2026-11-04, see MANIFEST's RETIRED row.)
+   The retired hunk once required exactly one `DSH_TELEMETRY_DISABLED` insertion in
+   apps/desktop/src/main.ts; today the string must yield ZERO hits there, and the
+   verify batteries fail any packaged lib/main.js that carries it.
 
 ## apply.sh fix log
 

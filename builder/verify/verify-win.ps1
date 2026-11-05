@@ -260,6 +260,18 @@ $brandHits = ([regex]::Matches($mainCode, 'DeepSeek Harness')).Count
 Write-Check 'brand: no official strings in lib/main.js' ($brandHits -eq 0) "$brandHits 'DeepSeek Harness' hits in lib/main.js code (comments stripped; raw count $(([regex]::Matches($mainText, 'DeepSeek Harness')).Count))"
 if ($brandHits -ne 0) { exit 1 }
 
+# Session feedback (the Like/Dislike pair and /feedback) uploads through
+# session-telemetry-otel's OTLP pipeline; the retired 2026-11-04 telemetry
+# master switch (DSH_TELEMETRY_DISABLED, ex-D4) turns the pipeline off at
+# Host boot (app-boot resolveTelemetryPatch appends the disable patch, last
+# write wins) while the acknowledgement toast still shows — feedback data
+# never leaves the machine and no other battery check inspects lib/main.js
+# for it. The 0.0.3 linux build shipped the residue this way. Retired-patch
+# residue in the packaged shell bundle must fail the battery loud.
+$telemetrySwitchHits = ([regex]::Matches($mainText, 'DSH_TELEMETRY_DISABLED')).Count
+Write-Check 'compliance: no telemetry master switch in lib/main.js' ($telemetrySwitchHits -eq 0) "$telemetrySwitchHits DSH_TELEMETRY_DISABLED hits (retired-patch residue kills session-feedback upload)"
+if ($telemetrySwitchHits -ne 0) { exit 1 }
+
 # --- 4. compliance: product telemetry off; session feedback on -------------
 # Session feedback (the Like/Dislike pair and /feedback) ships ON since
 # 2026-11-04 (D4 retired): the layer must NOT carry a session-telemetry-otel
