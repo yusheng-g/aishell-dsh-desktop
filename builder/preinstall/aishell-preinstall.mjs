@@ -23,7 +23,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 
 const STAMP_FILENAME = '.aishell-preinstall-stamp'
@@ -160,11 +160,29 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
         // next launch (版本归发行通道). Same read envelope as the selection
         // check: package.json only, no lock needed beyond the one held.
         const drifted = specDrift(profile, manifest)
-        if (drifted.length === 0) {
+        // Official-tree version consistency (found live on the VMware host,
+        // 0.0.2 -> 0.0.3): the digest covers the payload tgz only, and a
+        // base bump with an unchanged payload (exactly what a dist-version
+        // bump is) skips here - while the profile's @deepseek-ai/* rows
+        // still symlink into .aishell/.official-tree/<OLD base>/ and the
+        // Host boot deadlocks on the stale systemPrompt. The digest cannot
+        // see the base; the links can. Any @deepseek-ai row whose target
+        // is not the tree this app materialized counts as drift and forces
+        // the reinstall path, whose @deepseek-ai wipe (8f09bd03) relinks
+        // everything to the current tree.
+        const rowsDir = join(profileDir, 'node_modules', '@deepseek-ai')
+        const rows = existsSync(rowsDir) ? readdirSync(rowsDir) : []
+        const asarDshVersion = JSON.parse(readFileSync(join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')).version
+        const staleRows = rows.filter(name => !readlinkSync(join(rowsDir, name)).includes(join('.official-tree', asarDshVersion)))
+        if (drifted.length === 0 && staleRows.length === 0) {
           log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…), set intact, skipping`)
           return
         }
-        log(`aishell preinstall: spec drift on ${drifted.join(', ')} — reinstalling (health check)`)
+        if (staleRows.length > 0) {
+          log(`aishell preinstall: ${staleRows.length} @deepseek-ai row(s) link a previous official tree - reinstalling (base moved)`)
+        } else {
+          log(`aishell preinstall: spec drift on ${drifted.join(', ')} - reinstalling (health check)`)
+        }
       } else {
         log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…) but bundle deselected (recovery path?) — reinstalling`)
       }
