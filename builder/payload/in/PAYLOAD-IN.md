@@ -30,7 +30,16 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.14 line (yusheng-g/aishell-dsh-plugins main
+Current pin — the 0.0.19 line (yusheng-g/aishell-dsh-plugins main
+@ 3044238, 2026-11-09): version bumps 0.0.15 -> 0.0.19 across the set,
+the ops-deploy package renamed to aishell-deploy (the old aishell-ops-
+deploy directory is gone upstream; its mcp server companion ships
+separately as mcp-huaweicloud-ops-deploy 0.0.4 unchanged), the dsh peer
+enumeration extended to 0.2.2-rc.1 (146ab1b), and the deploy package
+gained an intrinsic-size SVG fix (e26c825). Packed with pnpm pack
+(workspace protocol rewrite; check-packages 9/9).
+
+Previous pin - the 0.0.14 line (yusheng-g/aishell-dsh-plugins main
 @ 3354738, 2026-11-03): the formal release of the identity-section
 change. Two commits over the 3387613 0.0.13 line: PR #29
 (feat(brand): introduce the model as AI Shell in the harness identity

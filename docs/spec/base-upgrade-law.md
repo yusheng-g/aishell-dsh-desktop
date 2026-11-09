@@ -117,6 +117,27 @@ settings-account 的 18 处文案;兜底腿第一次真跑就抓到了它。
 封闭清单(逐文件 grep)永远追不上开放表面(整个 asar),这就是
 兜底腿存在的原因。
 
+### 品牌规则表的内容寻址路径(2026-11-09,rc.5 构建实红)
+
+`dsh` 包的 CLI 插件命令助手 chunk 是打包器**内容寻址**的文件名
+(rc.2 线为 `plugin-BiveYA7h.js`,rc.5 为 `plugin-CII1YVYV.js`)。
+brandRules 里指向它的规则**禁止钉死哈希路径**——底座一升
+级哈希必变,hard 规则对不存在的文件路径直接构建红。规则表用
+`{ glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js' }` 形态,
+由 `swapAsarBrand` 的 `resolveRulePath` 对**活体 asar 头**解析:
+恰好一个匹配才放行,0 或多个都大声失败(静默零匹配会让插件命令
+面漏品牌)。
+
+两条配套教训:
+
+- **asr 头遍历的层级**: `filesystem.header` 是 `{files:{...}}`,
+  遍历入口传 `headerObj`(不是 `headerObj.files`)——传入
+  `.files` 后内层再取 `node.files` 就差了一层,第一层拿到 0 条目。
+- **验证物必须是实际代码**: 解析器逻辑的离线验证脚本从"想当然
+  的正确层级"起遍历,验证绿了构建却红。验证方式是把 cli.mjs 里
+  **实际的解析器源码**提取出来跑真 asar;想象中的逻辑副本不算数
+  (真样本法在构建链的翻版)。
+
 ## 6. 与既有规范的关系
 
 - dset-patch-law:补丁怎么 rebase——本法的 §1 第一步。

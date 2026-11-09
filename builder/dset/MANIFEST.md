@@ -4,11 +4,13 @@ Base tag: `dsh-v0.2.1-rc.5` (b830ec950faba0a46dda564be3e2d854afed94f1)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
 Chain audit (fresh replay on the pinned tag, 2026-11-05, 20/20 patches —
-D4 retired 2026-11-04, see the table note; D15 relabel same-day):
-57 files changed, 1617 insertions(+), 213 deletions(-) — release.sh check
+D4 retired 2026-11-04, see the table note; D15 relabel same-day; re-measured
+2026-11-09 for D7's CLI-scope widening and its check-agent hardening, see
+the D7 row):
+58 files changed, 1659 insertions(+), 214 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag (tracked
-changes only; the chain's five NEW files enter the count only through the
+changes only; the chain's six NEW files enter the count only through the
 recorded audit-convention stats in the history below). Keep THIS line
 current with every patch-chain change (the historical audit records below
 keep their as-measured numbers and must not be edited).
@@ -131,7 +133,7 @@ no stable anchor to rebind across base bumps (full rationale: A1 design.md §3
 | RETIRED | ~~D4~~ `telemetry.patch` (deleted 2026-11-04) | `apps/desktop/src/main.ts` | Was `process.env.DSH_TELEMETRY_DISABLED = '1'` at `main()` start. Retired by product decision: session feedback (Like/Dislike + `/feedback`) now ships ON, uploaded via the base plugin's OTLP config to the AI Shell collector `https://public.aishell.openbuildlab.com/feedback` (FEEDBACK_ONLY mode — the official feedback dialog discloses what a submission carries). The account-entry and product-analytics rows stay disabled in the preinstall compliance layer, which also deletes any stale session-telemetry-otel disable row from old installs. The row number is not reused. Follow-up (2026-11-05): the retirement left the residue burned into the persistent keep worktree — main.ts was last touched 2026-10-29, so the 0.0.3 builds still shipped the switch and feedback never uploaded (toast shows, database empty). The worktree was healed by reversing the hunk (0 applied / 20 skipped replay, 57-file chain audit restored), and both verify batteries now fail any packaged lib/main.js carrying the string. Retired-patch law: retiring a D-set patch requires reversing its hunks in the keep worktree and proving it — the replay diff stat is the evidence, not a commit message. |
 | D5 | `preinstall-entry.patch` | `apps/desktop/src/project-manager.ts` | `applyRelease()` lock calls `preinstallAishellPayload()` between `createPluginProfile` and `removeLinkProjections`; no-op without the extraResources marker; dynamic import uses `pathToFileURL` for Windows ESM compatibility |
 | D6 | `windows-brand.patch` | 7 files (`installer/strings.nsh`, `installer/extract-report.h`, `src/locale.ts`, `renderer/assets/welcome-brand.svg`, `scripts/electron-builder-config.mjs`, `scripts/smoke-packaged-runtime.ts`, `package.json`) | Windows brand + NSIS payload extraResources injection point + smoke exe name fix; the extraResources payload gate widened to sealed packagers (win NSIS + mac dmg, 2026-10-20 — the dmg's .app is ad-hoc signed in the same one-shot call, so mac rides the identical pre-pack seal); package.json `description` rewritten to "AI Shell Desktop" so the NSIS installer exe FileDescription and the shortcut tooltip stop showing the dsh-native "Electron desktop shell for a bundled dsh runtime…" (the field was the lone brand string D6 missed); **permanent** (the brand is the distribution — not a feature the upstream will absorb) |
-| D7 | `internalize-plugins.patch` | 2 files (plugin-manager Host + client page) | AI Shell plugin scope internalized: hidden from the Plugins page's Installed list (scope filter beside BUILTIN_PROFILE_BUNDLES) and Host write refusals (management-required) for enable/disable/uninstall |
+| D7 | `internalize-plugins.patch` | 4 files (plugin-manager Host + client page + CLI plugin command + the CLI spec file) | AI Shell plugin scope internalized: hidden from the Plugins page's Installed list (scope filter beside BUILTIN_PROFILE_BUNDLES) and Host write refusals (management-required) for enable/disable/uninstall. CLI-scope guard (2026-11-09): `runPlugin` refuses `add`/`remove`/`update` when any non-flag argument names the product scope, before any pnpm run — `dsh plugin remove/update` deletes by name regardless of manifest field, so it would delete a product devDependency row and prune the package (field-proven on the test VM; the next launch's health check healed it, but the product must never be removable at all — the distribution owns the plugin set); the market's uninstall/update-over routes funnel through this exact seam, so one guard closes both; every non-flag argument is treated as a target (pnpm takes multi-package operands and flags before the names — a first-positional-only check left those forms open, closed by the check-agent audit) and a flag's separate value is scanned too (`--filter @huaweidevtools/…` is itself a scope-directed operation); the decision lives in the exported pure function `refuseProtectedPluginCommand` (the CLI's spec file `apps/cli/tests/plugin-scope.spec.ts` ships INSIDE this patch and drives the decision table: version-suffix stripping for `add`/`update`, multi-operand and flag-first forms, non-target commands pass through; the version-exemption door `allow-version` is NOT a management write and stays reachable for scope names); listing and exemptions never target a package name and pass through untouched |
 | D8 | `identity-isolation.patch` | `apps/desktop/src/main.ts` | Runtime identity isolation from the official DSH desktop: `app.setName('AI Shell')` before `claimDesktopSingleInstance` (single-instance lock keys on `app.name`, which defaults to the shared `package.json` "name" `@deepseek-ai/dsh-desktop` — without this the app that starts second silently quits); `setAsDefaultProtocolClient('aishell')` + `aishell://open` handler (own Windows URL-handler registry entry vs shared `dsh://`); **permanent** (coexistence identity is the distribution's, not a feature the upstream will absorb) |
 | D9 | `windows-pnpm-js-entry.patch` | `apps/desktop/scripts/package-target.ts` + `apps/desktop/scripts/prepare-package-set.ts` | Windows + Linux: `runPnpm` substitutes `bin/pnpm.mjs` when `npm_execpath` points at a native pnpm binary — `.exe` on Windows (pnpm.cmd sets it to the @pnpm/exe native binary, which node's ESM loader cannot load — `ERR_UNKNOWN_FILE_EXTENSION`; pnpm re-sets the env in its child, so the builder's own `npm_execpath` override is overwritten before `runPnpm` reads it; **rev2, 2026-10-22 first win-x64 release**: the Windows substitution now searches `dist/pnpm.mjs` BESIDE the .exe first — @pnpm/exe's package-manager-store layout ships one there, same version — then the bare-directory `pnpm.mjs`, then the Node-install bundle; machines where pnpm lives in the store and the bundle does not exist died at `run build:official`), ELF on Linux (`SyntaxError: Invalid or unexpected token` when node imports the @pnpm/exe ELF as ESM; the substitution resolves the JS entry from the global install's `lib/node_modules/pnpm/bin/pnpm.mjs`); **permanent** (upstream CI runs under Wine where the behavior may differ). Same patch also carries the `prepare-package-set.ts` tar fix (2026-10-22): `packedManifest` now runs tar beside the archive (`cwd: dirname` + `basename`) exactly like `scripts/release/tarball.ts` — a PATH whose first `tar` is Git-for-Windows' msys GNU tar reads `E:\...` as the remote-host syntax (`Cannot connect to E`) and dies exit 2 on every manifest read; cd+basename is host-agnostic and byte-identical in behavior on Linux |
 | D10 | `linux-menu-i18n.patch` | `apps/desktop/src/main.ts` + `apps/desktop/tests/main-startup.spec.ts` | Linux native menu i18n (slimmed when D11 retired the native menubar): the webContents context menus (the role→label substitution gate widens from win32 to non-darwin) and the in-page application menu's Quit-label widening; the spec hunk repairs the `app.setName` harness gap D8 left and carries the right-click localization test |
@@ -159,6 +161,34 @@ re-records, D14 launcher entry). Fresh-tag apply: 19 applied, 0 skipped;
 the walk verified the merged chain end-to-end and the spec baseline stays
 8 red / zero new.)
 
+(D7 CLI-scope widening audit, 2026-11-09: 58 files / 1659 insertions / 214
+deletions vs the tag — over the 2026-11-05 record (57/1617/213) the delta is
+exactly the widening's increment: `apps/cli/src/plugin.ts` +42/−1 (the
+`refuseProtectedPluginCommand` decision function + the `runPlugin` entry
+guard) and its spec file `apps/cli/tests/plugin-scope.spec.ts` (109 lines,
+a NEW file shipped as a `new file mode` segment INSIDE the patch — the same
+convention as D12's aishell-path.nsh and D19/D20's module+spec segments —
+invisible to the plain `git diff --stat` because the keep worktree carries
+new patch files untracked; the release.sh count of 58 = the tracked 60-file
+diff minus the two brand PNGs). The two existing D7 files' hunks are
+byte-identical to the previous patch (their index blobs unchanged:
+6734d2872b, 77be2faf9f). The guard treats EVERY non-flag argument as a
+target and scans a flag's separate value: a first-positional-only check left
+pnpm's legal multi-operand (`remove a b`) and flag-first (`remove --dev
+<name>`) forms unrefused, and the check-agent audit closed both — the spec's
+refusal table covers them. Verified: fresh-rc.5 chain replay 20 applied /
+0 skipped, idempotent rerun 0/20, end-state diff 58/1659/−214, the four D7
+files byte-compared identical to the keep worktree; keep worktree
+`git apply --check --reverse` clean; patch grep
+`claude|anthropic|/tmp/|/root/` zero matches; plugin-scope.spec 25/25 green
+(`env -u ELECTRON_RUN_AS_NODE vitest run apps/cli/tests/plugin-scope.spec.ts
+--project=thread-safe`), plugin.spec 22/22 green (no regression in the
+command's existing behavior, the version-exemption flow included),
+manager.spec 108/108 green, `tsc --noEmit` clean on apps/cli and
+plugin-manager. The live-profile acceptance (the CLI `remove` refusal on a
+product name, a community `remove` still working, on a real installation) is
+a release precondition for the build that first carries this widening —
+recorded with the build evidence when it runs.)
 (D16 rev2 audit, 2026-10-22 fullscreen black-screen fix: 55 files / 2254 insertions / 206 deletions — the +1 file / +17 / −5 over the merged pre-rev2 state is the overlay's `fullscreenable: false` + its comment and the spec joining the patch's file set (the fullscreenable assertion + the three fixture repairs). That pre-rev2 state itself measured 54 files / 2237 / −201 — the D19 rev5 record above (51/2223/−191, "53 files there") predates the merge commit's D9 tar fix (`prepare-package-set.ts`, +1 file / +14 / −10) and was never re-measured after it; this audit re-measures the full merged chain so AC9 holds again. Sequence apply 19/0 on the fresh swap, idempotent rerun 0/19, update-overlay.spec 6/6 green (the stock file ran 0-for-6 under rev1's source — the harness debt is now repaired and recorded in the D16 row), main-startup exactly the 8-red baseline (7 brand + 1 welcome) with 131 green, tsc zero errors, patch grep clean, byte-compare of all three files against the pinned pre-D16-sequence export worktree identical.)
 
 (D16 rev3 audit, 2026-10-23 changelog-scroll layout fix: 59 files / 2424 insertions / 212 deletions, `git add -N` on the FIVE new files (aishell-path.nsh, aishell-update-bridge.ts/.spec.ts, desktop-cookie-slim.ts/.spec.ts) per the audit convention. Over the D20-landing state the delta is exactly rev3's two newly-owned files: `renderer/update-dialog.css` (+5/−4: main becomes a flex column with `overflow: hidden`, `#detail` gains `flex: 1 1 auto; min-height: 0; max-height: min(420px, 50vh); overflow-y: auto`, `#actions`/header/details become `flex: none` replacing the sticky-bottom hack) and `renderer/update-dialog.js` (+1: `#detail`'s scrollTop resets on every render alongside the card's). The bug: the update-available dialog's changelog detail had NO height constraint — 15+ feed lines stretched the whole card toward its viewport-relative max-height and the scroll lived on the CARD (menu-copy at top scrolled away with it); the fix pins the scroll INSIDE the detail block, so the card stays at natural height (measured on Windows/Electron 44.7 with a stub-fed 18-line changelog: card 718px→634px, detail 400px viewport over 484px content scrolling bidirectionally on real wheel input, 立即升级/暂不 buttons always visible and click-responsive at scroll-bottom, technical-details `<pre>` keeps its own 180px/30vh cap and internal scroll — shrinks #detail via flex instead of overflowing, short no-changelog dialog byte-identical at 224px). Evidence: builder/out/verify-evidence-d16rev3/ (before/after/short PNGs). Export shape per §5: pinned pre-D16-sequence commit (tag + the 19 patches before D16 in apply.sh's list, D15 rev14 included) + old D16 + the two edits, `git diff` of the five files; the three old files' index-base blobs match rev2's exactly. Fresh-tag apply 20/0, idempotent rerun 0/20, update-overlay.spec 6/6 green, main-startup exactly the recorded 8 red (7 menu/brand + 1 welcome-recovery) with 131 green, `tsc -p tsconfig.host.json` clean (renderer css/js are outside every tsconfig's scope; tsconfig.client.json's 648 errors reproduce identically without the patch — pre-existing official-base client-codegen debt, not chain content), patch grep clean. Linux inherits the same CSS — re-verified on the Linux side when its chain re-checks.)
@@ -252,9 +282,12 @@ plus en/zh locale keys +6 (locale.ts). The 2026-10-20 win32 hunk adds +51
 insertions to main.ts — the task-protection fronting + cmd.exe spawn branch;
 file count unchanged.)
 Idempotent rerun: 0 applied, 18 skipped. File-set provenance: D1's 22
-(packaging chain + platform types) + D2/D3/D4/D5's source files + D6's 6 + D7's two
-(`packages/boot/plugin-manager/src/index.ts` and
-`packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx`) + D8's
+(packaging chain + platform types) + D2/D3/D4/D5's source files + D6's 6 + D7's four
+(`packages/boot/plugin-manager/src/index.ts`,
+`packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx`, and —
+since the CLI-scope widening, 2026-11-09 — `apps/cli/src/plugin.ts` plus its
+spec file `apps/cli/tests/plugin-scope.spec.ts`, both shipped inside the
+patch, the spec untracked in the keep worktree like every new patch file) + D8's
 `apps/desktop/src/main.ts` + D10's
 `apps/desktop/tests/main-startup.spec.ts` (36 insertions, 0 deletions after the
 D11-era slim) + D11's `apps/desktop/src/preload-windows.ts` (3 insertions,
@@ -281,7 +314,8 @@ permanent branding patch: the strings, locale, welcome wordmark, and smoke exe n
 the distribution's identity, and the extraResources payload seam retires only when an
 official preinstall hook lands (then D6 loses its extraResources hunk but keeps the
 brand hunks). D7 dies the day the official base offers an ambient hidden/internal
-bundle class. D8 is permanent for the same reason as D6: the single-instance
+bundle class (its CLI-scope guard retires with it — the same law at the same
+surfaces). D8 is permanent for the same reason as D6: the single-instance
 lock key and the URL-handler scheme are the distribution's coexistence identity —
 two DSH-based apps on one machine must not share them, and the upstream has no
 reason to absorb an AI-Shell-specific identity. (If the upstream ever ships its
