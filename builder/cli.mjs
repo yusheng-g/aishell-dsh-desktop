@@ -817,9 +817,9 @@ function swapAsarBrand(args, appDir) {
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: plugin command failed', replace: 'aishell: plugin command failed', expect: 1, hard: true },
     // 0.2.2 removed the 'dsh: ${refusal}' plugin-refusal message shape (the
     // file carries 10 'dsh: ' diagnostics now - warnings, allow-version,
-    // error echoes - none of which the brand swap should touch: they are
-    // CLI protocol strings, not product names). Rule retired.
-    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: ${refusal}', replace: 'aishell: ${refusal}', expect: 0, hard: true },
+    // error echoes - CLI protocol output, not product names). Rule deleted;
+    // swapAsarBrand has no expect-0 semantics (found 0 + replacement absent
+    // reads as drift), so retirement = removal from the table.
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: git-hosted plugins', replace: 'aishell: git-hosted plugins', expect: 1, hard: true },
     // dsh/lib/profile-boot-C14i-8IN.js — the CLI's profile boot. NAME is
     // the diagnostic prefix feeding every ${NAME}: boot error at once.
@@ -846,8 +846,7 @@ function swapAsarBrand(args, appDir) {
     // file: every occurrence in these files is locale table prose (no
     // functional identifier shares the spelling — verified per file).
     // 0.2.2 dropped the productTitle constant (the layout composes from
-    // productTitle params now); the rule retires to expect 0.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js', find: 'const productTitle = "DeepSeek Harness";', replace: 'const productTitle = "AI Shell";', expect: 0, hard: true },
+    // productTitle params now). Rule deleted per the same retirement law.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'can damage DeepSeek Harness or leak your data', replace: 'can damage AI Shell or leak your data', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: '可能损坏 DeepSeek Harness，或读取和泄露你的数据', replace: '可能损坏 AI Shell，或读取和泄露你的数据', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 24, hard: true },
