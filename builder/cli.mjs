@@ -826,10 +826,10 @@ function swapAsarBrand(args, appDir) {
     // PROFILE_ROOT_CONFIG is written into the user's profile dir as
     // cordis.yml (user-visible file header); its body's
     // dsh.profile.bundles is the manifest JSON key and keeps its spelling.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: 'const NAME = "dsh"', replace: 'const NAME = "aishell"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: 'dsh: profile cleanup failed', replace: 'aishell: profile cleanup failed', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: 'dsh: profile startup and cleanup failed', replace: 'aishell: profile startup and cleanup failed', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: '# dsh profile root — an empty entry list.', replace: '# AI Shell profile root — an empty entry list.', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: 'const NAME = "dsh"', replace: 'const NAME = "aishell"', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: 'dsh: profile cleanup failed', replace: 'aishell: profile cleanup failed', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: 'dsh: profile startup and cleanup failed', replace: 'aishell: profile startup and cleanup failed', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: '# dsh profile root — an empty entry list.', replace: '# AI Shell profile root — an empty entry list.', expect: 1, hard: true },
     // dsh-app-boot/lib/index.js — profile-name validation error, the
     // cannot-resolve guidance tail (binName is runtime-provided; the
     // user-copyable command form is ours), and the profile patch template
