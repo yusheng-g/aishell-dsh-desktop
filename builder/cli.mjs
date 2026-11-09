@@ -815,17 +815,21 @@ function swapAsarBrand(args, appDir) {
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: pnpm was not found', replace: 'aishell: pnpm was not found', expect: 1, hard: true },
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: to accept the risk, run: dsh plugin --profile', replace: 'aishell: to accept the risk, run: aishell plugin --profile', expect: 1, hard: true },
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: plugin command failed', replace: 'aishell: plugin command failed', expect: 1, hard: true },
-    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: ${refusal}', replace: 'aishell: ${refusal}', expect: 1, hard: true },
+    // 0.2.2 removed the 'dsh: ${refusal}' plugin-refusal message shape (the
+    // file carries 10 'dsh: ' diagnostics now - warnings, allow-version,
+    // error echoes - none of which the brand swap should touch: they are
+    // CLI protocol strings, not product names). Rule retired.
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: ${refusal}', replace: 'aishell: ${refusal}', expect: 0, hard: true },
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: git-hosted plugins', replace: 'aishell: git-hosted plugins', expect: 1, hard: true },
     // dsh/lib/profile-boot-C14i-8IN.js — the CLI's profile boot. NAME is
     // the diagnostic prefix feeding every ${NAME}: boot error at once.
     // PROFILE_ROOT_CONFIG is written into the user's profile dir as
     // cordis.yml (user-visible file header); its body's
     // dsh.profile.bundles is the manifest JSON key and keeps its spelling.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js', find: 'const NAME = "dsh"', replace: 'const NAME = "aishell"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js', find: 'dsh: profile cleanup failed', replace: 'aishell: profile cleanup failed', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js', find: 'dsh: profile startup and cleanup failed', replace: 'aishell: profile startup and cleanup failed', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-C14i-8IN.js', find: '# dsh profile root — an empty entry list.', replace: '# AI Shell profile root — an empty entry list.', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: 'const NAME = "dsh"', replace: 'const NAME = "aishell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: 'dsh: profile cleanup failed', replace: 'aishell: profile cleanup failed', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: 'dsh: profile startup and cleanup failed', replace: 'aishell: profile startup and cleanup failed', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/profile-boot-*.js', find: '# dsh profile root — an empty entry list.', replace: '# AI Shell profile root — an empty entry list.', expect: 1, hard: true },
     // dsh-app-boot/lib/index.js — profile-name validation error, the
     // cannot-resolve guidance tail (binName is runtime-provided; the
     // user-copyable command form is ours), and the profile patch template
@@ -841,10 +845,12 @@ function swapAsarBrand(args, appDir) {
     // Browser UI locale/identity strings. Scoped whole-phrase rules per
     // file: every occurrence in these files is locale table prose (no
     // functional identifier shares the spelling — verified per file).
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js', find: 'const productTitle = "DeepSeek Harness";', replace: 'const productTitle = "AI Shell";', expect: 1, hard: true },
+    // 0.2.2 dropped the productTitle constant (the layout composes from
+    // productTitle params now); the rule retires to expect 0.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js', find: 'const productTitle = "DeepSeek Harness";', replace: 'const productTitle = "AI Shell";', expect: 0, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'can damage DeepSeek Harness or leak your data', replace: 'can damage AI Shell or leak your data', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: '可能损坏 DeepSeek Harness，或读取和泄露你的数据', replace: '可能损坏 AI Shell，或读取和泄露你的数据', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 6, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 24, hard: true },
     // settings-account (2026-10-30, found by the whole-archive backstop
     // audit's first real run): the onboarding/account/quota locale
     // strings — 18 occurrences across the zh+en tables. It had escaped
@@ -855,7 +861,7 @@ function swapAsarBrand(args, appDir) {
     // Scoped whole-phrase rule like settings-models: every occurrence in
     // this file is locale-table prose (verified — no functional
     // identifier shares the spelling).
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-account/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 18, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-account/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 72, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'running DeepSeek Harness', replace: 'running AI Shell', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: '运行 DeepSeek Harness', replace: '运行 AI Shell', expect: 1, hard: true },
     // Model-facing identity prose: the system-prompt harness-identity
@@ -917,9 +923,9 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-client-ui-voice-input/lib/client.js', find: 'the machine running DSH', replace: 'the machine running AI Shell', expect: 8, hard: true },
     // MCP/typert tool-schema descriptions (model-visible: describe()
     // strings travel to LLM tool consumers) — 13 identical rows per file.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 13, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 13, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 13, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 17, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 17, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 17, hard: true },
     // Sandbox-policy tool-result prose (model-visible: returned to the
     // agent on every policy query). Six DSH tokens across three return
     // strings — two whole-phrase rules cover them exactly.
