@@ -67,7 +67,7 @@ function execSync(cmd, args, opts = {}) {
 
 // ---------- args ----------
 function parseArgs(argv) {
-  const out = { base: 'dsh-v0.2.1-rc.5', dist: undefined, target: 'linux-x64', baseRepo: undefined, keep: DEFAULT_KEEP, skipPayload: false, resumePost: false }
+  const out = { base: 'dsh-v0.2.2-rc.1', dist: undefined, target: 'linux-x64', baseRepo: undefined, keep: DEFAULT_KEEP, skipPayload: false, resumePost: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--base') out.base = argv[++i]
@@ -722,7 +722,7 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'auditStartupEntries(connectionCtx.root, "dsh web"', replace: 'auditStartupEntries(connectionCtx.root, "aishell web"', expect: 1, soft: true },
     // dsh-headless/lib/startup.js — `aishell headless -h` surface (the outer
     // help example documents the command, so it is reachable in this dist).
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js', find: 'dsh --profile headless', replace: 'aishell headless', expect: 7, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js', find: 'dsh --profile headless', replace: 'aishell headless', expect: 8, hard: true },
     // dsh/lib/bin.js — outer `aishell --help` + Usage + error prefixes.
     { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'program.name("dsh")', replace: 'program.name("aishell")', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh plugin --profile <name> <pnpm-args...', replace: 'aishell plugin --profile <name> <pnpm-args...', expect: 1, hard: true },
