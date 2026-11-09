@@ -41,8 +41,8 @@ DIST_REPO="$(cd "$HERE/../.." && pwd)"
 status_emit() { node "$DIST_REPO/builder/dashboard/emit.mjs" "$@" >/dev/null 2>&1 || true; }
 
 # Fixed contracts (do not derive these at runtime — they ARE the release law).
-PINNED_TAG="dsh-v0.2.1-rc.5"
-OFFICIAL_BASE_VERSION="0.2.1-rc.5"  # packaged asar manifest version; the DIST version lives ONLY in resources/aishell-version
+PINNED_TAG="dsh-v0.2.2-rc.1"
+OFFICIAL_BASE_VERSION="0.2.2-rc.1"  # packaged asar manifest version; the DIST version lives ONLY in resources/aishell-version
 KEEP_WORKTREE="$DIST_REPO/../aishell-base-worktree"
 BASE_REPO="$DIST_REPO/../deepseek-harness"
 OBS_BUCKET="obs://aishell/pkg"
@@ -303,10 +303,16 @@ cmd_check() {
       fail "5. pinned tag $PINNED_TAG not found in $BASE_REPO — fetch upstream tags first"
     else
       head_sha="$(git -C "$KEEP_WORKTREE" rev-parse HEAD 2>/dev/null)" || head_sha=""
+      # A base-upgrade session carries rebase commits on top of the pinned tag
+      # (the patched worktree is the upgrade's working state). Accept HEAD ==
+      # tag OR HEAD being a descendant of it; an unrelated or older HEAD still
+      # fails (the stale-worktree class).
       if [ "$head_sha" = "$tag_sha" ]; then
         pass "5. base worktree HEAD == $PINNED_TAG ($tag_sha)"
+      elif [ -n "$head_sha" ] && git -C "$BASE_REPO" merge-base --is-ancestor "$tag_sha" "$head_sha" 2>/dev/null; then
+        pass "5. base worktree HEAD is a descendant of $PINNED_TAG (rebase-in-progress state, $head_sha)"
       else
-        fail "5. base worktree HEAD '$head_sha' != pinned $PINNED_TAG — remove it or re-run apply.sh"
+        fail "5. base worktree HEAD '$head_sha' is not $PINNED_TAG nor its descendant — remove it or re-run apply.sh"
       fi
       local diff_stat diff_count png_count manifest_count
       diff_stat="$(git -C "$KEEP_WORKTREE" diff --stat "$PINNED_TAG" 2>/dev/null | tail -1)" || diff_stat=""

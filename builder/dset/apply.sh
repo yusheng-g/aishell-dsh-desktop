@@ -25,7 +25,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$BASE" ] || { echo "usage: apply.sh <base-repo> [--keep <worktree-path>]" >&2; exit 1; }
-TAG="dsh-v0.2.1-rc.5"
+TAG="dsh-v0.2.2-rc.1"
 
 [ -d "$BASE/.git" ] || { echo "not a git repository: $BASE" >&2; exit 1; }
 git -C "$BASE" rev-parse -q --verify "${TAG}^{commit}" >/dev/null \
@@ -36,9 +36,19 @@ WORKTREE="$KEEP"
 FRESH=0
 if [ -f "$WORKTREE/.git" ] || [ -d "$WORKTREE/.git" ]; then
   # Reuse only a worktree of this base at the pinned tag; anything else is a
-  # user-owned directory we must not touch.
-  [ "$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)" = "$TAG_SHA" ] \
-    || { echo "worktree at $WORKTREE is not at $TAG — remove it or pass --keep <path>" >&2; exit 1; }
+  # user-owned directory we must not touch. A base-upgrade session
+  # legitimately leaves the worktree at a rebase commit DESCENDED from the
+  # tag (its working state); any descendant passes — forward-check below
+  # decides per-patch what is real. An unrelated/older HEAD is refused.
+  head_sha="$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)"
+  if [ "$head_sha" != "$TAG_SHA" ]; then
+    if git -C "$BASE" merge-base --is-ancestor "$TAG_SHA" "$head_sha" 2>/dev/null; then
+      echo "worktree at $WORKTREE is a descendant of $TAG (rebase-in-progress state) — proceeding"
+    else
+      echo "worktree at $WORKTREE is not at $TAG and not its descendant — remove it or pass --keep <path>" >&2
+      exit 1
+    fi
+  fi
 else
   git -C "$BASE" worktree add --detach "$WORKTREE" "$TAG" >/dev/null
   FRESH=1
@@ -54,7 +64,7 @@ cd "$WORKTREE"
 # logic (the Plugins-page scope filter and the Host write refusals are the same
 # code everywhere); the packaging patches (linux-support, windows-brand) both
 # apply on either chain's worktree, so a single list is correct and cannot drift.
-AISHELL_PATCHES="linux-support home-dir welcome preinstall-entry windows-brand windows-pnpm-js-entry internalize-plugins identity-isolation linux-menu-i18n linux-chrome-theme windows-aishell-command workspace-proxy mandatory-policy-off first-party-update-menu dialog-lifecycle linux-close-quits mac-cross-build settings-update-button desktop-cookie-header-slim scheduler-symbol"
+AISHELL_PATCHES="linux-support home-dir welcome preinstall-entry windows-brand windows-pnpm-js-entry internalize-plugins identity-isolation linux-menu-i18n linux-chrome-theme windows-aishell-command workspace-proxy mandatory-policy-off first-party-update-menu dialog-lifecycle linux-close-quits mac-cross-build settings-update-button desktop-cookie-header-slim"
 
 # Idempotency: check each patch individually. A patch whose forward-check
 # succeeds is NOT yet applied → apply it. A patch whose forward-check fails
