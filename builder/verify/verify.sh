@@ -794,12 +794,15 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   fi
 
   # V-drift: corrupt one spec to a registry range, rerun, assert the health
-  # check pulled it back to the payload declaration (plan §2.2).
+  # check pulled it back to the payload declaration (plan §2.2). The payload
+  # rows live in devDependencies since the market-proof layout (a profile
+  # dependency row would make the plugin visible to dependency-enumerating
+  # plugin markets); the probe corrupts and re-reads that field.
   python3 - "$WEB_PROFILE/package.json" <<'PYEOF'
 import json, sys
 p = sys.argv[1]
 m = json.load(open(p))
-m['dependencies']['@huaweidevtools/aishell-dsh-base'] = '^0.0.1'
+m.setdefault('devDependencies', {})['@huaweidevtools/aishell-dsh-base'] = '^0.0.1'
 json.dump(m, open(p, 'w'), indent=2)
 PYEOF
   # The heal rides the preinstall guard, which every REAL CLI invocation runs;
@@ -810,7 +813,7 @@ PYEOF
   REPAIRED="$(python3 -c "
 import json
 m = json.load(open('$WEB_PROFILE/package.json'))
-print(m['dependencies'].get('@huaweidevtools/aishell-dsh-base',''))
+print(m.get('devDependencies',{}).get('@huaweidevtools/aishell-dsh-base',''))
 " 2>/dev/null)"
   if printf '%s' "$DRIFT_LOG" | grep -q 'spec drift.*health check' \
     && case "$REPAIRED" in file:./aishell-payload/*) true ;; *) false ;; esac; then

@@ -798,19 +798,25 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: warning: ${found.join', replace: 'aishell: warning: ${found.join', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: it stays installed but profile startup denies', replace: 'aishell: it stays installed but profile startup denies', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: connection to ${spec.host} timed out', replace: 'aishell: connection to ${spec.host} timed out', expect: 1, hard: true },
-    // dsh/lib/plugin-BiveYA7h.js — the `aishell plugin` subcommand helper.
+    // dsh/lib/plugin-*.js — the `aishell plugin` subcommand helper. The
+    // bundler content-addresses this chunk (plugin-BiveYA7h.js on the rc.2
+    // line, plugin-CII1YVYV.js on rc.5), so the rule path carries a
+    // { glob } marker resolved against the asar header before the rule
+    // loop (see the resolution block below): exactly one lib/plugin-*.js
+    // chunk must match, or the build fails loudly.
     // `for DSH ${...}` is the runtime-version label (DSH = the engine
     // compatibility domain) and stays. The two `run: dsh plugin …` /
     // `before running dsh plugin …` tails are user-copyable commands.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'Open DeepSeek Harness Desktop once to initialize its profile, then fully quit it before running dsh plugin --profile desktop.', replace: 'Open AI Shell Desktop once to initialize its profile, then fully quit it before running aishell plugin --profile desktop.', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: warning: allowing incompatible plugin versions', replace: 'aishell: warning: allowing incompatible plugin versions', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: warning: ${warning}', replace: 'aishell: warning: ${warning}', expect: 2, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: ${command === "allow-version"', replace: 'aishell: ${command === "allow-version"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: ${String(error)}', replace: 'aishell: ${String(error)}', expect: 2, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: pnpm was not found', replace: 'aishell: pnpm was not found', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: to accept the risk, run: dsh plugin --profile', replace: 'aishell: to accept the risk, run: aishell plugin --profile', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: plugin command failed', replace: 'aishell: plugin command failed', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'dsh: git-hosted plugins', replace: 'aishell: git-hosted plugins', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'Open DeepSeek Harness Desktop once to initialize its profile, then fully quit it before running dsh plugin --profile desktop.', replace: 'Open AI Shell Desktop once to initialize its profile, then fully quit it before running aishell plugin --profile desktop.', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: warning: allowing incompatible plugin versions', replace: 'aishell: warning: allowing incompatible plugin versions', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: warning: ${warning}', replace: 'aishell: warning: ${warning}', expect: 2, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: ${command === "allow-version"', replace: 'aishell: ${command === "allow-version"', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: ${String(error)}', replace: 'aishell: ${String(error)}', expect: 2, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: pnpm was not found', replace: 'aishell: pnpm was not found', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: to accept the risk, run: dsh plugin --profile', replace: 'aishell: to accept the risk, run: aishell plugin --profile', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: plugin command failed', replace: 'aishell: plugin command failed', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: ${refusal}', replace: 'aishell: ${refusal}', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: git-hosted plugins', replace: 'aishell: git-hosted plugins', expect: 1, hard: true },
     // dsh/lib/profile-boot-C14i-8IN.js — the CLI's profile boot. NAME is
     // the diagnostic prefix feeding every ${NAME}: boot error at once.
     // PROFILE_ROOT_CONFIG is written into the user's profile dir as
@@ -926,10 +932,10 @@ function swapAsarBrand(args, appDir) {
     // copy a user reads and acts on; keeping the product name consistent
     // there wins over the engine-label reading. Doc comments (DSH-owned,
     // DSH exemption) stay — not runtime output.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'the exact package and DSH versions', replace: 'the exact package and AI Shell versions', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'for DSH ${request.runtimeVersion}', replace: 'for AI Shell ${request.runtimeVersion}', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'the exact package and DSH versions', replace: 'the exact package and AI Shell versions', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'for DSH ${request.runtimeVersion}', replace: 'for AI Shell ${request.runtimeVersion}', expect: 1, hard: true },
     // The helper's usage strings (user-copyable commands).
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-BiveYA7h.js', find: 'usage: dsh plugin', replace: 'usage: aishell plugin', expect: 2, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'usage: dsh plugin', replace: 'usage: aishell plugin', expect: 2, hard: true },
     // Plugin-manager runtime: the one user-copyable restoration hint (the
     // other 'dsh plugin' mentions in this file are doc comments —
     // excluded from user visibility and from the audit by its comment
@@ -1118,7 +1124,44 @@ function swapAsarBrand(args, appDir) {
   // readAsarText, so rules must chain on this map, not re-read).
   const workText = new Map()
   let brandedAnything = false
+  // Glob-rule resolution (rc.5 build, 2026-11-09): the CLI's plugin-command
+  // helper chunk is content-addressed by the base's bundler
+  // (plugin-BiveYA7h.js on the rc.2 line, plugin-CII1YVYV.js on rc.5) — a
+  // pinned hash breaks the build on every base bump. Rules carry
+  // { glob } instead of { path }; each resolves against the LIVE asar
+  // header to exactly one file, else the build fails loudly (a silent
+  // zero-match would strand the plugin-command surfaces unbranded).
+  const globCache = new Map()
+  const resolveRulePath = rule => {
+    if (rule.path !== undefined || rule.glob === undefined) return rule.path
+    if (globCache.has(rule.glob)) return globCache.get(rule.glob)
+    const prefix = rule.glob.slice(0, rule.glob.indexOf('*'))
+    const suffix = rule.glob.slice(rule.glob.indexOf('*') + 1)
+    const matches = []
+    // Walk the header object generically (the header tree nests one files
+    // level per path segment): collect every path whose segments match
+    // the glob's single-* form.
+    const collect = (node, segs) => {
+      for (const [name, child] of Object.entries(node.files ?? {})) {
+        const next = [...segs, name]
+        if (child.files !== undefined) collect(child, next)
+        else {
+          const joined = next.join('/')
+          if (joined.startsWith(prefix) && joined.endsWith(suffix)
+            && joined.length >= prefix.length + suffix.length) matches.push(joined)
+        }
+      }
+    }
+    collect(headerObj, [])
+    if (matches.length !== 1) {
+      throw new Error(`brand swap: glob ${rule.glob} resolved to ${matches.length} files (${matches.slice(0, 3).join(', ')}); the rule table needs exactly one`)
+    }
+    const [resolved] = matches
+    globCache.set(rule.glob, resolved)
+    return resolved
+  }
   for (const rule of brandRules) {
+    rule.path = resolveRulePath(rule)
     const replace = resolveTemplate(rule.replace)
     const before = workText.get(rule.path) ?? readAsarText(rule.path)
     const occurrences = countOccurrences(before, rule.find)
@@ -1188,6 +1231,7 @@ function swapAsarBrand(args, appDir) {
     brandedAnything = true
   }
   for (const rule of brandInserts) {
+    rule.path = resolveRulePath(rule)
     const insert = resolveTemplate(rule.insert)
     const before = workText.get(rule.path) ?? readAsarText(rule.path)
     if (countOccurrences(before, insert) > 0) {

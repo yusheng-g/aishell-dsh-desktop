@@ -20,6 +20,17 @@
  * (the "11.7" the original offline-law note cited was the alpha.1-era base;
  * 11.28.5's supply-chain policy check widened the resolution surface — see
  * the supportedArchitectures note in writeProfileWorkspace).
+ *
+ * Manifest layout law (market-proof product plugins, 2026-11-09): the pinned
+ * payload rows are written to the profile manifest's `devDependencies`, not
+ * `dependencies`. Dependency-enumerating surfaces must not see the product
+ * set — the dshmarket community plugin's Installed tab reads only
+ * `dependencies`, and a row there is what made its toggle/uninstall/update
+ * routes able to disable or remove product plugins (live-verified on the
+ * test VM). The loader reads neither field for bundle loading, so the layout
+ * change is invisible to the Host. writeProfileManifest owns the write;
+ * specDrift owns the check and migrates the 0.0.3-and-older layout on the
+ * first launch.
  */
 
 import { execFile } from 'node:child_process'
@@ -157,7 +168,11 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
         // specs must still be the payload's file: declarations. A manual
         // `dsh plugin add @huaweidevtools/…` rewrites them to registry ranges;
         // the distribution pulls them back to the verified combination on the
-        // next launch (版本归发行通道). Same read envelope as the selection
+        // next launch (版本归发行通道). The rows live in the manifest's
+        // `devDependencies` (market-proof layout, 2026-11-09 — see
+        // writeProfileManifest); a row found back in `dependencies` is the
+        // 0.0.3-and-older layout and drifts too, so the first launch on this
+        // build migrates the manifest. Same read envelope as the selection
         // check: package.json only, no lock needed beyond the one held.
         const drifted = specDrift(profile, manifest)
         // Official-tree version consistency (found live on the VMware host,
@@ -273,7 +288,7 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   }
   const pluginDeps = {}
   for (const entry of manifest.plugins) {
-    pluginDeps[entry.name] = `file:./aishell-payload/${entry.file}`
+    pluginDeps[entry.name] = payloadSpec(entry.file)
   }
   const peers = {}
   for (const p of manifest.peers) {
@@ -832,6 +847,21 @@ function homeOf(profileDir) {
  * profile double-register their rows and the Host fails to start ("AI Shell
  * is unavailable", found on the real upgrade path). The same replacement
  * applies to the bundle list and to the leftover packages on disk.
+ *
+ * The pinned payload rows land in `devDependencies`, not `dependencies`
+ * (market-proof layout, 2026-11-09): the dshmarket community plugin's
+ * Installed tab reads ONLY the manifest's `dependencies` (its
+ * `readInstalled()`), so rows outside it are invisible to that surface and
+ * its toggle/uninstall/update routes answer "plugin is not installed" for
+ * them — by its own code, no third-party change. pnpm keeps
+ * `devDependencies` in the install graph, so the packages still install
+ * offline from the linked tgz and survive market-triggered `dsh plugin add`
+ * runs (live-verified on the test VM: the devDep row survived a real market
+ * install, lockfile importer block carrying it under `devDependencies`; the
+ * aggregate base's own dependency graph additionally protects every child
+ * package from pruning). The loader never reads either field for bundle
+ * loading — `dsh.profile.bundles` + node_modules presence is the only load
+ * contract, and the bundle list below is unchanged.
  */
 const AISHELL_SCOPES = ['@huaweicloud/', '@huaweidevtools/']
 function isAishellPlugin(name) {
@@ -842,7 +872,7 @@ function isAishellPlugin(name) {
 const RETIRED_PLUGIN_HINTS = ['aishell-dsh-base', 'aishell-dsh-brand', 'aishell-dsh-client-credentials',
   'aishell-dsh-credentials-store', 'aishell-dsh-tokenhub', 'aishell-dsh-llm', 'aishell-dsh-ops-deploy']
 
-function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
+export function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
   const manifestPath = join(profileDir, 'package.json')
   let pkg = safeJson(manifestPath) ?? { name: 'dsh-profile-web', private: true, dependencies: {} }
   // Replace (not merge) every prior aishell-plugin dependency: the payload
@@ -851,7 +881,23 @@ function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
   for (const [name, spec] of Object.entries(pkg.dependencies ?? {})) {
     if (!isAishellPlugin(name)) dependencies[name] = spec
   }
-  pkg = { ...pkg, dependencies: { ...dependencies, ...pluginDeps } }
+  // devDependencies gets the same replace-not-merge treatment for OUR scope
+  // only; rows other tools or the user put there survive (there are none
+  // today, but the merge must not clobber what it does not own).
+  const devDependencies = {}
+  for (const [name, spec] of Object.entries(pkg.devDependencies ?? {})) {
+    if (!isAishellPlugin(name)) devDependencies[name] = spec
+  }
+  // Migration (2026-11-09): profiles written by 0.0.3-and-older preinstallers
+  // carry the pinned rows in `dependencies` — the aishell rows stripped above
+  // are re-declared in `devDependencies` by the spread below, so the first
+  // launch on the new layout rewrites the manifest once. Downgrade the other
+  // way (a 0.0.3 preinstaller running over a devDependencies-layout profile)
+  // writes the rows back into `dependencies`; the old spec-drift check
+  // accepts them, the market sees the rows again, and the next launch on a
+  // current build migrates once more — accepted, downgrades past this layout
+  // change are not a supported path.
+  pkg = { ...pkg, dependencies, devDependencies: { ...devDependencies, ...pluginDeps } }
   if (Object.keys(peers).length > 0) {
     pkg = { ...pkg, peerDependencies: { ...(pkg.peerDependencies ?? {}), ...peers } }
   }
@@ -1114,23 +1160,43 @@ function basenameOf(p) { return p.split(/[\\/]/).filter(Boolean).pop() ?? p }
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)) }
 
 /**
+ * The spec the profile manifest carries for a payload plugin — the single
+ * source for both the write path (writeProfileManifest's input) and the
+ * health check's expectation. Tests import this helper instead of
+ * hand-writing the literal, so a format change flips the tests with it
+ * instead of silently flipping the drift verdict (the hand-written-twin
+ * lesson).
+ * @param {string} file - payload tgz filename from the payload manifest.
+ * @returns {string} the file: spec the manifest must carry.
+ */
+export function payloadSpec(file) {
+  return `file:./aishell-payload/${file}`
+}
+
+/**
  * Health check (plan §2.2): names of aishell-scope dependencies whose spec
- * no longer matches the payload's file: declaration. A manual
- * `dsh plugin add` leaves a registry range (`^0.0.1`, `latest`, …) where the
- * payload pinned `file:./aishell-payload/<tgz>`; the verified combination is
- * the release, so the next launch reinstalls. Absent entries count as drift
- * too (the plugin was removed from dependencies — the reinstall path
- * rewrites the full set).
+ * no longer matches the payload's file: declaration. The authoritative
+ * location is the manifest's `devDependencies` (market-proof layout,
+ * 2026-11-09 — see writeProfileManifest); a manual `dsh plugin add` leaves a
+ * registry range (`^0.0.1`, `latest`, …) where the payload pinned
+ * `file:./aishell-payload/<tgz>`, and the verified combination is the
+ * release, so the next launch reinstalls. Absent entries count as drift too
+ * (the plugin was removed — the reinstall path rewrites the full set). An
+ * aishell row found in `dependencies` is the 0.0.3-and-older layout and
+ * counts as drift as well: the reinstall migrates the row into
+ * `devDependencies`, which is what keeps the market's dependency-enumerating
+ * surface blind to the product set after an upgrade.
  * @param {Record<string, unknown>} profile - parsed profile package.json.
  * @param {{ plugins: ReadonlyArray<{name: string, file: string}> }} manifest - payload manifest.
  * @returns {string[]} drifted package names; empty when the profile matches.
  */
-function specDrift(profile, manifest) {
-  const deps = profile?.dependencies ?? {}
+export function specDrift(profile, manifest) {
+  const deps = profile?.devDependencies ?? {}
+  const oldLayout = profile?.dependencies ?? {}
   const drifted = []
   for (const entry of manifest.plugins) {
-    const declared = `file:./aishell-payload/${entry.file}`
-    if (deps[entry.name] !== declared) drifted.push(entry.name)
+    const declared = payloadSpec(entry.file)
+    if (deps[entry.name] !== declared || oldLayout[entry.name] !== undefined) drifted.push(entry.name)
   }
   return drifted
 }
