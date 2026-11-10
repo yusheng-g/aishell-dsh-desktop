@@ -1,6 +1,6 @@
 # D-set manifest — official-source deviations of the aishell distribution
 
-Base tag: `dsh-v0.2.2-rc.1` (66491b05e3a2c42b56cdac42b429b6b0ec9b6a56)
+Base tag: `dsh-v0.2.2-rc.1` (66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
 Chain audit (measured on the 0.2.2-rc.1 base, 2026-11-10, 19/19 patches —
