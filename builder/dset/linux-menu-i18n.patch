@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 09d1b246da..3fabb26dd4 100644
+index 6e9096a2c3..6c87d70948 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -294,7 +294,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -347,7 +347,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        const messages = currentDesktopLocale().messages
        Menu.buildFromTemplate(items.map(item => ({
          ...item,
@@ -13,66 +13,12 @@ index 09d1b246da..3fabb26dd4 100644
            ? { label: messages[item.role as keyof typeof messages] } : {}),
          accelerator: '',
        }))).popup({ window })
-@@ -973,7 +975,7 @@ async function main(): Promise<void> {
+@@ -1080,7 +1082,7 @@ async function main(): Promise<void> {
      { type: 'separator' },
      ...hideCommands,
      { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }
 -      : process.platform === 'win32' ? { label: currentDesktopLocale().messages.exitApplication } : {}) },
 +      : { label: currentDesktopLocale().messages.exitApplication }) },
    ]
-   const devToolsItems: MenuItemConstructorOptions[] = [
-     { role: 'toggleDevTools', visible: false },
-diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index b6b6fd476f..e76da27368 100644
---- a/apps/desktop/tests/main-startup.spec.ts
-+++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -159,6 +159,9 @@ const harness = await vi.hoisted(async () => {
-     getVersion: () => '1.0.0',
-     getAppPath: (): string => 'desktop-test-app',
-     setAppLogsPath: vi.fn(),
-+    // AI Shell distribution (D8 identity-isolation) calls app.setName at module
-+    // top level; the upstream harness predates it.
-+    setName: vi.fn(),
-     getPath: vi.fn<(name: string) => string>(),
-     setAboutPanelOptions: vi.fn<(options: Electron.AboutPanelOptionsOptions) => void>(),
-     requestSingleInstanceLock: () => true,
-@@ -1022,6 +1025,39 @@ describe('desktop main startup', () => {
-     expect(harness.menu).not.toHaveBeenCalled()
-   })
- 
-+  it('localizes Linux right-click editing actions after a language switch', async () => {
-+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
-+    await import('../src/main.ts')
-+    await harness.preparing.promise
-+    const window = harness.windows[0]!
-+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
-+    const changed = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.localeChanged)![1]
-+    const editFlags = { canUndo: true, canRedo: false, canCut: true, canCopy: true, canPaste: true, canSelectAll: true }
-+    harness.menu.mockClear()
-+    window.webContents.emit('context-menu', {}, { isEditable: true, selectionText: 'text', editFlags })
-+    // English before the switch: the substitution gate already applies (the
-+    // dictionary is English), unlike darwin where roles stay verbatim.
-+    expect(harness.menu.buildFromTemplate).toHaveBeenLastCalledWith([
-+      { role: 'undo', enabled: true, label: 'Undo', accelerator: '' }, { role: 'redo', enabled: false, label: 'Redo', accelerator: '' },
-+      { type: 'separator', accelerator: '' },
-+      { role: 'cut', enabled: true, label: 'Cut', accelerator: '' }, { role: 'copy', enabled: true, label: 'Copy', accelerator: '' },
-+      { role: 'paste', enabled: true, label: 'Paste', accelerator: '' }, { type: 'separator', accelerator: '' },
-+      { role: 'selectAll', enabled: true, label: 'Select All', accelerator: '' },
-+    ])
-+    // The web client's locale ids are the bare tags ('zh'/'en') — not 'zh-CN'.
-+    changed(event, 'zh')
-+    window.webContents.emit('context-menu', {}, { isEditable: true, selectionText: 'text', editFlags })
-+    expect(harness.menu.buildFromTemplate).toHaveBeenLastCalledWith([
-+      { role: 'undo', enabled: true, label: '撤销', accelerator: '' }, { role: 'redo', enabled: false, label: '重做', accelerator: '' },
-+      { type: 'separator', accelerator: '' },
-+      { role: 'cut', enabled: true, label: '剪切', accelerator: '' }, { role: 'copy', enabled: true, label: '复制', accelerator: '' },
-+      { role: 'paste', enabled: true, label: '粘贴', accelerator: '' }, { type: 'separator', accelerator: '' },
-+      { role: 'selectAll', enabled: true, label: '全选', accelerator: '' },
-+    ])
-+    window.webContents.emit('context-menu', {}, { isEditable: false, selectionText: 'text', editFlags })
-+    expect(harness.menu.buildFromTemplate).toHaveBeenLastCalledWith([{ role: 'copy', enabled: true, label: '复制', accelerator: '' }])
-+  })
-+
-   it('opens message links externally while retaining same-origin application navigation', async () => {
-     await readyForUpdate()
-     const window = harness.windows[0]!
+   const devToolsF12Shortcut: MenuItemConstructorOptions = { role: 'toggleDevTools', visible: false, accelerator: 'F12' }
+   const windowsDevToolsShortcuts: MenuItemConstructorOptions[] = [

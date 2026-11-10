@@ -1,11 +1,11 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index f9021fa4c4..6e9096a2c3 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1236,11 +1236,16 @@ async function main(): Promise<void> {
-     window.show()
+@@ -1339,10 +1339,15 @@ async function main(): Promise<void> {
      window.focus()
    }
-
+ 
 -  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
 +  // AI Shell distribution: register "aishell://" instead of "dsh://" so each
 +  // app owns its own Windows URL-handler registry entry (HKCR\aishell vs
@@ -18,12 +18,12 @@ diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
 -    if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
 +    if (url === 'aishell://open' || url === 'aishell://open/') focusPrimaryWindow()
    })
-
+ 
    app.on('activate', (_event, hasVisibleWindows) => {
-@@ -1345,6 +1352,15 @@ async function main(): Promise<void> {
+@@ -1452,6 +1457,15 @@ async function main(): Promise<void> {
    publishUpdate(updateState)
  }
-
+ 
 +// AI Shell distribution: claim a single-instance lock key distinct from the
 +// official DSH desktop app. Electron's requestSingleInstanceLock keys on
 +// app.name, which defaults to package.json's "name" — identical
@@ -34,5 +34,5 @@ diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
 +// per-bundle CFBundleIdentifier (development-app.ts) for the same reason.
 +app.setName('AI Shell')
  const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
-
+ 
  if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {

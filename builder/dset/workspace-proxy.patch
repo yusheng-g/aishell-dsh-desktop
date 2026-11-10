@@ -1,8 +1,8 @@
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index a56cda5e3a..9b2c19aa5f 100644
+index d751fcc462..7ddb03ec0b 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
-@@ -239,6 +239,9 @@
+@@ -235,6 +235,9 @@
          # deployment values, for example: ['app.internal', ...ctx.webStartup.trustedHosts].
          # The listener's bind IP is accepted separately from this list.
          trustedHosts: !!js ctx.webStartup.trustedHosts
@@ -182,10 +182,10 @@ index 5c8594df6f..342c607b45 100644
    }
  
 diff --git a/packages/client/connection/src/client/index.ts b/packages/client/connection/src/client/index.ts
-index 95d83f59fe..14b58217c3 100644
+index 501b7280ad..87648ba226 100644
 --- a/packages/client/connection/src/client/index.ts
 +++ b/packages/client/connection/src/client/index.ts
-@@ -117,6 +117,8 @@ export interface ClientTransportHooks {
+@@ -123,6 +123,8 @@ export interface ClientTransportHooks {
  interface ClientTransportGlobal {
    __DSH_TRANSPORT__?: ClientTransportHooks
    __DSH_CONNECTION_RECOVERY__?: unknown
@@ -194,7 +194,7 @@ index 95d83f59fe..14b58217c3 100644
  }
  
  /** Browser location fields used to classify loopback authority. */
-@@ -265,7 +267,7 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
+@@ -271,7 +273,7 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
    const handle: ConnectionHandle = {
      interactions,
      openWebSocket: path => openConnectionWebSocket(path, transport?.createWebSocket, transport?.streamBaseUrl),

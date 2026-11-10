@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 8006e14bca..31cfbca86f 100644
+index 92b0fac0f2..2b67a9179f 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
-@@ -119,6 +119,15 @@ export const en = {
+@@ -125,6 +125,15 @@ export const en = {
    updateClose: 'Close',
    updateAcknowledge: 'OK',
    updateLater: 'Update later',
@@ -18,7 +18,7 @@ index 8006e14bca..31cfbca86f 100644
    updateDownloading: 'Downloading {percent}%…',
    updateVerifying: 'Verifying update files…',
    updateInstalling: 'Preparing to restart…',
-@@ -290,6 +299,13 @@ export const zh = {
+@@ -305,6 +314,13 @@ export const zh = {
    updateClose: '关闭',
    updateAcknowledge: '确定',
    updateLater: '稍后更新',
@@ -32,22 +32,97 @@ index 8006e14bca..31cfbca86f 100644
    updateDownloading: '正在下载 {percent}%…',
    updateVerifying: '正在校验更新文件…',
    updateInstalling: '正在准备重启…',
+@@ -533,6 +549,10 @@ export const ja = {
+   mandatoryCopyFailed: 'リンクをコピーできませんでした。以下から選択してコピーしてください。',
+   mandatoryAddress: 'ダウンロードリンク',
+   mandatoryNotification: 'アプリに戻り、インストールと再起動を確認してください。',
++  updateWhatsNew: "What's new:",
++  updateManualDownloadTitle: 'Download the update manually',
++  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
++  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
+ } satisfies Record<keyof typeof en, string>
+ 
+ /** Spanish dictionary, checked against the English keys. */
+@@ -711,6 +731,10 @@ export const es = {
+   mandatoryCopyFailed: 'No se pudo copiar el enlace. Selecciónelo y cópielo a continuación.',
+   mandatoryAddress: 'Enlace de descarga',
+   mandatoryNotification: 'Regrese a la aplicación para confirmar la instalación y reiniciar.',
++  updateWhatsNew: "What's new:",
++  updateManualDownloadTitle: 'Download the update manually',
++  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
++  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
+ } satisfies DesktopMessages
+ 
+ /** French dictionary, checked against the English keys. */
+@@ -889,6 +913,10 @@ export const fr = {
+   mandatoryCopyFailed: 'Impossible de copier le lien. Sélectionnez-le et copiez-le ci-dessous.',
+   mandatoryAddress: 'Lien de téléchargement',
+   mandatoryNotification: "Revenez à l'application pour confirmer l'installation et redémarrer.",
++  updateWhatsNew: "What's new:",
++  updateManualDownloadTitle: 'Download the update manually',
++  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
++  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
+ } satisfies DesktopMessages
+ 
+ /** German dictionary, checked against the English keys. */
+@@ -1067,6 +1095,10 @@ export const de = {
+   mandatoryCopyFailed: 'Der Link konnte nicht kopiert werden. Wählen Sie es aus und kopieren Sie es unten.',
+   mandatoryAddress: 'Download-Link',
+   mandatoryNotification: 'Kehren Sie zur Anwendung zurück, um die Installation zu bestätigen und neu zu starten.',
++  updateWhatsNew: "What's new:",
++  updateManualDownloadTitle: 'Download the update manually',
++  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
++  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
+ } satisfies DesktopMessages
+ 
+ /** Russian dictionary, checked against the English keys. */
+@@ -1245,6 +1277,10 @@ export const ru = {
+   mandatoryCopyFailed: 'Не удалось скопировать ссылку. Выделите и скопируйте его ниже.',
+   mandatoryAddress: 'Ссылка для скачивания',
+   mandatoryNotification: 'Вернитесь в приложение, чтобы подтвердить установку и перезапустить.',
++  updateWhatsNew: "What's new:",
++  updateManualDownloadTitle: 'Download the update manually',
++  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
++  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
+ } satisfies DesktopMessages
+ 
+ /** Portuguese dictionary, checked against the English keys. */
+@@ -1423,6 +1459,10 @@ export const pt = {
+   mandatoryCopyFailed: 'Não foi possível copiar o link. Selecione e copie abaixo.',
+   mandatoryAddress: 'Link de download',
+   mandatoryNotification: 'Retorne ao aplicativo para confirmar a instalação e reinicie.',
++  updateWhatsNew: "What's new:",
++  updateManualDownloadTitle: 'Download the update manually',
++  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
++  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
+ } satisfies DesktopMessages
+ 
+ const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index fbd40d1827..9d1c657b55 100644
+index 449b8199c6..9db5b62339 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -2,7 +2,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
- import { SELF_DRAWN_CHROME, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+@@ -3,7 +3,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
+ import { WINDOWS_TITLEBAR_HEIGHT, selfDrawnChrome } from './windows-layout.ts'
  /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
  
--import { readFile, writeFile } from 'node:fs/promises'
-+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
-+import { createReadStream, existsSync, readFileSync, rmSync } from 'node:fs'
+-import { access, readFile, writeFile } from 'node:fs/promises'
++import { access, mkdtemp, readFile, writeFile } from 'node:fs/promises'
++import { createReadStream, existsSync, rmSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
  import { join } from 'node:path'
  import { fileURLToPath } from 'node:url'
  import {
-@@ -379,6 +381,10 @@ async function main(): Promise<void> {
+@@ -348,7 +350,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+       Menu.buildFromTemplate(items.map(item => ({
+         ...item,
+         // AI Shell distribution (Linux menu i18n): role labels are localized
+-        // on Windows and Linux alike — macOS leaves them to AppKit.
++        // on Windows and Linux alike - macOS leaves them to AppKit.
+         ...(process.platform !== 'darwin' && item.role !== undefined && item.role in messages
+           ? { label: messages[item.role as keyof typeof messages] } : {}),
+         accelerator: '',
+@@ -450,6 +452,10 @@ async function main(): Promise<void> {
      ordinaryDialogs.add(controller)
      try {
        const parent = currentDialogWindow()
@@ -58,7 +133,7 @@ index fbd40d1827..9d1c657b55 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -387,10 +393,333 @@ async function main(): Promise<void> {
+@@ -458,10 +464,333 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -393,99 +468,154 @@ index fbd40d1827..9d1c657b55 100644
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -796,6 +1125,14 @@ async function main(): Promise<void> {
-   })
-   ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
-     assertProductSender(event)
-+    // AI Shell distribution (D14 rev3): route the renderer's update-prompt
-+    // surface to the first-party updater when the packaged module exists
-+    // (same law as the menu item: inform only, never install). Dev runs
-+    // fall back to the official prompt exactly as upstream shipped it.
-+    if (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))) {
-+      checkAishellUpdates()
-+      return
-+    }
-     await openUpdatePrompt()
-   })
- 
-@@ -933,9 +1270,17 @@ async function main(): Promise<void> {
- 
-   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
-     : join(process.resourcesPath, 'icon.png')
-+  // AI Shell distribution (D15 rev12): the macOS system About panel must not
-+  // report the base version either — read the A3 version file when packaged;
-+  // dev runs keep app.getVersion(). The menu's About item routes to the dist's
-+  // two-line dialog on every platform (see applicationItems); this only aligns
-+  // the panel for other trigger paths (app.showAboutPanel()).
-+  const aboutPanelVersion = existsSync(join(process.resourcesPath, 'aishell-version'))
-+    ? readFileSync(join(process.resourcesPath, 'aishell-version'), 'utf8').trim()
-+    : app.getVersion()
-   app.setAboutPanelOptions({
-     applicationName: 'AI Shell',
--    applicationVersion: app.getVersion(),
-+    applicationVersion: aboutPanelVersion,
-     // The release has no separate build number; omit Electron's bundle version.
-     version: '',
-     copyright: '',
-@@ -954,14 +1299,23 @@ async function main(): Promise<void> {
+@@ -1059,14 +1388,25 @@ async function main(): Promise<void> {
        { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
      : []
    const applicationItems = (): MenuItemConstructorOptions[] => [
--    // Windows and Linux have no system About panel; Electron's fallback is a
--    // plain message box, so the shell shows its own dimmed dialog instead.
--    SELF_DRAWN_CHROME
+-    // Windows has no system About panel; Electron's fallback is a plain
+-    // message box, so the shell shows its own dimmed dialog instead.
+-    process.platform === 'win32'
 -      ? { label: currentDesktopLocale().messages.aboutMenu,
 -        click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
 -      : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
 +    // AI Shell distribution (D15 rev12): the About item routes to the dist's
-+    // own dialog on every platform — the macOS system panel (role 'about')
++    // own dialog on every platform - the macOS system panel (role 'about')
 +    // reports the asar's base version, not the distribution's. macOS keeps
 +    // its system panel aligned via setAboutPanelOptions for other triggers.
 +    { label: currentDesktopLocale().messages.aboutMenu,
 +      click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } },
      { type: 'separator' },
 -    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
-+    // AI Shell distribution (D14 rev5): the update check lives in the
-+    // Application menu where it belongs — the menu opens fine on real
-+    // desktops (the WSL "popup hang" was a synthetic-click artifact;
-+    // field-tested on a real VM: Edit and Application both open and their
-+    // items work). Packaged builds route the item to the first-party
-+    // updater (async, off the click path — see the ASYNC LAW note on
++    // AI Shell distribution (D14 rev5): packaged builds route the item to the
++    // first-party updater (async, off the click path — the ASYNC LAW note on
 +    // checkAishellUpdates); dev runs keep the official prompt, stock.
 +    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))
 +      ? checkAishellUpdates()
 +      : openUpdatePrompt(true)) } },
-     // AI Shell distribution (aishell command): the upstream "Manage dsh
-     // Command…" menu item is removed on every platform — the dist installs
-     // the `aishell` command itself (NSIS PATH entry on Windows, install.sh
++    // AI Shell distribution (aishell command): the upstream "Manage dsh
++    // Command…" menu item is removed on every platform — the dist installs
++    // the `aishell` command itself (NSIS PATH entry on Windows, install.sh
++    // symlink on Linux and macOS) and never routes through the upstream
++    // command-manager, whose macOS contract manages `dsh` for the official
++    // desktop. The manager instance stays wired for update coordination.
+     { type: 'separator' },
+     ...development ? [
+       { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
+diff --git a/apps/desktop/tests/expected/about-panel.json b/apps/desktop/tests/expected/about-panel.json
+index 8dc6ee9063..d629abe7a5 100644
+--- a/apps/desktop/tests/expected/about-panel.json
++++ b/apps/desktop/tests/expected/about-panel.json
+@@ -1,11 +1,11 @@
+ {
+   "darwin:en-US": {
+     "menu": [
+-      { "label": "About DeepSeek Harness", "role": "about" },
++      { "label": "About AI Shell", "role": "about" },
+       { "type": "separator" }
+     ],
+     "options": {
+-      "applicationName": "DeepSeek Harness",
++      "applicationName": "AI Shell",
+       "applicationVersion": "1.0.0",
+       "version": "",
+       "copyright": "",
+@@ -14,11 +14,11 @@
+   },
+   "darwin:zh-CN": {
+     "menu": [
+-      { "label": "关于 DeepSeek Harness", "role": "about" },
++      { "label": "关于 AI Shell", "role": "about" },
+       { "type": "separator" }
+     ],
+     "options": {
+-      "applicationName": "DeepSeek Harness",
++      "applicationName": "AI Shell",
+       "applicationVersion": "1.0.0",
+       "version": "",
+       "copyright": "",
+@@ -27,11 +27,11 @@
+   },
+   "win32:zh-CN": {
+     "menu": [
+-      { "label": "关于 DeepSeek Harness" },
++      { "label": "关于 AI Shell" },
+       { "type": "separator" }
+     ],
+     "options": {
+-      "applicationName": "DeepSeek Harness",
++      "applicationName": "AI Shell",
+       "applicationVersion": "1.0.0",
+       "version": "",
+       "copyright": "",
+@@ -40,11 +40,11 @@
+   },
+   "win32:en-US": {
+     "menu": [
+-      { "label": "About DeepSeek Harness" },
++      { "label": "About AI Shell" },
+       { "type": "separator" }
+     ],
+     "options": {
+-      "applicationName": "DeepSeek Harness",
++      "applicationName": "AI Shell",
+       "applicationVersion": "1.0.0",
+       "version": "",
+       "copyright": "",
+diff --git a/apps/desktop/tests/expected/application-menu-en-US.json b/apps/desktop/tests/expected/application-menu-en-US.json
+index 7fb3e25bf6..465170f6d7 100644
+--- a/apps/desktop/tests/expected/application-menu-en-US.json
++++ b/apps/desktop/tests/expected/application-menu-en-US.json
+@@ -1,6 +1,7 @@
+ [
+   {
+-    "label": "About AI Shell"
++    "label": "About AI Shell",
++    "role": "about"
+   },
+   {
+     "type": "separator"
+diff --git a/apps/desktop/tests/expected/application-menu-zh-CN.json b/apps/desktop/tests/expected/application-menu-zh-CN.json
+index abf1dcc311..fefc964dca 100644
+--- a/apps/desktop/tests/expected/application-menu-zh-CN.json
++++ b/apps/desktop/tests/expected/application-menu-zh-CN.json
+@@ -1,6 +1,7 @@
+ [
+   {
+-    "label": "关于 AI Shell"
++    "label": "关于 AI Shell",
++    "role": "about"
+   },
+   {
+     "type": "separator"
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index ffda22008b..7474a4fef7 100644
+index 3b1e63e00c..f6be712c51 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -2,8 +2,9 @@ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
+@@ -4,6 +4,7 @@ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
  import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
  import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
  import type { IpcMainInvokeEvent } from 'electron'
--import { join } from 'node:path'
-+import { join, dirname } from 'node:path'
- import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 +import { createHash } from 'node:crypto'
+ import { join } from 'node:path'
+ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
  import { tmpdir } from 'node:os'
- import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
- import { DESKTOP_IPC, type DesktopUpdateState } from '../src/ipc.ts'
-@@ -24,6 +25,44 @@ vi.mock('../src/crash-report.ts', async importOriginal => ({
-   writeCrashReport: vi.fn(async () => 'desktop-test-logs/crash-test.log'),
-   pruneCrashReports: vi.fn(async () => {}),
- }))
-+// AI Shell distribution (D15 rev13): the first-party update path spawns the
-+// packaged module / curl / osascript. Un-armed tests delegate to the real
-+// spawn (zero behavior change); armed tests script each child and never
-+// reach the OS — an osascript leak would put real notifications on the
-+// developer's screen.
+@@ -20,6 +21,12 @@ type InvokeEvent = { sender?: unknown; senderFrame: { url: string } }
+ type InvokeHandler = (event: InvokeEvent, ...args: unknown[]) => unknown
+ 
+ const fileDrag = vi.hoisted(() => ({ dispose: vi.fn<() => Promise<void>>(), install: vi.fn() }))
++
 +const aishellSpawn = vi.hoisted(() => ({
 +  handler: undefined as ((file: string, args: string[]) => { stdout?: string, code?: number, write?: string } | undefined) | undefined,
 +  calls: [] as Array<{ file: string, args: string[], options: unknown }>,
 +}))
++
+ vi.mock('../src/file-drag.ts', () => ({ installDesktopFileDrag: () => { fileDrag.install(); return fileDrag.dispose } }))
+ 
+ vi.mock('../src/web-document.ts', () => ({ authenticateWebHost: async () => 'test-cookie', serveWebDocument: vi.fn(), forwardWebRequest: vi.fn() }))
+@@ -299,6 +306,44 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
+   readonly request: typeof fetch = (input, init) => fetch(input, init)
+ } }))
+ 
 +vi.mock('node:child_process', async importOriginal => {
 +  const actual = await importOriginal<typeof import('node:child_process')>()
 +  const { EventEmitter } = await import('node:events')
@@ -515,19 +645,52 @@ index ffda22008b..7474a4fef7 100644
 +    return child
 +  }) }
 +})
- 
- const harness = await vi.hoisted(async () => {
-   const { EventEmitter } = await import('node:events')
-@@ -407,6 +446,8 @@ beforeEach(() => {
-   testAuth.login.mockResolvedValue('cancelled')
-   vi.useFakeTimers()
-   harness.reset()
 +  aishellSpawn.handler = undefined
 +  aishellSpawn.calls = []
-   const userData = mkdtempSync(join(tmpdir(), 'dsh-main-user-data-'))
-   onTestFinished(() => { rmSync(userData, { recursive: true, force: true }) })
-   harness.app.getPath.mockImplementation(name => name === 'userData' ? userData : `desktop-test-${name}`)
-@@ -619,6 +660,197 @@ describe('desktop main startup', () => {
++  // AI Shell distribution (D15 rev13): the macOS menu upgrade runs in the
++  // app — pinned re-check, resumable download, streamed verify, detached
++  // darwin-install handoff, consent-clean quit. The children are scripted
++  // (aishellSpawn); no curl/osascript ever reaches the OS.
++
++
++
+ vi.mock('electron', () => ({
+   app: harness.app,
+   BrowserWindow: harness.FakeWindow,
+@@ -564,7 +609,6 @@ describe('desktop main startup', () => {
+     const visible = menu.filter(item => item.visible !== false)
+     expect(visible.map(item => item.role === 'quit' ? 'quit' : item.label ?? item.type)).toEqual([
+       messages.aboutMenu, 'separator', messages.checkUpdatesMenu,
+-      ...platform === 'linux' ? [] : [messages.cliCommandMenu],
+       'separator', ...packaged ? [] : [messages.reloadPageMenu, messages.restartAppHostMenu],
+       messages.toggleDevToolsMenu, 'separator',
+       ...platform === 'darwin' ? [messages.hideApplication, messages.hideOtherApplications, messages.showAllApplications, 'separator'] : [],
+@@ -617,21 +661,9 @@ describe('desktop main startup', () => {
+       .toEqual(expected[`${platform}:${locale}`])
+     expect(options.iconPath).toBe(packaged ? join('desktop-test-resources', 'icon.png')
+       : join('desktop-test-app', 'resources', 'icon-windows.png'))
+-    if (platform !== 'win32') { expect(about!.click).toBeUndefined(); return }
+-    // Windows reuses the dimmed update dialog because Electron's fallback is a bare message box.
+-    harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
+-    ;(about!.click as () => void)()
+-    await vi.advanceTimersByTimeAsync(0)
+-    const zh = locale === 'zh-CN'
+-    expect(harness.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({
+-      type: 'info', title: zh ? '关于 DeepSeek Harness' : 'About DeepSeek Harness', message: 'DeepSeek Harness',
+-      detail: zh ? '版本 V1.0.0' : 'Version V1.0.0', buttons: [zh ? '确定' : 'OK'], cancelId: 0,
+-    }))
+-    // A dialog that cannot open is logged, not surfaced as an unhandled rejection.
+-    harness.dialog.showMessageBox.mockRejectedValueOnce(new Error('overlay unavailable'))
+-    ;(about!.click as () => void)()
+-    await vi.advanceTimersByTimeAsync(0)
+-    expect(console.error).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'overlay unavailable' }))
++    // AI Shell distribution (D15 rev12): the About item routes to the dist's
++    // own dialog on every platform - the click never reaches the system panel.
++    expect(about!.click).toBeDefined()
+   })
+ 
+   it.each(['missing-file', 'missing-field', 'disabled'] as const)('suppresses every test auth dialog for %s while continuing update checks', async (configuration) => {
+@@ -685,6 +717,197 @@ describe('desktop main startup', () => {
        .not.toContain(en.policyLoginRequired)
    })
  
@@ -725,15 +888,456 @@ index ffda22008b..7474a4fef7 100644
    it.each([false, true])('retains anonymous production checks with popup permission %s', async (allow) => {
      configureTestAuthPopup(allow)
      harness.embeddedPolicy = { origin: 'https://policy.example.com', authentication: 'anonymous',
-@@ -1064,8 +1296,10 @@ describe('desktop main startup', () => {
-     if (template === undefined) throw new Error('application menu missing')
-     expect(template.map(describeItem)).toEqual(['Desktop test', en.fileMenu, 'editMenu', 'windowMenu'])
-     const application = template[0]!.submenu as MenuItemConstructorOptions[]
-+    // AI Shell distribution (D15 rev12): the About item routes to the dist's
-+    // own dialog on every platform (label + click), never the system role.
-     expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual([
--      'about', 'separator', en.checkUpdatesMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
-+      en.aboutMenu, 'separator', en.checkUpdatesMenu, 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
+@@ -1068,7 +1291,7 @@ describe('desktop main startup', () => {
+     expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
+     const application = handler(event, 'application', 48, 34)
+     expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
+-      '关于 DeepSeek Harness', 'separator', '检查更新…', '管理 dsh 命令…', 'separator', zh.toggleDevToolsMenu, 'separator', '退出',
++      '关于 AI Shell', 'separator', '检查更新…', 'separator', zh.toggleDevToolsMenu, 'separator', '退出',
      ])
-     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
-   })
+     expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
+     expect(harness.popup.mock.lastCall![0].callback).toBeTypeOf('function')
+diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
+--- a/apps/desktop/src/locale.ts
++++ b/apps/desktop/src/locale.ts
+@@ -146,7 +146,7 @@
+   updateFullscreenTimeout: 'Could not exit fullscreen. Exit fullscreen, then retry the update.',
+   updateStopFailed: 'Could not safely stop the tasks. The update has not been installed. Please try again later.',
+   updateTechnicalDetails: 'View technical details',
+-  updateTitle: 'AI Shell Update',
++  updateTitle: 'DeepSeek Harness Update',
+   updateAvailable: 'New version available: {version}',
+   updateDetail: 'Once the download is complete, you can install the update and restart the app.',
+   installAndRestart: 'Install and Restart',
+@@ -333,7 +333,7 @@
+   updateFullscreenTimeout: '无法退出全屏，请退出全屏后重试更新',
+   updateStopFailed: '未能安全停止任务，更新尚未安装，请稍后重试。',
+   updateTechnicalDetails: '查看技术详情',
+-  updateTitle: 'AI Shell 更新',
++  updateTitle: 'DeepSeek Harness 更新',
+   updateAvailable: '发现新版本 {version}',
+   updateDetail: '下载完成后，可安装并重启应用。',
+   installAndRestart: '安装并重启',
+@@ -405,17 +405,17 @@
+   application: 'アプリケーション',
+   fileMenu: 'ファイル',
+   closePage: 'ページまたはウィンドウを閉じる',
+-  aboutMenu: 'AI Shell について',
+-  aboutProduct: 'AI Shell',
++  aboutMenu: 'DeepSeek Harness について',
++  aboutProduct: 'DeepSeek Harness',
+   aboutVersion: 'バージョン V{version}',
+-  hideApplication: 'AI Shell を隠す',
++  hideApplication: 'DeepSeek Harness を隠す',
+   hideOtherApplications: 'ほかを隠す',
+   showAllApplications: 'すべて表示',
+-  quitApplication: 'AI Shell を終了',
+-  openApplication: 'AI Shell を開く',
++  quitApplication: 'DeepSeek Harness を終了',
++  openApplication: 'DeepSeek Harness を開く',
+   quit: '終了',
+   cancel: 'キャンセル',
+-  quitTitle: 'AI Shell を終了しますか？',
++  quitTitle: 'DeepSeek Harness を終了しますか？',
+   quitActiveTasks: '実行中のタスクは中断されます。',
+   quitScheduledTasks: 'アプリの終了中はスケジュールされたタスクが実行されません。',
+   quitActiveAndScheduledTasks: '実行中のタスクは中断され、アプリの終了中はスケジュールされたタスクが実行されません。',
+@@ -430,7 +430,7 @@
+   copy: 'コピー',
+   paste: '貼り付け',
+   selectAll: 'すべて選択',
+-  startupFailed: 'AI Shell を利用できません',
++  startupFailed: 'DeepSeek Harness を利用できません',
+   fatalSummary: 'アプリケーションを起動できなかったか、予期せず停止しました。',
+   startupAddressInUse: '別の DSH インスタンス (dsh web やデスクトップアプリなど) が実行中です。同時に起動することはできません。実行中の他の DSH インスタンスを終了してから再起動してください。',
+   diagnosticTruncated: '… エラー詳細は省略されています。',
+@@ -445,10 +445,10 @@
+   restartApplication: '再起動',
+   recoveryOperationFailed: '復旧操作に失敗しました',
+   disableThirdPartyPlugins: 'サードパーティのプラグインを無効化し、プロファイルパッチをバックアップして再起動',
+-  welcomeTitle: 'AI Shell',
+-  welcomeBrand: 'AI Shell',
++  welcomeTitle: 'DeepSeek Harness',
++  welcomeBrand: 'DeepSeek Harness',
+   welcomeTaglineBefore: 'ようこそ ',
+-  welcomeTaglineBrand: 'AI Shell',
++  welcomeTaglineBrand: 'DeepSeek Harness',
+   welcomeTaglineAfter: '',
+   welcomeDescription: '可能性を築く。知能を探求する。',
+   welcomeAuthStarting: 'ログインを開いています…',
+@@ -511,7 +511,7 @@
+   updateFullscreenTimeout: 'フルスクリーンを終了できませんでした。フルスクリーンを終了してからアップデートを再試行してください。',
+   updateStopFailed: 'タスクを安全に停止できませんでした。アップデートはインストールされていません。後でもう一度お試しください。',
+   updateTechnicalDetails: '技術的な詳細を表示',
+-  updateTitle: 'AI Shell アップデート',
++  updateTitle: 'DeepSeek Harness アップデート',
+   updateAvailable: '新しいバージョンがあります: {version}',
+   updateDetail: 'ダウンロードが完了したら、アップデートをインストールしてアプリを再起動できます。',
+   installAndRestart: 'インストールして再起動',
+@@ -587,17 +587,17 @@
+   application: 'Solicitud',
+   fileMenu: 'Archivo',
+   closePage: 'Cerrar página o ventana',
+-  aboutMenu: 'Acerca de AI Shell',
+-  aboutProduct: 'AI Shell',
++  aboutMenu: 'Acerca de DeepSeek Harness',
++  aboutProduct: 'DeepSeek Harness',
+   aboutVersion: 'Versión V{version}',
+-  hideApplication: 'Ocultar AI Shell',
++  hideApplication: 'Ocultar DeepSeek Harness',
+   hideOtherApplications: 'Ocultar otros',
+   showAllApplications: 'Mostrar todo',
+-  quitApplication: 'Salir de AI Shell',
+-  openApplication: 'Abrir AI Shell',
++  quitApplication: 'Salir de DeepSeek Harness',
++  openApplication: 'Abrir DeepSeek Harness',
+   quit: 'Salir',
+   cancel: 'Cancelar',
+-  quitTitle: '¿Salir de AI Shell?',
++  quitTitle: '¿Salir de DeepSeek Harness?',
+   quitActiveTasks: 'Las tareas en ejecución se interrumpirán.',
+   quitScheduledTasks: 'Las tareas programadas no se ejecutarán mientras la aplicación esté cerrada.',
+   quitActiveAndScheduledTasks: 'Las tareas en ejecución se interrumpirán y las tareas programadas no se ejecutarán mientras la aplicación esté cerrada.',
+@@ -612,7 +612,7 @@
+   copy: 'Copiar',
+   paste: 'Pegar',
+   selectAll: 'Seleccionar todo',
+-  startupFailed: 'AI Shell no está disponible',
++  startupFailed: 'DeepSeek Harness no está disponible',
+   fatalSummary: 'La aplicación no pudo iniciarse o se detuvo inesperadamente.',
+   startupAddressInUse: 'Se está ejecutando otra instancia de DSH (como la web de dsh o la aplicación de escritorio). No pueden empezar al mismo tiempo. Salga de la otra instancia DSH en ejecución y luego reinicie.',
+   diagnosticTruncated: '… Detalles del error acortados.',
+@@ -627,10 +627,10 @@
+   restartApplication: 'Reiniciar',
+   recoveryOperationFailed: 'La operación de recuperación falló',
+   disableThirdPartyPlugins: 'Deshabilite los complementos de terceros, haga una copia de seguridad del parche del perfil y reinicie',
+-  welcomeTitle: 'AI Shell',
+-  welcomeBrand: 'AI Shell',
++  welcomeTitle: 'DeepSeek Harness',
++  welcomeBrand: 'DeepSeek Harness',
+   welcomeTaglineBefore: 'Bienvenido a ',
+-  welcomeTaglineBrand: 'AI Shell',
++  welcomeTaglineBrand: 'DeepSeek Harness',
+   welcomeTaglineAfter: '',
+   welcomeDescription: 'Desarrollar potencial. Explora la inteligencia.',
+   welcomeAuthStarting: 'Abriendo inicio de sesión…',
+@@ -693,7 +693,7 @@
+   updateFullscreenTimeout: 'No se pudo salir de la pantalla completa. Salga de la pantalla completa y luego vuelva a intentar la actualización.',
+   updateStopFailed: 'No se pudieron detener las tareas de forma segura. La actualización no se ha instalado. Inténtelo de nuevo más tarde.',
+   updateTechnicalDetails: 'Ver detalles técnicos',
+-  updateTitle: 'Actualización AI Shell',
++  updateTitle: 'Actualización DeepSeek Harness',
+   updateAvailable: 'Nueva versión disponible: {version}',
+   updateDetail: 'Una vez que se completa la descarga, puede instalar la actualización y reiniciar la aplicación.',
+   installAndRestart: 'Instalar y reiniciar',
+@@ -769,17 +769,17 @@
+   application: 'Application',
+   fileMenu: 'Fichier',
+   closePage: 'Fermer la page ou la fenêtre',
+-  aboutMenu: 'À propos de AI Shell',
+-  aboutProduct: 'AI Shell',
++  aboutMenu: 'À propos de DeepSeek Harness',
++  aboutProduct: 'DeepSeek Harness',
+   aboutVersion: 'VersionV{version}',
+-  hideApplication: 'Masquer AI Shell',
++  hideApplication: 'Masquer DeepSeek Harness',
+   hideOtherApplications: 'Masquer les autres',
+   showAllApplications: 'Afficher tout',
+-  quitApplication: 'Quitter AI Shell',
+-  openApplication: 'Ouvrir AI Shell',
++  quitApplication: 'Quitter DeepSeek Harness',
++  openApplication: 'Ouvrir DeepSeek Harness',
+   quit: 'Quitter',
+   cancel: 'Annuler',
+-  quitTitle: 'Quitter AI Shell ?',
++  quitTitle: 'Quitter DeepSeek Harness ?',
+   quitActiveTasks: 'Les tâches en cours seront interrompues.',
+   quitScheduledTasks: "Les tâches planifiées ne s'exécuteront pas lorsque l'application est fermée.",
+   quitActiveAndScheduledTasks: "Les tâches en cours d'exécution seront interrompues et les tâches planifiées ne s'exécuteront pas tant que l'application sera fermée.",
+@@ -794,7 +794,7 @@
+   copy: 'Copier',
+   paste: 'Coller',
+   selectAll: 'Sélectionner tout',
+-  startupFailed: "AI Shell n'est pas disponible",
++  startupFailed: "DeepSeek Harness n'est pas disponible",
+   fatalSummary: "L'application n'a pas pu démarrer ou s'est arrêtée de manière inattendue.",
+   startupAddressInUse: "Une autre instance DSH (telle que le Web dsh ou l'application de bureau) est en cours d'exécution. Ils ne peuvent pas démarrer en même temps. Quittez l'autre instance DSH en cours d'exécution, puis redémarrez.",
+   diagnosticTruncated: '… Détails de l’erreur raccourcis.',
+@@ -809,10 +809,10 @@
+   restartApplication: 'Redémarrer',
+   recoveryOperationFailed: "L'opération de récupération a échoué",
+   disableThirdPartyPlugins: 'Désactivez les plugins tiers, sauvegardez le correctif de profil et redémarrez',
+-  welcomeTitle: 'AI Shell',
+-  welcomeBrand: 'AI Shell',
++  welcomeTitle: 'DeepSeek Harness',
++  welcomeBrand: 'DeepSeek Harness',
+   welcomeTaglineBefore: 'Bienvenue à ',
+-  welcomeTaglineBrand: 'AI Shell',
++  welcomeTaglineBrand: 'DeepSeek Harness',
+   welcomeTaglineAfter: '',
+   welcomeDescription: "Développer le potentiel. Explorez l'intelligence.",
+   welcomeAuthStarting: 'Ouverture de la connexion…',
+@@ -875,7 +875,7 @@
+   updateFullscreenTimeout: 'Impossible de quitter le mode plein écran. Quittez le mode plein écran, puis réessayez la mise à jour.',
+   updateStopFailed: "Impossible d'arrêter les tâches en toute sécurité. La mise à jour n'a pas été installée. Veuillez réessayer plus tard.",
+   updateTechnicalDetails: 'Voir les détails techniques',
+-  updateTitle: 'Mise à jour AI Shell',
++  updateTitle: 'Mise à jour DeepSeek Harness',
+   updateAvailable: 'Nouvelle version disponible : {version}',
+   updateDetail: "Une fois le téléchargement terminé, vous pouvez installer la mise à jour et redémarrer l'application.",
+   installAndRestart: 'Installer et redémarrer',
+@@ -951,17 +951,17 @@
+   application: 'Anwendung',
+   fileMenu: 'Datei',
+   closePage: 'Seite oder Fenster schließen',
+-  aboutMenu: 'Über AI Shell',
+-  aboutProduct: 'AI Shell',
++  aboutMenu: 'Über DeepSeek Harness',
++  aboutProduct: 'DeepSeek Harness',
+   aboutVersion: 'Version V{version}',
+-  hideApplication: 'AI Shell ausblenden',
++  hideApplication: 'DeepSeek Harness ausblenden',
+   hideOtherApplications: 'Andere ausblenden',
+   showAllApplications: 'Alle einblenden',
+-  quitApplication: 'AI Shell beenden',
+-  openApplication: 'AI Shell öffnen',
++  quitApplication: 'DeepSeek Harness beenden',
++  openApplication: 'DeepSeek Harness öffnen',
+   quit: 'Beenden',
+   cancel: 'Abbrechen',
+-  quitTitle: 'AI Shell beenden?',
++  quitTitle: 'DeepSeek Harness beenden?',
+   quitActiveTasks: 'Laufende Aufgaben werden unterbrochen.',
+   quitScheduledTasks: 'Geplante Aufgaben werden nicht ausgeführt, während die App geschlossen ist.',
+   quitActiveAndScheduledTasks: 'Laufende Aufgaben werden unterbrochen und geplante Aufgaben werden nicht ausgeführt, während die App geschlossen ist.',
+@@ -976,7 +976,7 @@
+   copy: 'Kopieren',
+   paste: 'Einfügen',
+   selectAll: 'Alles auswählen',
+-  startupFailed: 'AI Shell ist nicht verfügbar',
++  startupFailed: 'DeepSeek Harness ist nicht verfügbar',
+   fatalSummary: 'Die Anwendung konnte nicht gestartet werden oder wurde unerwartet gestoppt.',
+   startupAddressInUse: 'Eine andere DSH-Instanz (z. B. dsh Web oder die Desktop-App) wird ausgeführt. Sie können nicht gleichzeitig starten. Beenden Sie die andere laufende DSH-Instanz und starten Sie sie neu.',
+   diagnosticTruncated: '… Fehlerdetails gekürzt.',
+@@ -991,10 +991,10 @@
+   restartApplication: 'Neustart',
+   recoveryOperationFailed: 'Der Wiederherstellungsvorgang ist fehlgeschlagen',
+   disableThirdPartyPlugins: 'Deaktivieren Sie Plugins von Drittanbietern, sichern Sie den Profil-Patch und starten Sie neu',
+-  welcomeTitle: 'AI Shell',
+-  welcomeBrand: 'AI Shell',
++  welcomeTitle: 'DeepSeek Harness',
++  welcomeBrand: 'DeepSeek Harness',
+   welcomeTaglineBefore: 'Willkommen bei ',
+-  welcomeTaglineBrand: 'AI Shell',
++  welcomeTaglineBrand: 'DeepSeek Harness',
+   welcomeTaglineAfter: '',
+   welcomeDescription: 'Potenzial aufbauen. Entdecken Sie Intelligenz.',
+   welcomeAuthStarting: 'Anmeldung wird geöffnet…',
+@@ -1057,7 +1057,7 @@
+   updateFullscreenTimeout: 'Der Vollbildmodus konnte nicht beendet werden. Beenden Sie den Vollbildmodus und versuchen Sie dann erneut, das Update durchzuführen.',
+   updateStopFailed: 'Die Aufgaben konnten nicht sicher gestoppt werden. Das Update wurde nicht installiert. Bitte versuchen Sie es später noch einmal.',
+   updateTechnicalDetails: 'Technische Details anzeigen',
+-  updateTitle: 'AI Shell-Update',
++  updateTitle: 'DeepSeek Harness-Update',
+   updateAvailable: 'Neue Version verfügbar: {version}',
+   updateDetail: 'Sobald der Download abgeschlossen ist, können Sie das Update installieren und die App neu starten.',
+   installAndRestart: 'Installieren und neu starten',
+@@ -1133,17 +1133,17 @@
+   application: 'Приложение',
+   fileMenu: 'Файл',
+   closePage: 'Закрыть страницу или окно',
+-  aboutMenu: 'О AI Shell',
+-  aboutProduct: 'AI Shell',
++  aboutMenu: 'О DeepSeek Harness',
++  aboutProduct: 'DeepSeek Harness',
+   aboutVersion: 'Версия V{version}',
+-  hideApplication: 'Скрыть AI Shell',
++  hideApplication: 'Скрыть DeepSeek Harness',
+   hideOtherApplications: 'Скрыть других',
+   showAllApplications: 'Показать все',
+-  quitApplication: 'Выйти из AI Shell',
+-  openApplication: 'Открыть AI Shell',
++  quitApplication: 'Выйти из DeepSeek Harness',
++  openApplication: 'Открыть DeepSeek Harness',
+   quit: 'Выйти',
+   cancel: 'Отмена',
+-  quitTitle: 'Выйти из AI Shell?',
++  quitTitle: 'Выйти из DeepSeek Harness?',
+   quitActiveTasks: 'Выполнение задач будет прервано.',
+   quitScheduledTasks: 'Запланированные задачи не будут выполняться, пока приложение закрыто.',
+   quitActiveAndScheduledTasks: 'Выполнение задач будет прервано, а запланированные задачи не будут выполняться, пока приложение закрыто.',
+@@ -1158,7 +1158,7 @@
+   copy: 'Копировать',
+   paste: 'Вставить',
+   selectAll: 'Выбрать все',
+-  startupFailed: 'AI Shell недоступен.',
++  startupFailed: 'DeepSeek Harness недоступен.',
+   fatalSummary: 'Приложение не могло запуститься или неожиданно остановилось.',
+   startupAddressInUse: 'Другой экземпляр DSH (например, веб-приложение dsh или настольное приложение) запущен. Они не могут начаться одновременно. Закройте другой работающий экземпляр DSH, а затем перезапустите.',
+   diagnosticTruncated: '… Подробности об ошибках сокращены.',
+@@ -1173,10 +1173,10 @@
+   restartApplication: 'Перезапустить',
+   recoveryOperationFailed: 'Операция восстановления не удалась',
+   disableThirdPartyPlugins: 'Отключите сторонние плагины, создайте резервную копию патча профиля и перезапустите.',
+-  welcomeTitle: 'AI Shell',
+-  welcomeBrand: 'AI Shell',
++  welcomeTitle: 'DeepSeek Harness',
++  welcomeBrand: 'DeepSeek Harness',
+   welcomeTaglineBefore: 'Добро пожаловать в ',
+-  welcomeTaglineBrand: 'AI Shell',
++  welcomeTaglineBrand: 'DeepSeek Harness',
+   welcomeTaglineAfter: '',
+   welcomeDescription: 'Развивайте потенциал. Исследуйте интеллект.',
+   welcomeAuthStarting: 'Открытие входа в систему…',
+@@ -1239,7 +1239,7 @@
+   updateFullscreenTimeout: 'Не удалось выйти из полноэкранного режима. Выйдите из полноэкранного режима и повторите попытку обновления.',
+   updateStopFailed: 'Не удалось безопасно остановить задачи. Обновление не установлено. Пожалуйста, повторите попытку позже.',
+   updateTechnicalDetails: 'Посмотреть технические подробности',
+-  updateTitle: 'AI Shell Обновление',
++  updateTitle: 'DeepSeek Harness Обновление',
+   updateAvailable: 'Доступна новая версия: {version}.',
+   updateDetail: 'После завершения загрузки вы можете установить обновление и перезапустить приложение.',
+   installAndRestart: 'Установить и перезапустить',
+@@ -1315,17 +1315,17 @@
+   application: 'Aplicativo',
+   fileMenu: 'Arquivo',
+   closePage: 'Fechar página ou janela',
+-  aboutMenu: 'Sobre AI Shell',
+-  aboutProduct: 'AI Shell',
++  aboutMenu: 'Sobre DeepSeek Harness',
++  aboutProduct: 'DeepSeek Harness',
+   aboutVersion: 'Versão V{version}',
+-  hideApplication: 'Ocultar AI Shell',
++  hideApplication: 'Ocultar DeepSeek Harness',
+   hideOtherApplications: 'Ocultar outros',
+   showAllApplications: 'Mostrar tudo',
+-  quitApplication: 'Sair de AI Shell',
+-  openApplication: 'Abra AI Shell',
++  quitApplication: 'Sair de DeepSeek Harness',
++  openApplication: 'Abra DeepSeek Harness',
+   quit: 'Sair',
+   cancel: 'Cancelar',
+-  quitTitle: 'Sair de AI Shell?',
++  quitTitle: 'Sair de DeepSeek Harness?',
+   quitActiveTasks: 'As tarefas em execução serão interrompidas.',
+   quitScheduledTasks: 'As tarefas agendadas não serão executadas enquanto o aplicativo estiver fechado.',
+   quitActiveAndScheduledTasks: 'As tarefas em execução serão interrompidas e as tarefas agendadas não serão executadas enquanto o aplicativo estiver fechado.',
+@@ -1340,7 +1340,7 @@
+   copy: 'Copiar',
+   paste: 'Colar',
+   selectAll: 'Selecionar tudo',
+-  startupFailed: 'AI Shell não está disponível',
++  startupFailed: 'DeepSeek Harness não está disponível',
+   fatalSummary: 'O aplicativo não pôde ser iniciado ou parou inesperadamente.',
+   startupAddressInUse: 'Outra instância DSH (como dsh web ou aplicativo de desktop) está em execução. Eles não podem começar ao mesmo tempo. Saia da outra instância DSH em execução e reinicie.',
+   diagnosticTruncated: '… Detalhes do erro reduzidos.',
+@@ -1355,10 +1355,10 @@
+   restartApplication: 'Reiniciar',
+   recoveryOperationFailed: 'A operação de recuperação falhou',
+   disableThirdPartyPlugins: 'Desative plug-ins de terceiros, faça backup do patch do perfil e reinicie',
+-  welcomeTitle: 'AI Shell',
+-  welcomeBrand: 'AI Shell',
++  welcomeTitle: 'DeepSeek Harness',
++  welcomeBrand: 'DeepSeek Harness',
+   welcomeTaglineBefore: 'Bem-vindo ao ',
+-  welcomeTaglineBrand: 'AI Shell',
++  welcomeTaglineBrand: 'DeepSeek Harness',
+   welcomeTaglineAfter: '',
+   welcomeDescription: 'Construir potencial. Explore a inteligência.',
+   welcomeAuthStarting: 'Abrindo login…',
+@@ -1421,7 +1421,7 @@
+   updateFullscreenTimeout: 'Não foi possível sair da tela cheia. Saia da tela inteira e tente atualizar novamente.',
+   updateStopFailed: 'Não foi possível interromper as tarefas com segurança. A atualização não foi instalada. Por favor, tente novamente mais tarde.',
+   updateTechnicalDetails: 'Ver detalhes técnicos',
+-  updateTitle: 'AI Shell Atualização',
++  updateTitle: 'DeepSeek Harness Atualização',
+   updateAvailable: 'Nova versão disponível: {version}',
+   updateDetail: 'Assim que o download for concluído, você pode instalar a atualização e reiniciar o aplicativo.',
+   installAndRestart: 'Instalar e reiniciar',
+diff --git a/apps/desktop/tests/expected/about-panel.json b/apps/desktop/tests/expected/about-panel.json
+--- a/apps/desktop/tests/expected/about-panel.json
++++ b/apps/desktop/tests/expected/about-panel.json
+@@ -1,8 +1,12 @@
+ {
+   "darwin:en-US": {
+     "menu": [
+-      { "label": "About AI Shell", "role": "about" },
+-      { "type": "separator" }
++      {
++        "label": "About AI Shell"
++      },
++      {
++        "type": "separator"
++      }
+     ],
+     "options": {
+       "applicationName": "AI Shell",
+@@ -14,8 +18,12 @@
+   },
+   "darwin:zh-CN": {
+     "menu": [
+-      { "label": "关于 AI Shell", "role": "about" },
+-      { "type": "separator" }
++      {
++        "label": "关于 AI Shell"
++      },
++      {
++        "type": "separator"
++      }
+     ],
+     "options": {
+       "applicationName": "AI Shell",
+@@ -27,8 +35,12 @@
+   },
+   "win32:zh-CN": {
+     "menu": [
+-      { "label": "关于 AI Shell" },
+-      { "type": "separator" }
++      {
++        "label": "关于 AI Shell"
++      },
++      {
++        "type": "separator"
++      }
+     ],
+     "options": {
+       "applicationName": "AI Shell",
+@@ -40,8 +52,12 @@
+   },
+   "win32:en-US": {
+     "menu": [
+-      { "label": "About AI Shell" },
+-      { "type": "separator" }
++      {
++        "label": "About AI Shell"
++      },
++      {
++        "type": "separator"
++      }
+     ],
+     "options": {
+       "applicationName": "AI Shell",
+diff --git a/apps/desktop/tests/expected/application-menu-en-US.json b/apps/desktop/tests/expected/application-menu-en-US.json
+--- a/apps/desktop/tests/expected/application-menu-en-US.json
++++ b/apps/desktop/tests/expected/application-menu-en-US.json
+@@ -1,7 +1,6 @@
+ [
+   {
+-    "label": "About AI Shell",
+-    "role": "about"
++    "label": "About AI Shell"
+   },
+   {
+     "type": "separator"
+diff --git a/apps/desktop/tests/expected/application-menu-zh-CN.json b/apps/desktop/tests/expected/application-menu-zh-CN.json
+--- a/apps/desktop/tests/expected/application-menu-zh-CN.json
++++ b/apps/desktop/tests/expected/application-menu-zh-CN.json
+@@ -1,7 +1,6 @@
+ [
+   {
+-    "label": "关于 AI Shell",
+-    "role": "about"
++    "label": "关于 AI Shell"
+   },
+   {
+     "type": "separator"

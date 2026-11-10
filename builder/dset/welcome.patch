@@ -1,29 +1,34 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index b4b8153b7f..46d9bc8332 100644
+index 74c811bd85..f9021fa4c4 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1196,12 +1202,18 @@ async function main(): Promise<void> {
+@@ -46,7 +46,7 @@ import { OperationJournal } from './operation-journal.ts'
+ import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
+ import { openWelcomeWindow } from './welcome-window.ts'
+ import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
+-import { connectDesktopWelcome, type DesktopWelcomeBackend } from './welcome-backend.ts'
++import { connectDesktopWelcome, type DesktopWelcomeBackend, type WelcomeState } from './welcome-backend.ts'
+ import { DesktopUpdateJournal } from './update-journal.ts'
+ import { DesktopUpdatePreparationError } from './update-error.ts'
+ import { DesktopUpdateSchedule, resolveDesktopUpdateScheduleConfig } from './update-schedule.ts'
+@@ -649,8 +649,15 @@ async function main(): Promise<void> {
    }
-   const openInitialWindow = async (): Promise<void> => {
-     if (quitting || recovery.active) return
--    const state = await readWelcomeState()
-+    // AI Shell distribution: authentication comes from the preinstalled Huawei
-+    // Cloud plugin set, so the welcome entry never shows (needsWelcome is
-+    // hardcoded false) and the full welcome read — which requires the official
-+    // DeepSeek account plugin's RPCs — is never applicable. Only the locale
-+    // preference is needed here; the readLocalePreference path makes no
-+    // account or provider requests.
-+    const preference = await welcomeBackend?.readLocalePreference() ?? null
-     if (isQuitting() || backend.state.phase !== 'ready') return
--    locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)
-+    locale = resolveDesktopStartupLocale(preference, systemLanguages)
-     windowsLanguage = locale.id
-     refreshApplicationMenu()
--    if (!enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
-+    if (!enteredWorkspace && needsWelcome({ loggedIn: false, hasApiKey: true })) {
-       // A later login must retain its own activation policy instead of replaying startup focus.
-       raiseAfterUpdate = false
-       await showWelcome()
+ 
+   const readWelcomeState = async () => {
+-    if (backend.host === undefined || welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
+-    return welcomeBackend.read()
++    // AI Shell distribution (D3 welcome retirement, 0.2.2): the boot's
++    // unconditional welcome wire-read drags the whole desktop down when the
++    // web listener rejects the request (0.2.2's openInitialWindow awaits
++    // this before entering the workspace). The distribution has no welcome
++    // flow - credentials are Huawei Cloud AK/SK configured in-app by the
++    // preinstalled plugins - so the state is static and the wire is never
++    // consulted. localePreference null walks resolveDesktopStartupLocale's
++    // official system-language fallback.
++    return { loggedIn: false, hasApiKey: false, writable: true, localePreference: null } satisfies WelcomeState
+   }
+   stopForRecovery = async () => {
+     const reports = stopOperationReports()
 diff --git a/apps/desktop/src/welcome-api.ts b/apps/desktop/src/welcome-api.ts
 index c693f385d6..13ab27e7a9 100644
 --- a/apps/desktop/src/welcome-api.ts
