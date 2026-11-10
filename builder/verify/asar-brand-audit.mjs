@@ -199,7 +199,10 @@ const internalFile = p => INTERNAL_FILE_SUFFIXES.some(re => re.test(p))
 // (`dsh: { … }`) and line-trailing keys opening a MULTI-LINE object
 // (`dsh: {` at end of line, closing brace lines later — the strip leaves
 // nothing else on that line, so removing the trailing token is safe).
-const OBJECT_KEY_STRIP = [/dsh: \{[^}]*\}/g, /dsh: \([^)]*\)/g, /dsh: \{$/]
+const OBJECT_KEY_STRIP = [/dsh: \{[^}]*\}/g, /dsh: \([^)]*\)/g, /dsh: \{$/, /dsh: z\.object\(\{$/]
+// The 0.2.2 creation-recommendations schema keys its Zod object as
+// `dsh: z.object({` — a protocol namespace key (wire contract, not user
+// copy), same class as `dsh: {` but through the Zod builder call.
 const internalLine = l => INTERNAL_LINE_PATTERNS.some(([re]) => re.test(l))
 const stripObjectKeys = l => OBJECT_KEY_STRIP.reduce((acc, re) => acc.replace(re, ' '), l)
 const isLibJs = p => /\/lib\/[^/]+\.js$/.test(p)

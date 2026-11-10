@@ -906,6 +906,14 @@ function swapAsarBrand(args, appDir) {
     // 'running DSH' beyond the scoped rules - whole-file counts.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin add', replace: 'aishell plugin add', expect: 4, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'running DSH', replace: 'running AI Shell', expect: 3, hard: true },
+    // The ja locale row's stop-profile advice says 'dsh plugin' (no add):
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin でパッケージ', replace: 'aishell plugin でパッケージ', expect: 1, hard: true },
+    // 0.2.2 liveshare surface: the share-service name in UI dialogs.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-liveshare/lib/client.js', find: 'DSH Liveshare', replace: 'AI Shell Liveshare', expect: 7, hard: true },
+    // 0.2.2 creation-recommendations: the schema key is a wire protocol
+    // namespace - keep the key, but the backstop counts it; verify it is
+    // genuinely a key (dsh: z.object) and retire the mention via an
+    // allowlist instead (see verify.sh) - no rule here.
     // dev-context prompt prose: the two 'only dsh web injects' mentions
     // ride inside the WEB_SURFACE template + its frozen legacy suffix
     // (whole-file DeepSeek Harness rule above covers the brand tokens;
