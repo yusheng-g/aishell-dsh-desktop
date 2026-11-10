@@ -294,7 +294,14 @@ elif [ -n "$WEB_URL" ]; then
       -H 'content-type: application/json' \
       -d "{\"type\":\"client-request\",\"rpcId\":\"v$RANDOM\",\"method\":\"pluginManager/$1\",\"payload\":{\"args\":$2}}"; }
 
-  BUNDLES_JSON="$(rpc listBundles '{}')"
+  # The response travels to python over STDIN, not the environment: a 0.2.2
+  # profile carries 9 bundle rows ≈ 460KB of JSON, and Linux caps ONE
+  # environment entry at MAX_ARG_STRLEN (128KB) — the env-var passage died
+  # as "Argument list too long", which the old 2>/dev/null || echo parse-error
+  # shape laundered into an unrooted "unparseable" FAIL across four battery
+  # rounds. A pipe has no such cap. Same law as the standalone REFUSAL parse
+  # below (stdin, json.load(sys.stdin)). A parse failure now names the actual
+  # exception in the FAIL line instead of laundering it behind /dev/null.
   # V-hide, one check with two real observations (count-preserving replacement
   # of the original predicate-replica check, which was vacuously green):
   #   (a) the Host list over the wire DOES carry the @huaweidevtools packages —
@@ -303,17 +310,23 @@ elif [ -n "$WEB_URL" ]; then
   #       the D7 client half actually shipped (fixed-string grep; works because
   #       the builder ships the asar uncompressed, and fails loud, not silent,
   #       if that ever changes).
-  PRESENT="$(BUNDLES_JSON="$BUNDLES_JSON" python3 - <<'PYEOF' 2>/dev/null || echo parse-error
-import json, os, sys
-pkgs = json.loads(os.environ['BUNDLES_JSON'])['result']['value']
+  PRESENT="$(rpc listBundles '{}' | python3 -c "
+import json, sys
+try:
+    pkgs = json.load(sys.stdin)['result']['value']
+except Exception as error:
+    sys.stdout.write(f'parse-error: {type(error).__name__}: {error}')
+    sys.exit(0)
 sys.stdout.write(' '.join(p['name'] for p in pkgs if p['name'].startswith('@huaweidevtools/')))
-PYEOF
-)"
-  if [ "$PRESENT" != "parse-error" ] && [ -n "$PRESENT" ] \
+" 2>/dev/null || echo parse-error)"
+  if [ -z "${PRESENT%%parse-error*}" ] && [ -n "$PRESENT" ]; then
+    # The python block reports the exception in-band (parse-error: <name>: <msg>)
+    # — surface it, so the next 128KB-class trap reads as itself, not as a
+    # faceless "unparseable".
+    bad "internalize: listBundles response unparseable — $PRESENT"
+  elif [ -n "$PRESENT" ] \
     && grep -aqF 'AISHELL_SCOPE.test(pkg.name)' "$APP/resources/app.asar" 2>/dev/null; then
     ok "internalize: hide is real — $(printf '%s' "$PRESENT" | wc -w) aishell packages in the Host list, scope filter shipped in the client bundle"
-  elif [ "$PRESENT" = "parse-error" ]; then
-    bad "internalize: listBundles response unparseable — hide check not meaningful"
   elif [ -z "$PRESENT" ]; then
     bad "internalize: Host list carries no @huaweidevtools packages — hide check vacuous (set not installed?)"
   else
