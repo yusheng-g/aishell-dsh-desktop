@@ -944,8 +944,13 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-client-ui-voice-input/lib/client.js', find: 'the machine running DSH', replace: 'the machine running AI Shell', expect: 8, hard: true },
     // MCP/typert tool-schema descriptions (model-visible: describe()
     // strings travel to LLM tool consumers) — 13 identical rows per file.
-    // 0.2.2 removed 'the packages the running DSH version rejects' (rules
-    // deleted per the retirement law) and added new API-description shapes:
+    // 0.2.2 KEEPS the 17x 'packages the running DSH version rejects' family
+    // (the earlier 'removed' verdict was measured on a partially-branded
+    // asar - the battery23 backstop on the true fresh artifact caught the
+    // mistake). Restored, plus the new API-description shapes:
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 17, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 17, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 17, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'DSH peers reject the running DSH version', replace: 'AI Shell peers reject the running AI Shell version', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'follow the DSH version', replace: 'follow the AI Shell version', expect: 2, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'DSH peers reject the running DSH version', replace: 'AI Shell peers reject the running AI Shell version', expect: 1, hard: true },
