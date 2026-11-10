@@ -866,7 +866,7 @@ function swapAsarBrand(args, appDir) {
     // en/zh pair the scoped rules above cover) - whole-file count rules
     // like settings-account's, one per new 8-locale file.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 6, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 6, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 7, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: '运行 DeepSeek Harness', replace: '运行 AI Shell', expect: 1, hard: true },
     // Model-facing identity prose: the system-prompt harness-identity
     // section and the dev-context prompt/legacy-prefix paragraphs (mounted
