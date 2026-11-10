@@ -862,6 +862,11 @@ function swapAsarBrand(args, appDir) {
     // identifier shares the spelling).
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-account/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 72, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'running DeepSeek Harness', replace: 'running AI Shell', expect: 1, hard: true },
+    // 0.2.2 widened the UI locale set (ja/es/fr/de/ru/pt rows joined the
+    // en/zh pair the scoped rules above cover) - whole-file count rules
+    // like settings-account's, one per new 8-locale file.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 6, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 6, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: '运行 DeepSeek Harness', replace: '运行 AI Shell', expect: 1, hard: true },
     // Model-facing identity prose: the system-prompt harness-identity
     // section and the dev-context prompt/legacy-prefix paragraphs (mounted
@@ -922,9 +927,19 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-client-ui-voice-input/lib/client.js', find: 'the machine running DSH', replace: 'the machine running AI Shell', expect: 8, hard: true },
     // MCP/typert tool-schema descriptions (model-visible: describe()
     // strings travel to LLM tool consumers) — 13 identical rows per file.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 17, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 17, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'the packages the running DSH version rejects', replace: 'the packages the running AI Shell version rejects', expect: 17, hard: true },
+    // 0.2.2 removed 'the packages the running DSH version rejects' (rules
+    // deleted per the retirement law) and added new API-description shapes:
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'DSH peers reject the running DSH version', replace: 'AI Shell peers reject the running AI Shell version', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'follow the DSH version', replace: 'follow the AI Shell version', expect: 2, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'DSH peers reject the running DSH version', replace: 'AI Shell peers reject the running AI Shell version', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'follow the DSH version', replace: 'follow the AI Shell version', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'DSH peers reject the running DSH version', replace: 'AI Shell peers reject the running AI Shell version', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'follow the DSH version', replace: 'follow the AI Shell version', expect: 1, hard: true },
+    // 0.2.2 plugin-manager diagnostics and app-boot platform error:
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: bundle activation rejected', replace: 'aishell: bundle activation rejected', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: "dsh plugin remove", replace: "aishell plugin remove", expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh plugin-manager: operation diagnostic delivery failed', replace: 'aishell plugin-manager: operation diagnostic delivery failed', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: 'the DSH Host is running', replace: 'the AI Shell Host is running', expect: 1, hard: true },
     // Sandbox-policy tool-result prose (model-visible: returned to the
     // agent on every policy query). Six DSH tokens across three return
     // strings — two whole-phrase rules cover them exactly.
