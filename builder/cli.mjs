@@ -897,6 +897,15 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: 'This session is already in use, possibly by another running DSH instance (such as dsh web or the desktop app). Quit other running DSH instances and try again.', replace: 'This session is already in use, possibly by another running AI Shell instance (such as aishell web or the desktop app). Quit other running AI Shell instances and try again.', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: '当前会话已被占用，可能是其他正在运行的 DSH 导致的（如其他 dsh web、桌面端），请退出其他正在运行的 DSH 后重试。', replace: '当前会话已被占用，可能是其他正在运行的 AI Shell 导致的（如其他 aishell web、桌面端），请退出其他正在运行的 AI Shell 后重试。', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: 'This session is already in use, possibly by another running DSH instance (such as dsh web or the desktop app). Quit other running DSH instances and try again.', replace: 'This session is already in use, possibly by another running AI Shell instance (such as aishell web or the desktop app). Quit other running AI Shell instances and try again.', expect: 1, hard: true },
+    // 0.2.2 widened sessionInUse to eight locales (the scoped en/zh rules
+    // above carry their two); the ja/pt rows' 'dsh web' mentions are what
+    // the battery's brand grep flags. Whole-file count rules per file.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 2, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 2, hard: true },
+    // 0.2.2 plugin-manager UI locale rows mention 'dsh plugin add' and
+    // 'running DSH' beyond the scoped rules - whole-file counts.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin add', replace: 'aishell plugin add', expect: 4, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'running DSH', replace: 'running AI Shell', expect: 3, hard: true },
     // dev-context prompt prose: the two 'only dsh web injects' mentions
     // ride inside the WEB_SURFACE template + its frozen legacy suffix
     // (whole-file DeepSeek Harness rule above covers the brand tokens;
@@ -935,8 +944,13 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'follow the DSH version', replace: 'follow the AI Shell version', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'DSH peers reject the running DSH version', replace: 'AI Shell peers reject the running AI Shell version', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'follow the DSH version', replace: 'follow the AI Shell version', expect: 1, hard: true },
+    // 0.2.2 installBundle description: 'accept the running DSH version'
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.host.js', find: 'accept the running DSH version', replace: 'accept the running AI Shell version', expect: 2, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/typert.remote-client.js', find: 'accept the running DSH version', replace: 'accept the running AI Shell version', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'accept the running DSH version', replace: 'accept the running AI Shell version', expect: 1, hard: true },
     // 0.2.2 plugin-manager diagnostics and app-boot platform error:
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: bundle activation rejected', replace: 'aishell: bundle activation rejected', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh: installed dependencies remain', replace: 'aishell: installed dependencies remain', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: "dsh plugin remove", replace: "aishell plugin remove", expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-manager/lib/index.js', find: 'dsh plugin-manager: operation diagnostic delivery failed', replace: 'aishell plugin-manager: operation diagnostic delivery failed', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-app-boot/lib/index.js', find: 'the DSH Host is running', replace: 'the AI Shell Host is running', expect: 1, hard: true },
