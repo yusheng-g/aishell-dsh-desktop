@@ -6,13 +6,14 @@ Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 Chain audit (measured on the 0.2.2-rc.1 base, 2026-11-10, 19/19 patches —
 D4 retired 2026-11-04 and D21 retired 2026-11-10, both see their table
 notes; the 0.2.2 rebase re-dated every patch, see the rows):
-65 files changed, 2296 insertions(+), 222 deletions(-) — release.sh check
+63 files changed, 2296 insertions(+), 222 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
-against the keep worktree's plain `git diff --stat` vs the tag (tracked
-changes only; the chain's six NEW files enter the count only through the
-recorded audit-convention stats in the history below). Keep THIS line
-current with every patch-chain change (the historical audit records below
-keep their as-measured numbers and must not be edited).
+against the keep worktree's plain `git diff --stat` vs the tag minus the
+two brand PNGs (tracked changes only; the chain's NEW files enter the
+count only through the recorded audit-convention stats in the history
+below — the plain stat reads 65 files including the PNGs). Keep THIS
+line current with every patch-chain change (the historical audit records
+below keep their as-measured numbers and must not be edited).
 
 **D = 19** — four single-point patches (D1, D2, D3, D5), each independently rebasable and
 independently deletable when the official base absorbs the capability, plus thirteen
