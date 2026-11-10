@@ -904,8 +904,8 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 2, hard: true },
     // 0.2.2 plugin-manager UI locale rows mention 'dsh plugin add' and
     // 'running DSH' beyond the scoped rules - whole-file counts.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin add', replace: 'aishell plugin add', expect: 4, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'running DSH', replace: 'running AI Shell', expect: 3, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin add', replace: 'aishell plugin add', expect: 6, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'running DSH', replace: 'running AI Shell', expect: 4, hard: true },
     // The ja locale row's stop-profile advice says 'dsh plugin' (no add):
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin でパッケージ', replace: 'aishell plugin でパッケージ', expect: 1, hard: true },
     // 0.2.2 liveshare surface: the share-service name in UI dialogs.
