@@ -64,7 +64,7 @@ cd "$WORKTREE"
 # logic (the Plugins-page scope filter and the Host write refusals are the same
 # code everywhere); the packaging patches (linux-support, windows-brand) both
 # apply on either chain's worktree, so a single list is correct and cannot drift.
-AISHELL_PATCHES="linux-support home-dir welcome preinstall-entry windows-brand windows-pnpm-js-entry internalize-plugins identity-isolation linux-menu-i18n linux-chrome-theme windows-aishell-command workspace-proxy mandatory-policy-off first-party-update-menu dialog-lifecycle linux-close-quits settings-update-button desktop-cookie-header-slim"
+AISHELL_PATCHES="linux-support home-dir welcome preinstall-entry windows-brand windows-pnpm-js-entry internalize-plugins identity-isolation linux-menu-i18n linux-chrome-theme windows-aishell-command workspace-proxy mandatory-policy-off first-party-update-menu dialog-lifecycle linux-close-quits mac-cross-build settings-update-button desktop-cookie-header-slim"
 
 # Idempotency: check each patch individually. A patch whose forward-check
 # succeeds is NOT yet applied → apply it. A patch whose forward-check fails
