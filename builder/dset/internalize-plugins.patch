@@ -177,32 +177,45 @@ index 0000000000..d229a640fd
 +  expect(stdout).not.toHaveBeenCalled()
 +})
 diff --git a/packages/boot/plugin-manager/src/index.ts b/packages/boot/plugin-manager/src/index.ts
-index 6734d2872b..fde6deeab0 100644
+index ceb82aac47..1652714a14 100644
 --- a/packages/boot/plugin-manager/src/index.ts
 +++ b/packages/boot/plugin-manager/src/index.ts
-@@ -77,6 +77,9 @@ const protectedModules = new Set([
-   '@deepseek-ai/dsh-hmr',
- ])
+@@ -88,6 +88,9 @@ export interface Config {
+   detailNpmFileSources?: NpmFileSource[]
+ }
  
-+/** AI Shell distribution: the preinstalled Huawei Cloud plugin scope — the product itself, not a manageable add-on. */
++/** AI Shell distribution: the preinstalled Huawei Cloud plugin scope - the product itself, not a manageable add-on. */
 +const AISHELL_SCOPE = /^@huaweidevtools\//
 +
- /** The profile files an installation writes and a failed or cancelled one restores. */
- const RESTORED_FILES = ['package.json', 'pnpm-lock.yaml'] as const
+ /** The Fetch route serving images beside bundle detail documents. */
+ const DETAIL_FILE_PATH = '/api/plugin-manager/detail-file'
  
-@@ -493,6 +496,11 @@ export class PluginManager extends TypertRemoteService {
+@@ -533,7 +536,11 @@ export class PluginManager extends TypertRemoteService {
+       const removable = owned || (enabled && !installed && !shipped)
+       const sourceOf = (packageName?: string): { source?: string } =>
+         owned ? { source: dependencySpec(name, recorded[name] as string, this.profile.dir, packageName) } : {}
+-      const readOnlyReason = this.protectsManager(name) ? 'management-required' as const : undefined
++      // AI Shell distribution: the preinstalled plugin scope is the product itself;
++      // its rows read as read-only everywhere the official manager gates a write.
++      const readOnlyReason = (this.protectsManager(name) || AISHELL_SCOPE.test(name))
++        ? 'management-required' as const
++        : undefined
+       let availability: BundleInfo['availability'] = 'missing'
+       let version: string | undefined
+       let listing: Pick<BundleInfo, 'listedByDefault'> = {}
+@@ -834,6 +841,11 @@ export class PluginManager extends TypertRemoteService {
      return this.change(result => this.configure(async () => {
        const row = (await this.listPlugins()).find(item => item.entryId === id)
        if (row === undefined) throw new ManagementFailure('unknown-plugin')
 +      // AI Shell distribution: the preinstalled plugin scope is the product itself; its rows stay out of
 +      // reach for every writer (UI switch, plugin_manager tool) even though they are not in
-+      // protectedModules — the bundle rows are namespaced aishell-* by the aggregate patch, deliberately
++      // protectedModules - the bundle rows are namespaced aishell-* by the aggregate patch, deliberately
 +      // outside that module-keyed set.
 +      if (AISHELL_SCOPE.test(row.moduleName)) throw new ManagementFailure('management-required')
        if (row.readOnlyReason !== undefined) throw new ManagementFailure(row.readOnlyReason)
        await writePluginEnabled(this.profile, row.patchId, row.moduleName, enabled)
        Object.assign(result, await this.reload(enabled ? [row.patchId] : []))
-@@ -686,6 +694,9 @@ export class PluginManager extends TypertRemoteService {
+@@ -1047,6 +1059,9 @@ export class PluginManager extends TypertRemoteService {
    removeBundle(name: string): Promise<ChangeResult> {
      return this.change(async (result) => {
        const installed = await this.configure(async () => {
@@ -212,42 +225,73 @@ index 6734d2872b..fde6deeab0 100644
          const bundle = (await this.listBundles()).find(item => item.name === name)
          if (bundle === undefined || !bundle.removable) throw new ManagementFailure('not-removable')
          if (this.ownerContext.get('hmr') === undefined && (this.profile.startedBundles.includes(name)
-@@ -806,6 +817,11 @@ export class PluginManager extends TypertRemoteService {
+@@ -1167,6 +1182,12 @@ export class PluginManager extends TypertRemoteService {
    }
  
    private async selectBundle(name: string, enabled: boolean): Promise<void> {
-+    // AI Shell distribution: the preinstalled plugin scope is the product itself; selection changes are
-+    // refused in both directions. This one guard covers setBundleEnabled (either way), removeBundle's
-+    // deselect step, and installBundle's activation step, with the same refusal semantics the manager's
-+    // own protection uses.
++    // AI Shell distribution: the preinstalled plugin scope is the product itself;
++    // selection changes are refused in both directions. This one guard covers
++    // setBundleEnabled (either way), removeBundle's deselect step, and
++    // installBundle's activation step, with the same refusal semantics the
++    // manager's other gates use.
 +    if (AISHELL_SCOPE.test(name)) throw new ManagementFailure('management-required')
      const manifest = readProfileManifest('dsh', this.profile.dir)
      const previous = bundleSelection(manifest)
      if (enabled || !previous.includes(name)) {
+diff --git a/packages/boot/plugin-manager/src/operations.ts b/packages/boot/plugin-manager/src/operations.ts
+index d0ab1dccab..ab8d3f350e 100644
+--- a/packages/boot/plugin-manager/src/operations.ts
++++ b/packages/boot/plugin-manager/src/operations.ts
+@@ -565,6 +565,28 @@ export async function runProfilePnpm(
+ export async function runPluginCommand(
+   context: PackageOperationContext, args: readonly string[], options: PackageOperationOptions,
+ ): Promise<PackageResult> {
++  // AI Shell distribution (D7 CLI guard): the preinstalled plugin scope is
++  // the product itself. add/remove/update naming that scope would delete a
++  // product devDependency row and prune the package (field-proven on the
++  // test VM: `dsh plugin remove` deletes by name regardless of manifest
++  // field). pnpm takes multi-package operands and flags before the names,
++  // so every non-flag argument is treated as a target and a flag's separate
++  // value is scanned too; listing and version exemptions never target a
++  // package name and pass through untouched.
++  const writeCommands = ['add', 'remove', 'update']
++  const first = args.find(argument => !argument.startsWith('-'))
++  if (first !== undefined && writeCommands.includes(first)) {
++    const targets = args.filter(argument => !argument.startsWith('-') && argument !== first)
++    for (const [index, argument] of args.entries()) {
++      if (argument === '--filter' && args[index + 1] !== undefined) targets.push(args[index + 1]!)
++    }
++    for (const target of targets) {
++      const stripped = target.replace(/@[^@]+$/, '')
++      if (stripped.startsWith('@huaweidevtools/') || target.startsWith('@huaweidevtools/')) {
++        throw new Error(`aishell: ${first} on ${stripped} is refused — the preinstalled AI Shell plugin set is managed by the distribution`)
++      }
++    }
++  }
+   const dir = context.dir ?? resolveProfileDir(context.profile, context.home)
+   await mkdir(dir, { recursive: true })
+   return withFileLock(join(dir, 'package.json'), async () => {
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-index 77be2faf9f..885983700a 100644
+index 19bd838984..296a3bf096 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-@@ -107,6 +107,9 @@ const BUILTIN_PROFILE_BUNDLES = new Set([
-   '@deepseek-ai/dsh-sdk-minimal',
- ])
- 
+@@ -22,6 +22,9 @@ import {
+ } from '@deepseek-ai/dsh-client-ui-primitives'
+ import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+ import { EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
++
 +/** AI Shell distribution: the preinstalled Huawei Cloud plugin set is the product itself, not a manageable add-on. */
 +const AISHELL_SCOPE = /^@huaweidevtools\//
-+
- /** The optional bundles the main list always holds, in this order; new bundles join the main list. */
- const EXTENSION_BUNDLES = [
-   '@deepseek-ai/dsh-experimental-agent-team-profile',
-@@ -1534,8 +1537,10 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+ import type { createNavigationStore } from './navigation-store.ts'
+ import type { PluginHeaderLayoutFace } from './header-scroll.ts'
+ import { rowConfigKey, type OfficialItem } from './config-ledger.ts'
+@@ -1572,7 +1575,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
  
-   // The page manages what the person installed, what the installation ships for them to switch on, and a
-   // selected name the Host cannot read; the installation's other bundles are inspected in the Settings
--  // Plugins section's Plugin list tab.
--  const listed = state.packages.filter(pkg => !BUILTIN_PROFILE_BUNDLES.has(pkg.name)
-+  // Plugins section's Plugin list tab. The AI Shell plugin set is hidden here as a whole scope —
-+  // internalized as the product itself, while the Host-side write refusals (plugin-manager) keep its
-+  // enable/disable/uninstall paths locked.
-+  const listed = state.packages.filter(pkg => !BUILTIN_PROFILE_BUNDLES.has(pkg.name) && !AISHELL_SCOPE.test(pkg.name)
+   // The page omits profile bundles and persistent terminals. Other installed or offered bundles and
+   // unreadable selections remain manageable; Settings' Plugin list inspects the full Host inventory.
+-  const listed = state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name)
++
++const listed = state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name) && !AISHELL_SCOPE.test(pkg.name)
+     && (pkg.listedByDefault !== false || pkg.enabled || pkg.installed || rowsRunning(pkg))
      && (pkg.installed || pkg.official || pkg.error !== undefined))
    const mine = listed.filter(pkg => !pkg.official)
-   const official = listed.filter(pkg => pkg.official)

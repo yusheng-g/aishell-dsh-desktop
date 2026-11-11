@@ -30,7 +30,20 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.19 line (yusheng-g/aishell-dsh-plugins main
+Current pin — the 0.0.21 line (yusheng-g/aishell-dsh-plugins main
+@ 00c622b, 2026-11-10): two commits over the 0.0.20 line — 5aa633a
+(credentials: clear a credential IAM refused instead of offering it
+back — the auth tool discards the stored pair on a 401/403 before the
+form opens, and deploy's credentials path matches) plus the 00c622b
+version bump. Packed with pnpm build + pnpm -r pack; check-packages
+9/9 (all 0.0.21).
+
+Previous pin — the 0.0.20 line (yusheng-g/aishell-dsh-plugins main
+@ bc4eefe, 2026-11-10): one bump over the 0.0.19 line - fe4e91b (refactor
+deploy: drop the D2 renderer) plus the version bump. Packed with pnpm
+pack; check-packages 9/9.
+
+Previous pin - the 0.0.19 line (yusheng-g/aishell-dsh-plugins main
 @ 3044238, 2026-11-09): version bumps 0.0.15 -> 0.0.19 across the set,
 the ops-deploy package renamed to aishell-deploy (the old aishell-ops-
 deploy directory is gone upstream; its mcp server companion ships

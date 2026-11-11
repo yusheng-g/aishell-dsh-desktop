@@ -45,6 +45,16 @@ or battery means NOTHING gets uploaded, version dir included):
 
 Green → stage + tag, automatically (no separate instruction needed):
 
+> **STOP — read before the first hcloud command after a green battery
+> (2026-11-10 incident, owner rollback order):** the green-battery
+> staging step is the THREE manual `hcloud obs cp` lines below ONLY.
+> `release.sh publish <V> --yes` is NOT "upload the version dir" — it
+> is the "传latest" equivalent (version dir + latest/ + the full
+> historical-feed sweep in one step; see the publish usage in
+> release.sh). Running it on a green battery publishes the release
+> before the owner's hand test, which is the owner's decision alone.
+> The version dir: manual cp lines. latest/: never on your own.
+
 ```bash
 # 1) the version dir (the hand-test area)
 out=builder/out/<VERSION>

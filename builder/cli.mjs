@@ -910,6 +910,26 @@ function swapAsarBrand(args, appDir) {
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin でパッケージ', replace: 'aishell plugin でパッケージ', expect: 1, hard: true },
     // 0.2.2 liveshare surface: the share-service name in UI dialogs.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-liveshare/lib/client.js', find: 'DSH Liveshare', replace: 'AI Shell Liveshare', expect: 7, hard: true },
+    // 0.2.2's --unsigned lane compiles the client with profile 'local', which
+    // injects no DSH_CLIENT_TITLE — the product title falls back to the
+    // locale key brand.localBuild on every surface (sidebar brand row, the
+    // GTK window title via document.title), and the web dist index.html
+    // carries the build-time 'DSH Local Build' literal. The dist builds
+    // unsigned (no signing identity) but IS the product, so the fallback
+    // text names the product: one rule per locale row (8 languages), plus
+    // the index.html title. Without these, the shipped app calls itself
+    // "DSH 本地构建 / DSH Local Build" in the user's face (the 0.0.3 VM
+    // field report).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "DSH 本地构建"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "DSH Local Build"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "DSHローカルビルド"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Compilación local de DSH"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Version locale de DSH"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Lokaler DSH-Build"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Локальная сборка DSH"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Versão local do DSH"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist/index.html', find: '<title>DSH Local Build</title>', replace: '<title>AI Shell</title>', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist/manifest.webmanifest', find: '"name": "DeepSeek Harness"', replace: '"name": "AI Shell"', expect: 1, hard: true },
     // 0.2.2 creation-recommendations: the schema key is a wire protocol
     // namespace - keep the key, but the backstop counts it; verify it is
     // genuinely a key (dsh: z.object) and retire the mention via an

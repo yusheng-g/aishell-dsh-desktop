@@ -1,33 +1,27 @@
 diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
-index 9b7d197ddf..6be4d76b18 100644
+index e7c8639f5b..2fb19d4447 100644
 --- a/apps/desktop/scripts/desktop-package-environment.mjs
 +++ b/apps/desktop/scripts/desktop-package-environment.mjs
-@@ -14,7 +14,7 @@ import { resolveWindowsSignatureCacheDirectory } from './windows-signature-cache
- import { resolveWindowsPackageSettings } from './windows-package-settings.mjs'
+@@ -15,7 +15,7 @@ import { resolveWindowsPackageSettings } from './windows-package-settings.mjs'
+ import { resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
  
  const APP_ROOT = fileURLToPath(new URL('..', import.meta.url))
--const SHARED_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
-+const SHARED_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|DISABLED|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
- const WINDOWS_SETTING = /^DSH_DESKTOP_WINDOWS_(?:CER_FILE|SIGNTOOL|KEY_CONTAINER|TOKEN_PIN|SIGNATURE_CACHE_DIR|SIGNATURE_CACHE_CONCURRENCY)$/u
- const MACOS_SETTING = /^(?:DSH_DESKTOP_MACOS_(?:SIGNING_IDENTITY|TEAM_ID|SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|DOWNLOAD_PROXY|NOTARIZATION_PROXY)|APPLE_(?:API_KEY|API_KEY_ID|API_ISSUER|ID|APP_SPECIFIC_PASSWORD|TEAM_ID|KEYCHAIN|KEYCHAIN_PROFILE)|CSC_(?:LINK|KEY_PASSWORD))$/u
+-const SHARED_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_PROD_EO_ZONE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
++const SHARED_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|DISABLED|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_PROD_EO_ZONE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
+ const WINDOWS_SETTING = /^DSH_DESKTOP_WINDOWS_(?:CER_FILE|SIGNTOOL|KEY_CONTAINER|TOKEN_PIN|SIGNATURE_CACHE_DIR|SIGNATURE_CACHE_CONCURRENCY|PACK_CONCURRENCY|COMPRESSION_LEVEL)$/u
+ const MACOS_SETTING = /^(?:DSH_DESKTOP_MACOS_(?:SIGNING_IDENTITY|TEAM_ID|SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|ZIP_COMPRESSION_LEVEL|DOWNLOAD_PROXY|NOTARIZATION_PROXY)|APPLE_(?:API_KEY|API_KEY_ID|API_ISSUER|ID|APP_SPECIFIC_PASSWORD|TEAM_ID|KEYCHAIN|KEYCHAIN_PROFILE)|CSC_(?:LINK|KEY_PASSWORD))$/u
  const AMBIENT_RELEASE_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|MANDATORY_UPDATE_.*|WINDOWS_.*|MACOS_.*)|APPLE_.*|(?:WIN_)?CSC_.*|DOWNLOAD_(?:TEST|PROD)_.*)$/iu
-diff --git a/apps/desktop/scripts/desktop-policy-environment.d.mts b/apps/desktop/scripts/desktop-policy-environment.d.mts
-index 7b2230a277..579b274934 100644
---- a/apps/desktop/scripts/desktop-policy-environment.d.mts
-+++ b/apps/desktop/scripts/desktop-policy-environment.d.mts
-@@ -10,6 +10,8 @@ export interface DesktopPolicyEnvironment {
- /**
-  * Resolve policy settings before artifact preparation or signing.
-  * @param environment File-owned release settings; only the selected origin is required.
-- * @returns Policy metadata with deployment-selected origin and authentication.
-+ * @returns Policy metadata with deployment-selected origin and authentication,
-+ *   or undefined when the distribution disabled the mandatory-update service
-+ *   (DSH_DESKTOP_MANDATORY_UPDATE_DISABLED=1).
-  */
--export function resolveDesktopPolicyEnvironment(environment: NodeJS.ProcessEnv): DesktopPolicyEnvironment
-+export function resolveDesktopPolicyEnvironment(environment: NodeJS.ProcessEnv): DesktopPolicyEnvironment | undefined
+@@ -72,7 +72,7 @@ export function loadDesktopPackageEnvironment(platform, environment = process.en
+     : /^DSH_DESKTOP_MACOS_(?:SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|ZIP_COMPRESSION_LEVEL|DOWNLOAD_PROXY|NOTARIZATION_PROXY)$/u
+   const settings = readSettings(path, name => preset === undefined
+     ? SHARED_SETTING.test(name) || platformSetting.test(name)
+-    : /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_(?:ORIGIN|RELEASE_ID))$/u.test(name) || publicPlatformSetting.test(name))
++    : /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|NPM_REGISTRY|MANDATORY_UPDATE_(?:CONFIG|DISABLED|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_(?:ORIGIN|RELEASE_ID))$/u.test(name) || publicPlatformSetting.test(name))
+   if (preset !== undefined) {
+     if (settings.DSH_DESKTOP_AUTO_UPDATE_ENV !== preset) throw new Error('desktop package: preset deployment must match its name')
+     if (!options.unsigned && (platform === 'darwin' || !options.prepareOnly)) {
 diff --git a/apps/desktop/scripts/desktop-policy-environment.mjs b/apps/desktop/scripts/desktop-policy-environment.mjs
-index 591147578b..1eebba02a2 100644
+index 591147578b..224deb375e 100644
 --- a/apps/desktop/scripts/desktop-policy-environment.mjs
 +++ b/apps/desktop/scripts/desktop-policy-environment.mjs
 @@ -13,9 +13,16 @@ function origin(value, name) {
@@ -39,7 +33,7 @@ index 591147578b..1eebba02a2 100644
   */
  export function resolveDesktopPolicyEnvironment(environment) {
 +  // AI Shell distribution (D13 mandatory-policy-off): the distribution ships its own
-+  // updater (plan A3) and must not bake a mandatory-update policy — any origin baked
++  // updater (plan A3) and must not bake a mandatory-update policy - any origin baked
 +  // here is probed by every installed copy on launch, and the official runtime treats
 +  // "policy absent from the packaged manifest" as "policy disabled" (main.ts guards
 +  // on the manifest key). The off-switch also releases the origin requirement, so a
@@ -49,13 +43,17 @@ index 591147578b..1eebba02a2 100644
    const name = deployment === 'test' ? 'DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN' : 'DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN'
    const selected = origin(environment[name], name)
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index c9bca1221c..25ca02e4d6 100644
+index 818bc6f234..b8fcc9b4cd 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -162,6 +162,20 @@ export function createElectronBuilderConfig(
-       // into the artifact (.exe via NSIS, .dmg via hdiutil — both are sealed
-       // once written; post-inject cannot reach either).
-       ...((packagesWindows || packagesMacOS) ? [{ from: join(buildPaths.root, 'aishell-payload'), to: 'aishell-payload', filter: ['**/*'] }] : []),
+@@ -163,6 +163,24 @@ export function createElectronBuilderConfig(
+       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
+       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
+       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
++      // AI Shell: payload injected pre-pack so the one-shot packager seals it
++      // into the artifact (.exe via NSIS, .dmg via hdiutil — both are sealed
++      // once written; post-inject cannot reach either).
++      ...((packagesWindows || packagesMacOS) ? [{ from: join(buildPaths.root, 'aishell-payload'), to: 'aishell-payload', filter: ['**/*'] }] : []),
 +      // AI Shell (A3): version identity + first-party updater ride the same
 +      // pre-pack seal as the payload for the sealed packagers (.exe NSIS,
 +      // .dmg hdiutil); the unpacked-dir packagers (Linux --dir) keep the
@@ -73,50 +71,12 @@ index c9bca1221c..25ca02e4d6 100644
      ],
      mac: {
        icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
-diff --git a/apps/desktop/tests/desktop-policy-environment.spec.ts b/apps/desktop/tests/desktop-policy-environment.spec.ts
-index be5b4ede25..090d4ded24 100644
---- a/apps/desktop/tests/desktop-policy-environment.spec.ts
-+++ b/apps/desktop/tests/desktop-policy-environment.spec.ts
-@@ -10,9 +10,13 @@ const auth = { DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuth
- it.each(['test', 'production'] as const)('selects the %s policy and authentication together', (deployment) => {
-   const policy = resolveDesktopPolicyEnvironment({ ...origins, ...(deployment === 'test' ? auth : {}), DSH_DESKTOP_AUTO_UPDATE_ENV: deployment })
-   const origin = deployment === 'test' ? origins.DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN : origins.DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN
--  expect(policy).toEqual({ origin, allowedPageOrigins: [origin],
-+  // AI Shell distribution (D13): the resolver can return undefined (policy off);
-+  // these assertions narrow it back to the configured shape.
-+  const expected = { origin, allowedPageOrigins: [origin],
-     ...(deployment === 'test' ? { allowedAuthOrigins: ['https://login.example.com'] } : {}),
--    authentication: deployment === 'test' ? 'feishu-test' : 'anonymous' })
-+    authentication: deployment === 'test' ? 'feishu-test' : 'anonymous' }
-+  expect(policy).toEqual(expected)
-+  if (policy === undefined) throw new Error('configured policy resolved to undefined')
-   expect(resolveDesktopPolicyConfig(policy)).toMatchObject(policy)
- })
- 
-@@ -58,3 +62,26 @@ it.each([{ unsigned: true }, { prepareOnly: true }, {}])('requires policy outsid
-       .toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
-   }
- })
-+
-+// AI Shell distribution (D13): the off-switch must release the origin
-+// requirement AND the loader must accept the key from the dotenv file —
-+// a rejected key would be silently dropped (or loud-failed) at packaging.
-+it.each([undefined, '', '0'])('ignores the off-switch value %s and still requires the origin', (value) => {
-+  expect(() => resolveDesktopPolicyEnvironment({ DSH_DESKTOP_MANDATORY_UPDATE_DISABLED: value }))
-+    .toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
-+})
-+
-+it('returns undefined under the off-switch even with no origin configured', () => {
-+  expect(resolveDesktopPolicyEnvironment({ DSH_DESKTOP_MANDATORY_UPDATE_DISABLED: '1' })).toBeUndefined()
-+  expect(resolveDesktopPolicyEnvironment({
-+    DSH_DESKTOP_MANDATORY_UPDATE_DISABLED: '1',
-+    DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
-+  })).toBeUndefined()
-+})
-+
-+it('the dotenv loader accepts the off-switch key as a shared setting', () => {
-+  expect(() => validateDesktopPackageEnvironment({
-+    DSH_DESKTOP_APP_ID: 'com.example.test',
-+    DSH_DESKTOP_MANDATORY_UPDATE_DISABLED: '1',
-+  }, { platform: 'win32', arch: 'x64' }, { unsigned: true })).not.toThrow()
-+})
+@@ -170,7 +188,7 @@ export function createElectronBuilderConfig(
+       // macOS matches the application locale against this bundle, not Electron Framework resources.
+       extendInfo: {
+         CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
+-        NSMicrophoneUsageDescription: 'DeepSeek Harness uses your microphone to transcribe speech into message drafts.',
++        NSMicrophoneUsageDescription: 'AI Shell uses your microphone to transcribe speech into message drafts.',
+       },
+       // Ad-hoc signing keeps the modified Electron executable runnable without a Developer ID.
+       identity: unsigned ? '-' : macOSSigning?.signingIdentity,

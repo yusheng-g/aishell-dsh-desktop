@@ -18,7 +18,7 @@
   1 --branch master ...`; the `dsh-v*` tags live ONLY on the official
   `deepseek-ai/deepseek-harness` — the Web-Ton fork carries none — so
   add `upstream` and fetch the pinned tag from there:
-  `git fetch --depth 1 upstream tag dsh-v0.2.1-rc.2`).
+  `git fetch --depth 1 upstream tag dsh-v0.2.2-rc.1`).
 - Global git config done: `core.autocrlf false`, `core.longpaths true`.
 
 ## Prefetch (first build only — China network)

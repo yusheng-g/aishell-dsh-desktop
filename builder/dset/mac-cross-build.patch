@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index fa9784f977..a05e08a22e 100644
+index c61de6cc5e..9eba2e26a7 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
-@@ -198,7 +198,19 @@ export function resolveDesktopPackageTarget(
+@@ -199,7 +199,19 @@ export function resolveDesktopPackageTarget(
      throw new Error(`desktop package: ${name} requires a macOS build host`)
    }
    if (name === 'mac-arm64' && hostArch !== 'arm64') {
@@ -24,10 +24,10 @@ index fa9784f977..a05e08a22e 100644
    if (name === 'mac-x64' && hostArch !== 'arm64' && hostArch !== 'x64') {
      throw new Error('desktop package: mac-x64 requires an Intel Mac or Apple Silicon with Rosetta')
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index e6b87ccea6..ab2482623f 100644
+index 48bc8362cc..e60ae2bffb 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -45,6 +45,10 @@ const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
+@@ -46,6 +46,10 @@ const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
  const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
  const NODE = join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
  const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
@@ -38,7 +38,7 @@ index e6b87ccea6..ab2482623f 100644
  
  function manifestVersion(path: string, subject: string): string {
    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }
-@@ -77,7 +81,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
+@@ -78,7 +82,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
      const userConfig = join(config, 'npmrc')
      mkdirSync(config, { recursive: true })
      writeFileSync(userConfig, '')
@@ -47,7 +47,7 @@ index e6b87ccea6..ab2482623f 100644
        '--expose-internals',
        PNPM,
        `--config.registry=${registry}`,
-@@ -95,7 +99,17 @@ function runPnpm(args: readonly string[]): Promise<void> {
+@@ -98,7 +102,17 @@ function runPnpm(args: readonly string[]): Promise<void> {
          NPM_CONFIG_REGISTRY: registry,
          NPM_CONFIG_STORE_DIR: STORE_ROOT,
          NPM_CONFIG_USERCONFIG: userConfig,
@@ -66,8 +66,8 @@ index e6b87ccea6..ab2482623f 100644
          PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
          XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
          XDG_CONFIG_HOME: config,
-@@ -131,6 +145,27 @@ async function main(): Promise<void> {
-       readFileSync(join(BUILD_ROOT, 'pnpm-lock.yaml'), 'utf8'),
+@@ -137,6 +151,27 @@ async function main(): Promise<void> {
+       lockfile,
        readDesktopCorePackageSet(BUILD_ROOT, release.version),
      )
 +    if (CROSS_ARCH) {
@@ -94,8 +94,8 @@ index e6b87ccea6..ab2482623f 100644
      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:install', () => runPnpm(['install', '--prod', '--frozen-lockfile', '--trust-lockfile']))
      const packageSet = readDesktopCorePackageSet(BUILD_ROOT, release.version)
      const targetName = resolveDesktopBuildTarget()
-@@ -167,7 +202,15 @@ async function main(): Promise<void> {
-     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:write-descriptor', async () => writeDesktopRuntime(DSH_OUTPUT_ROOT, release, packageSet.packages.map(entry => entry.name), target))
+@@ -176,7 +211,15 @@ async function main(): Promise<void> {
+     })
      const descriptor = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:verify-before-smoke', () => verifyDesktopRuntime(DSH_OUTPUT_ROOT, release.version, target))
      if (!process.argv.includes('--defer-runtime-smoke')) {
 -      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:smoke', () => smokePreparedRuntime(DSH_OUTPUT_ROOT, NODE, RUNTIME_ROOT, descriptor))
@@ -112,7 +112,7 @@ index e6b87ccea6..ab2482623f 100644
      }
    } catch (error) {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 99cca49faf..ea46b204f8 100644
+index 9188c0910e..b1a5c1a36c 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
 @@ -1,9 +1,10 @@
@@ -154,7 +154,7 @@ index 99cca49faf..ea46b204f8 100644
      encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
    }).trim()
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 60b1c2cab5..2347f2590c 100644
+index 7715ee75c5..bfa15adebf 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -23,5 +23,13 @@ const executable = windows ? join(application, 'AI Shell.exe')

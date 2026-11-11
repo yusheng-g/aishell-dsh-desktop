@@ -1,8 +1,7 @@
 diff --git a/packages/util/home-paths/src/index.ts b/packages/util/home-paths/src/index.ts
-index 0d7b934003..e2eda0c7f6 100644
 --- a/packages/util/home-paths/src/index.ts
 +++ b/packages/util/home-paths/src/index.ts
-@@ -9,7 +9,9 @@ import { homedir } from 'node:os'
+@@ -9,7 +9,9 @@
  import { basename, dirname, join, resolve } from 'node:path'
  
  /** Directory name for the default DeepSeek Harness home under the OS home. */

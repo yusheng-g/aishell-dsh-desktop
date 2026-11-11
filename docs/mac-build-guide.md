@@ -164,7 +164,7 @@ mkdir -p ~/project && cd ~/project
 git clone git@github.com:Web-Ton/aishell-dsh-desktop.git     # dist 仓,检出 twb
 git clone git@github.com:deepseek-ai/deepseek-harness.git     # base 仓
 git -C deepseek-harness fetch origin 'refs/tags/dsh-*:refs/tags/dsh-*'
-git -C deepseek-harness tag -l 'dsh-v0.2.1-rc.2'              # 必须有输出(底座 tag 由 MANIFEST 钉)
+git -C deepseek-harness tag -l 'dsh-v0.2.2-rc.1'              # 必须有输出(底座 tag 由 MANIFEST 钉)
 git clone git@github.com:Web-Ton/aishell-dsh-plugins.git      # plugins 仓
 
 cd aishell-dsh-plugins && pnpm install

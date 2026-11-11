@@ -145,3 +145,18 @@ brandRules 里指向它的规则**禁止钉死哈希路径**——底座一升
   **新增必选项**(底座升级类发布)。
 - runbook 的 --skip-battery 裁量:不适用底座升级,§2 的 D 档是
   更窄的例外(payload 与底座均未变的纯戳 bump)。
+
+## The rebase close-out law (2026-11-10, the mac-builder fresh-clone incident)
+
+A base-upgrade session that replays the D-set onto a new tag MUST re-cut the
+`.patch` files in the SAME session, and the close-out gate is mechanical:
+on a PRISTINE worktree of the pinned tag, `apply.sh`'s chain must apply
+clean, and the replayed tree must be byte-identical to the verified
+worktree across every patch-domain file. A worktree-replay that leaves the
+patch files at the old era greenlights every local build while a fresh
+clone cannot apply the chain at all (13/19 mismatched found by the mac
+builder); the same blind spot is how D11 silently vanished once. The
+re-cut method: chain-checkpoint generation — patch i's baseline is the
+checkpoint after patches 1..i-1, its content is that checkpoint diffed
+against the verified final state restricted to patch i's file set. Never
+hand-edit hunk headers.

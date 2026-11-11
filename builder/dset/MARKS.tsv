@@ -1,0 +1,36 @@
+# D-set patch marks — the content-level chain gate (check item 13b)
+#
+# One line per patch: <patch-name> <TAB> <scope> <TAB> <file> <TAB> <mark-string>
+# The mark is a stable line fragment the patch introduces; check item 13b
+# greps the keep worktree for it. This closes the "name on the chain, content
+# absent" class (the 0.2.2 rebase lost D11 whole and the D7 CLI guard's call
+# site while the patch list still named both — everything stayed green until a
+# human compared a pristine replay).
+#
+# Scope column: all | mac | win — a mark outside this build lane is skipped
+# (D18 lives only in the mac cross-build worktree; a linux builder never
+# carries it, checking it there would be permanent noise).
+#
+# Law: a patch whose mark no longer matches must update this file in the SAME
+# commit (reworded mark, moved file, or a RETIRED-prefixed row with the
+# retirement note in MANIFEST.md). Marks are picked to be unique in their
+# file and to survive upstream refactors of unrelated lines.
+linux-support	all	apps/desktop/scripts/electron-builder-config.mjs	macOS unsigned internal builds
+home-dir	all	packages/util/home-paths/src/index.ts	the home directory is `.aishell`
+welcome	all	apps/desktop/src/main.ts	D3 welcome retirement
+preinstall-entry	all	apps/desktop/src/project-manager.ts	offline payload install inside the same profile
+windows-brand	all	apps/desktop/installer/extract-report.h	AI Shell installer: extraction failed
+windows-pnpm-js-entry	all	apps/desktop/scripts/package-target.ts	pnpm.exe (a native binary from
+internalize-plugins	all	packages/boot/plugin-manager/src/index.ts	the preinstalled Huawei Cloud plugin scope
+identity-isolation	all	apps/desktop/src/main.ts	register "aishell://" instead of "dsh://"
+linux-menu-i18n	all	apps/desktop/src/main.ts	Linux menu i18n
+linux-chrome-theme	all	apps/desktop/src/windows-layout.ts	Linux chrome theme
+windows-aishell-command	all	apps/desktop/installer/aishell-path.nsh	register the `aishell` command on the user PATH
+workspace-proxy	all	packages/bundle/web-app/cordis.patch.yml	--proxy-auth short-circuits cookie auth
+mandatory-policy-off	all	apps/desktop/scripts/desktop-policy-environment.mjs	D13 mandatory-policy-off
+first-party-update-menu	all	apps/desktop/src/locale.ts	mac first-release fallback
+dialog-lifecycle	all	apps/desktop/src/update-dialog.ts	D16 visibility deadline
+linux-close-quits	all	apps/desktop/src/main.ts	D17): on Linux, closing the window exits
+mac-cross-build	all	apps/desktop/scripts/package-target.ts	D18 cross-build gate
+settings-update-button	all	apps/desktop/src/aishell-update-bridge.ts	settings-update-button): the first-party updater drives
+desktop-cookie-header-slim	all	apps/desktop/src/desktop-cookie-slim.ts	D20 cookie-header slim
