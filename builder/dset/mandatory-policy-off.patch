@@ -46,7 +46,7 @@ diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scr
 index 818bc6f234..b8fcc9b4cd 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -163,6 +163,16 @@ export function createElectronBuilderConfig(
+@@ -163,6 +163,24 @@ export function createElectronBuilderConfig(
        { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
@@ -55,15 +55,23 @@ index 818bc6f234..b8fcc9b4cd 100644
 +      // once written; post-inject cannot reach either).
 +      ...((packagesWindows || packagesMacOS) ? [{ from: join(buildPaths.root, 'aishell-payload'), to: 'aishell-payload', filter: ['**/*'] }] : []),
 +      // AI Shell (A3): version identity + first-party updater ride the same
-+      // pre-pack seal for Windows; non-Windows keeps the post-build inject.
-+      ...(packagesWindows ? [
++      // pre-pack seal as the payload for the sealed packagers (.exe NSIS,
++      // .dmg hdiutil); the unpacked-dir packagers (Linux --dir) keep the
++      // post-build inject — the unpacked directory stays writable.
++      ...((packagesWindows || packagesMacOS) ? [
 +        { from: join(buildPaths.root, 'aishell-update-src'), to: 'aishell-update', filter: ['**/*'] },
 +        { from: join(buildPaths.root, 'aishell-version'), to: 'aishell-version' },
 +      ] : []),
++      // AI Shell (aishell command, D12 rev3): the dist CLI launcher rides the
++      // same pre-pack seal for the dmg — install.sh symlinks the `aishell`
++      // command at it. Mac-only: Windows ships aishell.cmd through prepare-cli
++      // into runtime/cli/bin (D12), Linux injects the launcher post-build (the
++      // unpacked directory stays writable).
++      ...(packagesMacOS ? [{ from: join(buildPaths.root, 'aishell-launcher-src'), to: 'aishell-launcher', filter: ['aishell'] }] : []),
      ],
      mac: {
        icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
-@@ -170,7 +180,7 @@ export function createElectronBuilderConfig(
+@@ -170,7 +188,7 @@ export function createElectronBuilderConfig(
        // macOS matches the application locale against this bundle, not Electron Framework resources.
        extendInfo: {
          CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
