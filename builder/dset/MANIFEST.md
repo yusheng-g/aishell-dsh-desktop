@@ -3,19 +3,21 @@
 Base tag: `dsh-v0.2.2-rc.1` (66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-Chain audit (measured on the 0.2.2-rc.1 base, 2026-11-10, 19/19 patches —
+Chain audit (measured on the 0.2.2-rc.1 base, 2026-11-10, 18/18 patches —
 D4 retired 2026-11-04 and D21 retired 2026-11-10, both see their table
-notes; the 0.2.2 rebase re-dated every patch, see the rows):
-63 files changed, 2296 insertions(+), 222 deletions(-) — release.sh check
+notes; the 0.2.2 rebase re-dated every patch, see the rows; re-measured
+after the d76790a re-cut, which no session had done — the close-out law's
+own blind spot, caught building 0.0.3):
+60 files changed, 1404 insertions(+), 241 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 two brand PNGs (tracked changes only; the chain's NEW files enter the
 count only through the recorded audit-convention stats in the history
-below — the plain stat reads 65 files including the PNGs). Keep THIS
-line current with every patch-chain change (the historical audit records
-below keep their as-measured numbers and must not be edited).
+below). Keep THIS line current with every patch-chain change (the
+historical audit records below keep their as-measured numbers and must
+not be edited).
 
-**D = 19** — four single-point patches (D1, D2, D3, D5), each independently rebasable and
+**D = 18** — four single-point patches (D1, D2, D3, D5), each independently rebasable and
 independently deletable when the official base absorbs the capability, plus thirteen
 later entries: D6, a permanent Windows branding patch that is never deleted (the
 brand is the distribution, not a feature the upstream will absorb); D7, the
