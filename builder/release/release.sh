@@ -644,6 +644,54 @@ cmd_check() {
     [ "$stamp_bad" = 0 ] && pass "13. patch stamp: worktree .aishell-patch-stamp == current builder/dset/*.patch set ($(wc -l < "$stamp" | tr -d ' ') patches)"
   fi
 
+  # 13b. Patch marks — the CONTENT-level chain gate (2026-11-11, born from the
+  #     0.2.2 rebase: the patch list named D11 and the D7 CLI guard while the
+  #     worktree carried neither — every existing gate stayed green because
+  #     they check names and hashes, never content). MARKS.tsv holds one
+  #     stable mark line per patch; this gate greps the keep worktree for
+  #     each. A retired patch's row leaves with the patch (MANIFEST carries
+  #     the retirement note). A mark that misses means the patch's hunks are
+  #     not in the worktree — re-run apply.sh, or re-cut the patch.
+  if [ -f "$DIST_REPO/builder/dset/MARKS.tsv" ]; then
+    local marks_bad=0 marks_ok=0 marks_skip=0 mark_name mark_scope mark_file mark_str
+    while IFS=$'\t' read -r mark_name mark_scope mark_file mark_str; do
+      case "$mark_name" in ''|'#'*) continue ;; esac
+      case "$mark_scope" in
+        all) ;;
+        mac)
+          if [ "$TARGET" != "mac-x64" ] && [ "$TARGET" != "mac-arm64" ]; then marks_skip=$((marks_skip + 1)); continue; fi ;;
+        win)
+          if [ "$TARGET" != "win-x64" ]; then marks_skip=$((marks_skip + 1)); continue; fi ;;
+        *)
+          fail "13b. patch marks: $mark_name — unknown scope '$mark_scope' (all | mac | win)"
+          marks_bad=$((marks_bad + 1)); continue ;;
+      esac
+      if [ ! -f "$KEEP_WORKTREE/$mark_file" ]; then
+        fail "13b. patch marks: $mark_name — file $mark_file missing from the worktree (patch not applied? re-run apply.sh)"
+        marks_bad=$((marks_bad + 1)); continue
+      fi
+      if grep -qF -- "$mark_str" "$KEEP_WORKTREE/$mark_file"; then
+        marks_ok=$((marks_ok + 1))
+      else
+        fail "13b. patch marks: $mark_name — its mark is absent from $mark_file; the patch's hunks are not in the worktree (re-run apply.sh, or the patch was re-cut and MARKS.tsv needs the same-commit update)"
+        marks_bad=$((marks_bad + 1))
+      fi
+    done < "$DIST_REPO/builder/dset/MARKS.tsv"
+    # Reverse sweep: every patch on the chain must carry a MARKS row — a new
+    # patch without a row would ride content-invisible through this gate.
+    local chain_list marks_list unmarked
+    chain_list="$(grep -m1 '^AISHELL_PATCHES=' "$DIST_REPO/builder/dset/apply.sh" | sed 's/^AISHELL_PATCHES="//; s/"$//' | tr ' ' '\n')"
+    marks_list="$(grep -v '^#' "$DIST_REPO/builder/dset/MARKS.tsv" | cut -f1 | sort -u)"
+    for unmarked in $chain_list; do
+      if ! printf '%s\n' "$marks_list" | grep -qx "$unmarked"; then
+        warn "13b. patch marks: $unmarked is on the chain but carries no MARKS.tsv row — the content gate cannot see it; add its mark in the same commit as the patch"
+      fi
+    done
+    [ "$marks_bad" = 0 ] && pass "13b. patch marks: every in-lane patch's mark found in the worktree ($marks_ok checked, $marks_skip skipped off-lane)"
+  else
+    warn "13b. patch marks: builder/dset/MARKS.tsv missing — the content-level chain gate is off"
+  fi
+
   # 14. Dist-repo unit tests (external-review finding 2026-10-29: the ACP
   # row-surgery test shipped with no gate that ever runs it — the dist repo
   # has no root package.json/vitest, so a .mjs test name nothing picks up
