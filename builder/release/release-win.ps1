@@ -32,7 +32,7 @@ $PluginsRepo = Join-Path (Split-Path -Parent $DistRepo) 'aishell-dsh-plugins'
 $BaseRepo = Join-Path (Split-Path -Parent $DistRepo) 'deepseek-harness'
 $KeepWorktree = Join-Path (Split-Path -Parent $DistRepo) 'aishell-base-worktree'
 $Downloads = Join-Path $KeepWorktree 'apps\desktop\.desktop-build\downloads'
-$PinnedTag = 'dsh-v0.2.1-rc.2'
+$PinnedTag = 'dsh-v0.2.2-rc.1'
 $ObsBucket = 'obs://aishell/pkg'
 $ObsPublic = 'https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg'
 

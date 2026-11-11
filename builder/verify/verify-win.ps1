@@ -141,11 +141,25 @@ Get-Process -Name 'AI Shell' -ErrorAction SilentlyContinue | ForEach-Object {
 # --- 1. smoke: silent install + first launch -----------------------------------
 # Silent install via NSIS /S (per-user, no elevation). A prior install is uninstalled
 # first so the profile is fresh (the preinstall stamp law keys off a clean profile).
+# The uninstaller PRESERVES user data by design - ~/.aishell state survives it. A
+# leftover stamp from an older payload makes the first-launch wait see an old stamp
+# instantly (killing the app mid-preinstall, and the digest check then compares the
+# stale stamp against the new manifest - bit twice cutting alpha.40, 2026-10-26).
+# The smoke's contract is a FRESH USER: remove the stamp explicitly; the desktop
+# profile dir and update-state follow (same fresh-user semantics; U0 seeds its own).
 $existingUninstaller = Join-Path $installDir "Uninstall $productName.exe"
 if (Test-Path $existingUninstaller) {
   Write-Host "  removing prior install..."
   Start-Process -FilePath $existingUninstaller -ArgumentList '/S' -Wait
   Start-Sleep -Seconds 2  # let the uninstaller release file locks
+}
+foreach ($stale in @((Join-Path $env:USERPROFILE '.aishell\profiles\desktop\.aishell-preinstall-stamp'),
+                     (Join-Path $env:USERPROFILE '.aishell\profiles\desktop'),
+                     (Join-Path $env:USERPROFILE '.aishell\update-state'))) {
+  if (Test-Path $stale) {
+    Write-Host "  removing stale user state (uninstaller keeps user data): $stale"
+    Remove-Item $stale -Recurse -Force
+  }
 }
 
 Write-Host "  silent install (/S)..."
