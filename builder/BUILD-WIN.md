@@ -40,7 +40,7 @@ check 内置本机所有已知坑的拦截（msys tar、pnpm.exe、xlsx CDN、VS
 | 仓库 | 路径（本机布局） | 角色 | 你会改它吗 |
 |---|---|---|---|
 | dist repo | `<root>\aishell-dsh-desktop`（分支 twb） | 发版法典、D-set patch、builder 脚本、产物输出 | 常改：patch、builder/、法典 |
-| base repo | `<root>\deepseek-harness` | 官方上游 clone，钉 `dsh-v0.2.1-rc.2` tag | 不改，只 fetch |
+| base repo | `<root>\deepseek-harness` | 官方上游 clone，钉 `dsh-v0.2.2-rc.1` tag | 不改，只 fetch |
 | **base worktree** | `<root>\aishell-base-worktree` | base repo 的 worktree + D-set 补丁 = 构建的源 | 试探性修在这里（见 §3 警告） |
 | plugins repo | `<root>\aishell-dsh-plugins` | 团队插件包（合并权威 team/main） | 版本线动了才动（重钉） |
 

@@ -35,6 +35,8 @@ law. This directory closes that gap: every law that gates a release is
 git-tracked, so a fresh clone carries the full defense.
 
 **Pinned-base quick facts** (always verify against `builder/dset/apply.sh`
-— the TAG line is the live truth): `dsh-v0.2.1-rc.2` as of 2026-10-19;
-five pin spots must move together on a bump (apply.sh TAG, cli.mjs default
-base, MANIFEST.md header, release.sh PINNED_TAG + OFFICIAL_BASE_VERSION).
+— the TAG line is the live truth): `dsh-v0.2.2-rc.1` as of 2026-11-10;
+six pin spots must move together on a bump (apply.sh TAG, cli.mjs default
+base, MANIFEST.md header, release.sh PINNED_TAG + OFFICIAL_BASE_VERSION,
+release-win.ps1 `$PinnedTag` — the Windows gate stayed on rc.2 through the
+0.2.2 rebase precisely because this list stopped at the Linux lane).
