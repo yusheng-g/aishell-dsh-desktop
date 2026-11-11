@@ -69,7 +69,7 @@ RED 时第一证物:`~/.config/@deepseek-ai/dsh-desktop/logs/crash-*-host.log`
 底座升级版发布后,普通升级用户**什么都不用做**——修复后的
 preinstall 在启动时自动清旧链重装。**但发布方**(你/任何会话)必须:
 
-1. §2 的升级腿绿了才允许 `release.sh publish` 动 latest;
+1. §2 的升级腿绿了才允许动 latest(手动四步,见 RELEASE-ONE-LINER.md;publish 子命令已于 2026-11-11 移除);
 2. 版本目录预传(测试)时,在发布说明里写明"升级腿已跑/未跑";
 3. 升级腿 RED 的包**必须从版本目录撤下**(hcloud obs rm),防
    pinned-channel 用户撞上。

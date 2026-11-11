@@ -9,7 +9,7 @@
 # default linux-x64; the five-platform dispatch shape exists from day one):
 #   check              environment self-check (recorded field traps as gates).
 #                      AISHELL_CHECK_SCOPE=build (set by the build gate) downgrades
-#                      the publish-side items (4/11 hcloud/bucket-root) to WARN —
+#                      the release-side items (4/11 hcloud/bucket-root) to WARN —
 #                      a build-only host must not be blocked from building.
 #   build <V>          build version V (FULL chain ~45 min by default; --fast
 #                      = --resume-post ~3 min, valid ONLY when asar-compiled
@@ -20,9 +20,12 @@
 #                      other host keeps the manual-mode copy-back print.
 #   battery <V>        full verify battery incl. --update vs a local OBS stand-in
 #                      (Linux targets only — the mac leg has no battery yet)
-#   publish <V>        upload tar + sha256 + update.json to <V>/ AND latest/,
+#   (publish)         REMOVED 2026-11-11 — the formal release is the manual
+#                      four steps in builder/release/RELEASE-ONE-LINER.md,
+#                      run on the owner's "传latest" word alone.
 #                      public pull-back three-way sha check, then refresh-feeds
-#   all <V>            check -> build -> battery -> publish (--skip-battery)
+#   all <V>            check -> build -> battery (--skip-battery) — ends at
+#                      the battery; latest is the owner's word
 #
 # Idempotent by construction: fixed filenames everywhere, OBS objects
 # overwrite in place, and every subcommand is runnable standalone (the
@@ -78,28 +81,33 @@ Subcommands:
                         --skip-upgrade-leg bypasses it ONLY for identity bumps
                         (base+payload unchanged). Red aborts; the stand-in is kept
                         for post-mortem on red.
-  publish <V>           Upload tar + .sha256 + update.json to the version dir AND
-                        latest/ (hcloud obs cp, public-read), pull everything back
-                        from the public network (three-way sha match), then run
-                        refresh-feeds.sh <V>. Requires explicit approval: --yes or
-                        an interactive version-typing confirmation.
-  all <V>               check -> build -> battery -> publish. Any red step stops the
-                        line. --skip-battery omits the battery step; --yes passes
-                        through to publish.
+  (no publish command — the formal release is MANUAL, by owner decision
+                        2026-11-11: the subcommand was the "传latest" equivalent
+                        and a green-battery session ran it as a staging step once
+                        (latest flipped before the hand test). On the owner's
+                        "传latest": the four manual steps in
+                        builder/release/RELEASE-ONE-LINER.md — latest/ upload
+                        (own-target only), feed merge, refresh-feeds sweep,
+                        pull-back verify.)
+  all <V>               check -> build -> battery. Any red step stops the line.
+                        --skip-battery omits the battery step. The lane ends at
+                        the battery on purpose: the version-dir staging is
+                        manual hcloud cp and latest is the owner's word
+                        (RELEASE-ONE-LINER.md).
 
 Common flags:
   --target <linux-x64|linux-arm64|win-x64|mac-x64|mac-arm64>   (default linux-x64)
   -h / --help                                this help
 
 Notes:
-  build/battery/publish for linux-arm64 are MANUAL MODE on non-arm64 hosts (no
+  build/battery for linux-arm64 are MANUAL MODE on non-arm64 hosts (no
   cross-compilation): build prints the exact commands to run on the arm machine
   and exits 0. See docs/release-runbook.md for the full flow.
 
-  build/battery/publish for mac-* are MANUAL MODE on non-mac hosts (same law:
+  build/battery for mac-* are MANUAL MODE on non-mac hosts (same law:
   the official chain executes target binaries and enforces a macOS build host):
   build prints the on-machine commands (docs/mac-build-guide.md) and exits 0;
-  battery has no mac lane yet (verify.sh is Linux-only) and exits 1; publish
+  battery has no mac lane yet (verify.sh is Linux-only) and exits 1; latest
   runs the standard OBS flow (dmg rides the same tar/sha/feed rules).
 EOF
 }
@@ -140,8 +148,8 @@ semver_shaped() {
 # instead of bypassing release.sh for cli.mjs — the bypass skipped every gate,
 # which was the incident that motivated this lane. Behavior: tag gate and
 # changelog audit are SKIPPED (a test build is not a release; no tag, no
-# changelog entry), publish-side check items downgrade to WARN (they already
-# do under AISHELL_CHECK_SCOPE=build), and publish REFUSES the version
+# changelog entry), release-side check items downgrade to WARN (they already
+# do under AISHELL_CHECK_SCOPE=build), and latest staging REFUSES the version
 # outright — a test artifact must never reach the public channel.
 test_version() {
   printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]-[0-9A-Za-z.-]*test([-.]|$)'
@@ -149,7 +157,7 @@ test_version() {
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    check|build|battery|publish|all)
+    check|build|battery|all)
       [ -z "$CMD" ] || { echo "error: multiple subcommands ($CMD, $1)" >&2; usage; exit 2; }
       CMD="$1"; shift ;;
     --target)
@@ -165,7 +173,13 @@ while [ $# -gt 0 ]; do
     -h|--help) usage; exit 2 ;;
     --*) echo "error: unknown flag $1" >&2; usage; exit 2 ;;
     *)
-      if [ -z "$CMD" ]; then echo "error: unknown subcommand $1" >&2; usage; exit 2
+      if [ -z "$CMD" ]; then
+        if [ "$1" = "publish" ]; then
+          echo "error: publish was REMOVED (owner decision 2026-11-11) — the formal release is the manual four steps in builder/release/RELEASE-ONE-LINER.md, on the owner's 传latest word alone; the version-dir staging is plain hcloud cp" >&2
+        else
+          echo "error: unknown subcommand $1" >&2
+        fi
+        usage; exit 2
       elif [ -n "$V" ]; then echo "error: unexpected extra argument $1" >&2; usage; exit 2
       else V="$1"; shift; fi ;;
   esac
@@ -253,26 +267,26 @@ cmd_check() {
     esac
   done
 
-  # 4. hcloud credentials (publish-critical for every target — the channel
+  # 4. hcloud credentials (release-critical for every target — the channel
   #    bucket is the only sanctioned upload path; obsutil and SDK are banned).
   #    Scope semantics (2026-10-26, the mac leg): a machine that only BUILDS
   #    (the mac build host with the root-700 hcloud and manual bucket owner)
-  #    must not be blocked from building by publish-side credentials — the
+  #    must not be blocked from building by release-side credentials — the
   #    build gate runs check as a precondition. AISHELL_CHECK_SCOPE=build
   #    (set by cmd_build's mandatory gate) downgrades items 4/11 to WARN;
-  #    publish/all keep the default 'release' scope where they FAIL.
+  #    all keeps the default 'release' scope where they FAIL.
   #    Missing credentials still FAIL for a release — nothing uploads then.
   local check_scope="${AISHELL_CHECK_SCOPE:-release}"
   if hcloud obs ls obs://aishell/pkg/ >/dev/null 2>&1; then
     pass "4. hcloud credentials work (obs://aishell/pkg/ listable)"
   elif [ "$check_scope" = build ]; then
-    warn "4. hcloud obs ls obs://aishell/pkg/ failed — no credentials/config; publish cannot run from this host (build scope: not blocking)"
+    warn "4. hcloud obs ls obs://aishell/pkg/ failed — no credentials/config; release cannot run from this host (build scope: not blocking)"
   else
-    fail "4. hcloud obs ls obs://aishell/pkg/ failed — no credentials/config; publish cannot run"
+    fail "4. hcloud obs ls obs://aishell/pkg/ failed — no credentials/config; release cannot run"
   fi
   # 4b. New-channel live gate (stale-repo guard, 2026-10-19 channel migration):
   #     a machine holding a STALE repo (constants still the old aicore channel)
-  #     passes step 4 — that bucket still exists — and would publish to the
+  #     passes step 4 — that bucket still exists — and would release to the
   #     dead channel silently. The public channel must answer 200 here, so an
   #     unsynced machine fails BEFORE building, from repo constants alone; no
   #     prompt-borne reminder is ever needed on any build host (arm64 included,
@@ -355,7 +369,7 @@ cmd_check() {
       warn "7. arm64 remote: AISHELL_ARM64_HOST unset — manual mode; see docs/arm64-build-guide.md for the on-machine walkthrough"
     fi
   elif [ "$TARGET" = win-x64 ]; then
-    warn "7. win-x64: update battery + publish paths now exist (verify-win.ps1 -Update nine legs, PE-magic publish_verify_dir) but no historical green run yet — run the Windows battery before publish (base-upgrade-law §2)"
+    warn "7. win-x64: the update battery lane now exists (verify-win.ps1 -Update nine legs) but no historical green run yet — run the Windows battery before the release (base-upgrade-law §2)"
   elif [ "$TARGET" = mac-x64 ] || [ "$TARGET" = mac-arm64 ]; then
     pass "7. $TARGET: no Linux battery on this target — verify.sh is Linux-only; first-release acceptance is the manual checklist in docs/mac-build-guide.md section 7 (v38/v39/v40 real-mac builds green)"
   fi
@@ -427,7 +441,7 @@ cmd_check() {
   #     the same philosophy as the missing-md path in writeFeed: copy gaps
   #     are an information problem, an emergency release must never be
   #     blocked by copywriting. The version comes from AISHELL_CHECK_VERSION
-  #     (build/publish set it for their gate calls; a bare `check` has no
+  #     (build/all set it for their gate calls; a bare `check` has no
   #     version and the leg is skipped). Counting rules (deliberately loose
   #     to avoid crying wolf): commits = fix/feat-prefixed since the LAST
   #     TAG (the release span), bullets = that version's md lines; the
@@ -436,7 +450,7 @@ cmd_check() {
   #     one-liner), and fix(dset)/fix(verify) commits are often
   #     chain-internal with no user surface — the warning says
   #     "user-visible-ish" and leaves the judgment to the operator, one
-  #     decision before publish.
+  #     decision before the release.
   # Test-build lane (2026-10-30): a -test version never carries a changelog
   # (it is not a release) — the audit would cry wolf on every test build.
   if [ -n "${AISHELL_CHECK_VERSION:-}" ] && test_version "$AISHELL_CHECK_VERSION"; then
@@ -809,7 +823,7 @@ cmd_build() {
   # refuses to start until check is green. Manual-mode prints above stay
   # check-free on purpose: they build nothing here (the chain runs on the
   # target-arch machine, which runs its own build -> its own check).
-  # AISHELL_CHECK_SCOPE=build (2026-10-26, mac leg): publish-side gates
+  # AISHELL_CHECK_SCOPE=build (2026-10-26, mac leg): release-side gates
   # (items 4/11 — hcloud credentials, bucket-root installers) downgrade to
   # WARN — a build-only host (root-700 hcloud, manual bucket owner) must
   # not be blocked from building. Everything else stays FAIL.
@@ -841,7 +855,7 @@ cmd_build() {
   # front door is used, only the release record is not.
   local dist_tag="v$V"
   if test_version "$V"; then
-    echo "build: test build ('$V') — tag gate skipped (throwaway, never publish this version)"
+    echo "build: test build ('$V') — tag gate skipped (throwaway, never release this version)"
   elif [ "$TAGOPT" = 1 ]; then
     if git -C "$DIST_REPO" rev-parse -q --verify "refs/tags/$dist_tag" >/dev/null 2>&1 \
        && [ "$(git -C "$DIST_REPO" rev-parse "$dist_tag^{commit}")" != "$(git -C "$DIST_REPO" rev-parse HEAD)" ]; then
@@ -928,10 +942,10 @@ On the arm64 host (full walkthrough: docs/arm64-build-guide.md):
   node builder/cli.mjs --dist $V --target linux-arm64
 
 Then copy builder/out/$V/ (tar + .sha256 + update.json) back to THIS machine
-and publish from here (battery runs ON the arm machine — verify.sh executes
+and stage from here (battery runs ON the arm machine — verify.sh executes
 the artifact binary; and WITHOUT the update scenario, which is x64-only):
   ssh <arm-host> 'cd <dist-repo> && bash builder/release/release.sh battery $V --target linux-arm64'
-  bash builder/release/release.sh publish $V --target linux-arm64 --yes
+  bash builder/release/release.sh build $V --target linux-arm64 --tag --force  # then battery on the arm machine; latest = owner's word
 
 Nothing was built on this host.
 EOF
@@ -1006,9 +1020,9 @@ The manual path it replaced (still fully usable as a fallback):
   node builder/cli.mjs --dist $V --target $TARGET
 
 Then copy builder/out/$V/ (dmg + .sha256 + update.json) back to THIS machine
-and publish from here (no mac battery exists yet — verify.sh is Linux-only;
+and stage from here (no mac battery exists yet — verify.sh is Linux-only;
 first-release acceptance is the manual checklist in guide section 7):
-  bash builder/release/release.sh publish $V --target $TARGET --yes
+  bash builder/release/release.sh build $V --target $TARGET --tag --force  # then the manual checklist; latest = owner's word
 
 Nothing was built on this host.
 EOF
@@ -1267,393 +1281,24 @@ cmd_battery() {
   return "$rc"
 }
 
-# ---------- publish ----------
-cmd_publish() {
-  # Test-build hard refusal (owner decision 2026-10-30): a -test version is
-  # a throwaway build lane — it must NEVER reach the public channel. Refuse
-  # before any credential, any probe, any network: the strongest gate is the
-  # one that never starts.
-  if test_version "$V"; then
-    echo "error: '$V' is a test build (version carries '-test') — test artifacts are never published. Rebuild under a real version (and tag it) to release." >&2
-    return 1
-  fi
-
-  status_emit --dist "$V" --target "$TARGET" --phase publish --detail "hcloud obs upload + three-way sha + feed sweep"
-
-  # Publish is platform-agnostic: hcloud obs cp + curl pull-back + python3 json
-  # merge, all from this Linux host (hcloud CLI has no Windows build; arm64's
-  # manual-mode pattern uploads from the Linux driver too). The win-x64
-  # publish path is the same tar+sha+feed flow as Linux — the only difference
-  # is the artifact is a .exe (PE magic 4d5a, validated in publish_verify_dir)
-  # and the artifactName. macOS dmgs ride the same path.
-  # NOTE: win-x64 publish MUST wait for the battery green (base-upgrade-law §2:
-  # the U0 preserved-profile upgrade leg must pass before latest/ flips). The
-  # operator runs the Windows battery first, then publishes from here.
-
-  local tar_name out_dir
-  tar_name="$(artifact_name "$TARGET")"
-  out_dir="$DIST_REPO/builder/out/$V"
-  local tar="$out_dir/$tar_name"
-  local sidecar="$tar.sha256"
-  local feed="$out_dir/update.json"
-
-  # Mandatory pre-publish check (owner decision 2026-10-21): the upload is
-  # the LAST place a stale installer entry or a drifted repo can be caught
-  # before the world curls it. Publish is reachable without a build on this
-  # host (arm64's manual mode, or a battery-only session) — so this gate
-  # cannot ride on 'build ran check already'. Items 11's OBS probes cost
-  # seconds; a red item here stops the upload with nothing sent.
-  # The 'all' path runs this twice (its step 1, then build's gate, then this
-  # one) — deliberate, not waste: the second probe happens ~20 minutes later,
-  # after build + battery, and the bucket/repo may have moved underneath in
-  # that window (someone else's mid-session upload). Fresh-at-the-door beats
-  # fresh-an-hour-ago.
-  # Installer root-sync (the placement law's executor, 2026-10-30): the
-  # check gate (item 11) STOPS the publish when the bucket-root
-  # install.sh/uninstall.sh drift from builder/install/ — but a stopped
-  # line only hands the problem to a human, and "upload the repo version
-  # to the ROOT" as a manual step is exactly how a stale one-click entry
-  # outlives its fix session (the alpha.34 incident class). The law says
-  # the upload rides the same session as the change; this block IS that
-  # ride. It MUST run BEFORE the check gate below — check-11's freshness
-  # verdict is the deadlock otherwise: install.sh changed in the repo →
-  # check red → publish stopped → the sync that would green it never
-  # runs. Running first also leaves check as the sync's INDEPENDENT
-  # verifier (a second probe over fresh bytes), not its competitor.
-  # Mechanics: for each installer script, pull the current ROOT copy and cmp
-  # against the repo's; on any difference (or a missing/404 root copy)
-  # upload the repo version to the ROOT — never to a version dir — then
-  # re-pull and re-cmp to verify what the world will curl. Byte-identical
-  # scripts skip (no churn); a FAILED upload or a failed re-verify fails
-  # the publish BEFORE the feed sweep, same as the artifact gates.
-  # Scratch space is its OWN mktemp (publish_verify_dir's pattern), not
-  # BATTERY_ROOT — that path belongs to the battery's stand-in lifecycle
-  # and to check's rootcopy probes; a publish must not depend on either.
-  local inst inst_bad=0 inst_dir
-  inst_dir="$(mktemp -d /tmp/aishell-publish-XXXXXX)"
-  for inst in install.sh uninstall.sh; do
-    local inst_code
-    inst_code="$(curl -sS --max-time 30 -o "$inst_dir/${inst}.rootsync" -w '%{http_code}' "$OBS_PUBLIC/${inst}" 2>/dev/null)" || inst_code=000
-    if [ "$inst_code" != 200 ]; then
-      echo "  installer root-sync: $OBS_PUBLIC/$inst unreachable (HTTP $inst_code) — uploading the repo version"
-    elif cmp -s "$inst_dir/${inst}.rootsync" "$DIST_REPO/builder/install/${inst}"; then
-      echo "  installer root-sync: $inst already current at the bucket root"
-      continue
-    else
-      echo "  installer root-sync: $inst stale at the bucket root — uploading the repo version"
-    fi
-    if hcloud obs cp "$DIST_REPO/builder/install/${inst}" "$OBS_BUCKET/${inst}" -f -acl=public-read >/dev/null 2>&1; then
-      echo "  uploaded $OBS_BUCKET/${inst} (bucket root)"
-    else
-      echo "FAIL: installer root-sync upload $OBS_BUCKET/${inst}" >&2
-      inst_bad=1
-      continue
-    fi
-    # Re-verify what the PUBLIC network now serves — never trust the
-    # upload tool's own success (same law as the artifact pull-back).
-    local inst_code2
-    inst_code2="$(curl -sS --max-time 30 -o "$inst_dir/${inst}.rootverify" -w '%{http_code}' "$OBS_PUBLIC/${inst}" 2>/dev/null)" || inst_code2=000
-    if [ "$inst_code2" = 200 ] && cmp -s "$inst_dir/${inst}.rootverify" "$DIST_REPO/builder/install/${inst}"; then
-      echo "  installer root-sync: $inst verified at the bucket root (public pull-back matches the repo)"
-    else
-      echo "FAIL: installer root-sync verify $OBS_PUBLIC/$inst — HTTP $inst_code2 or bytes differ from the repo version" >&2
-      inst_bad=1
-    fi
-  done
-  rm -rf "$inst_dir"
-  [ "$inst_bad" = 0 ] || { echo "publish: installer root-sync FAILED — the one-click entry is not current; nothing else flipped (feed sweep not run)" >&2; return 1; }
-
-  echo "== publish: mandatory check gate =="
-  if ! AISHELL_CHECK_VERSION="$V" bash "$SCRIPT_PATH" check --target "$TARGET"; then
-    echo "STOPPED AT check (publish precondition) — nothing uploaded" >&2
-    return 1
-  fi
-
-  # Preconditions.
-  [ -f "$tar" ] || { echo "error: $tar missing — build first" >&2; return 1; }
-  [ -f "$sidecar" ] || { echo "error: $sidecar missing — build first" >&2; return 1; }
-  [ -f "$feed" ] || { echo "error: $feed missing — build first (the feed is generated with the artifact)" >&2; return 1; }
-  # Dual-arch merge (owner decision 2026-10-19, replaces the refuse-only
-  # guard): latest/ is a SHARED channel — publishing a second arch of the
-  # same version from a machine holding only that arch's artifact would
-  # overwrite the merged feed and strand the first arch's users (arm64
-  # guide §9). Neither machine knows or needs to know publish ORDER: if the
-  # OBS version dir already carries a feed, ABSORB its targets into the
-  # local one (first publisher's releasedAt is kept — the guide's §9 rule),
-  # then upload the MERGED feed. Whichever side runs second merges
-  # automatically; running first is a no-op merge. Idempotent re-publish
-  # converges to the same merged feed from either side.
-  # One hard refusal remains: the SAME target present on both sides with
-  # DIFFERENT bytes is not ours to auto-arbitrate (two machines built the
-  # same arch of the same version and disagree) — that is an operator
-  # decision, so the publish fails loud naming both shas.
-  local remote_feed
-  remote_feed="$(curl -sS --max-time 30 "$OBS_PUBLIC/$V/update.json" 2>/dev/null)" || remote_feed=""
-  if [ -n "$remote_feed" ] && printf '%s' "$remote_feed" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null; then
-    # `|| rc=$?` INSIDE the assignment: under set -e a bare `merged="$(...)"` whose
-    # substitution exits non-zero kills the function before the rc branches below
-    # run — the refusal paths would be unreachable dead code (found while unit-
-    # driving the merge; the test wrapper's own masking hid it at first).
-    local merged rc=0
-    merged="$(printf '%s' "$remote_feed" | FEED="$feed" python3 -c '
-import json, sys
-remote = json.load(sys.stdin)
-local = json.load(open(__import__("os").environ["FEED"]))
-if remote.get("version") != local["version"]:
-    sys.exit(3)  # remote feed is a DIFFERENT version — refuse, never absorb
-conflicts = sorted(
-    t for t in set(remote.get("targets", {})) & set(local["targets"])
-    if remote["targets"][t] != local["targets"][t]
-)
-if conflicts:
-    print(",".join(conflicts), file=sys.stderr)
-    sys.exit(4)  # same arch, different bytes — operator decision
-merged = dict(local)
-merged["releasedAt"] = remote.get("releasedAt", local.get("releasedAt"))
-# Changelog (2026-10-22): remote wins when local lacks it (the copy was
-# authored on the other arch machine); local wins when both carry it
-# (same-version text drift is cosmetic — the byte-conflict refusal above
-# already guards what matters). Never dropped silently.
-if "changelog" not in merged and "changelog" in remote:
-    merged["changelog"] = remote["changelog"]
-merged["targets"] = {**remote.get("targets", {}), **local["targets"]}
-print(json.dumps(merged, indent=2))' 2>/dev/null)" || rc=$?
-    if [ "$rc" = 0 ] && [ -n "$merged" ]; then
-      printf '%s\n' "$merged" > "$feed"
-      echo "publish: merged remote feed (kept first publisher's releasedAt, local targets win per-arch): $(python3 -c 'import json,sys; print(", ".join(sorted(json.load(open(sys.argv[1]))["targets"])))' "$feed")"
-    elif [ "$rc" = 4 ]; then
-      echo "error: OBS $OBS_BUCKET/$V/ already carries target(s) with DIFFERENT bytes than the local build ($(printf '%s' "$remote_feed" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(", ".join(f"{t}: remote {d[\"targets\"][t][\"sha256\"][:12]}…" for t in sorted(d.get(\"targets\", {}))))' 2>/dev/null)) — same-arch same-version disagreement is an operator decision (inspect both, pick one, re-run)" >&2
-      return 1
-    elif [ "$rc" = 3 ]; then
-      echo "error: OBS $OBS_BUCKET/$V/ carries a feed for a different version — refusing to absorb across versions" >&2
-      return 1
-    else
-      echo "error: dual-arch merge failed unexpectedly (rc=$rc) — refusing to publish rather than risk stranding a target" >&2
-      return 1
-    fi
-  fi
-  local feed_ver
-  feed_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$feed")" \
-    || { echo "error: $feed is not parseable JSON" >&2; return 1; }
-  [ "$feed_ver" = "$V" ] || { echo "error: feed version '$feed_ver' != requested $V" >&2; return 1; }
-  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in d.get("targets", {}) else 1)' "$feed" "$TARGET" \
-    || { echo "error: feed carries no entry for target $TARGET" >&2; return 1; }
-
-  # Explicit-approval gate (standing rule: OBS upload needs explicit user
-  # instruction). --yes, or an interactive terminal where the operator types
-  # the exact version number.
-  if [ "$YES" != 1 ]; then
-    if [ -t 0 ]; then
-      echo "publish: will upload to $OBS_BUCKET (public-read) — OWN TARGET ONLY ($TARGET; other platforms' files are never touched):"
-      local d
-      for d in "$V" latest; do
-        echo "  $OBS_BUCKET/$d/$tar_name"
-        echo "  $OBS_BUCKET/$d/$tar_name.sha256"
-        echo "  $OBS_BUCKET/$d/update.json"
-      done
-      printf 'Type "%s" to confirm: ' "$V"
-      local confirm=""
-      read -r confirm || true
-      if [ "${confirm:-}" != "$V" ]; then
-        echo "publish: confirmation mismatch — aborting (nothing uploaded)" >&2
-        return 1
-      fi
-    else
-      echo "publish requires --yes or an interactive terminal (OBS upload needs explicit approval)" >&2
-      return 1
-    fi
-  fi
-
-  # Local three-way pre-check — BEFORE any byte leaves the machine: local
-  # sidecar == feed sha == recomputed tarball bytes. A locally inconsistent
-  # version must never reach OBS (half-uploaded-state discipline applies to
-  # the source side too: a mismatch here means rebuild, not upload-then-fix).
-  local h_local h_feed h_bytes
-  h_local="$(cut -d' ' -f1 "$sidecar")"
-  h_feed="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["targets"][sys.argv[2]]["sha256"])' "$feed" "$TARGET")"
-  h_bytes="$(sha256sum "$tar" | cut -d' ' -f1)"
-  [ "$h_local" = "$h_feed" ] && [ "$h_local" = "$h_bytes" ] \
-    || { echo "error: local three-way sha mismatch (sidecar '$h_local', feed '$h_feed', recomputed '$h_bytes') — rebuild $V; nothing uploaded" >&2; return 1; }
-
-  # Upload. Every cp's exit code is checked INDIVIDUALLY and counted — a
-  # half-uploaded release must NEVER pass silently (real incident: a cp run
-  # from a relative path failed entirely, zero successes, zero errors loud).
-  # Absolute source paths throughout (same incident class).
-  #
-  # OWN-TARGET LAW (owner decision 2026-10-20, the alpha.34 arm64 incident):
-  # a publisher uploads ONLY its own target's tar + sidecar plus the (merged)
-  # feed — NEVER another platform's artifact files. The merged feed carries
-  # every arch's entries, so the channel stays coherent; but re-uploading
-  # someone else's tar from a machine that does not hold that artifact's
-  # bytes (a "helpful" refresh of a file seen as stale) is exactly how the
-  # alpha.34 latest/ ended up advertising the NEW x64 sha over the OLD x64
-  # bytes: the arm64 publisher merged the feed, was interrupted before
-  # uploading the x64 tar it did not own, and left bytes/sha inconsistent.
-  # Publish your own build; leave every other file you did not build alone.
-  local up_ok=0 up_fail=0 d
-  for d in "$V" latest; do
-    # -threshold raises the multipart cutoff above the artifact size:
-    # hcloud's multipart channel does NOT carry the -acl header on the
-    # InitiateMultipartUpload call, so the bucket's Deny-non-public-read
-    # policy (2026-10-19) rejects >50MB uploads with 403 while the
-    # single-request path passes. 400MB covers every artifact this line
-    # ships (largest ~360MB); if artifacts ever exceed it, raise this.
-    if hcloud obs cp "$out_dir/$tar_name" "$OBS_BUCKET/$d/$tar_name" -f -acl=public-read -threshold=419430400 >/dev/null 2>&1; then
-      up_ok=$((up_ok + 1))
-      echo "  uploaded $OBS_BUCKET/$d/$tar_name"
-    else
-      up_fail=$((up_fail + 1))
-      echo "FAIL: upload $OBS_BUCKET/$d/$tar_name (source $out_dir/$tar_name)" >&2
-    fi
-    if hcloud obs cp "$out_dir/$tar_name.sha256" "$OBS_BUCKET/$d/$tar_name.sha256" -f -acl=public-read >/dev/null 2>&1; then
-      up_ok=$((up_ok + 1))
-      echo "  uploaded $OBS_BUCKET/$d/$tar_name.sha256"
-    else
-      up_fail=$((up_fail + 1))
-      echo "FAIL: upload $OBS_BUCKET/$d/$tar_name.sha256 (source $out_dir/$tar_name.sha256)" >&2
-    fi
-    if hcloud obs cp "$out_dir/update.json" "$OBS_BUCKET/$d/update.json" -f -acl=public-read >/dev/null 2>&1; then
-      up_ok=$((up_ok + 1))
-      echo "  uploaded $OBS_BUCKET/$d/update.json"
-    else
-      up_fail=$((up_fail + 1))
-      echo "FAIL: upload $OBS_BUCKET/$d/update.json (source $out_dir/update.json)" >&2
-    fi
-  done
-  if [ "$up_fail" != 0 ]; then
-    echo "publish: $up_fail of $((up_ok + up_fail)) uploads FAILED — aborting BEFORE any feed flip; the channel is only as uniform as its last complete sweep" >&2
-    return 1
-  fi
-
-  # Public pull-back self-check (never trust the upload tool's own success):
-  # for BOTH the version dir and latest — feed version, sidecar, the FULL
-  # tarball bytes, HTTP 200 + downloaded size == local size, gzip magic, and
-  # a three-way sha MATCH against the pre-checked local hash.
-  local local_size
-  local_size="$(stat -c '%s' "$tar")"
-  for d in "$V" latest; do
-    publish_verify_dir "$d" "$tar_name" "$V" "$h_local" "$local_size" || return 1
-  done
-
-  # Feed sweep LAST — the feed is the uniform switch (publish discipline).
-  # Run from $DIST_REPO: refresh-feeds.sh resolves its feed input
-  # (builder/out/$V/update.json) RELATIVE TO THE CWD — without the cd, a
-  # publish started anywhere else uploads everything and then dies with a
-  # misleading "no feed — build first", leaving every historical dir's feed
-  # unswept (the stranded-pins incident class, live-proven 2026-10-18).
-  (cd "$DIST_REPO" && bash builder/release/refresh-feeds.sh "$V") \
-    || { echo "FAIL: refresh-feeds.sh exited non-zero — feed sweep incomplete; rerun publish (idempotent) after fixing" >&2; return 1; }
-
-  # Cross-target sha coherence gate (the alpha.34 arm64 incident's blind
-  # spot): the own-target pull-back above verifies the bytes THIS machine
-  # uploaded, but the merged feed advertises OTHER platforms' targets too,
-  # and nothing checked those against what actually sits in latest/. The
-  # incident: the arm64 publisher merged the new x64 sha into the feed, was
-  # interrupted before uploading the x64 tar (a file it did not own), and
-  # left latest/ advertising the new sha over the old bytes — every x64
-  # user's next update would fail checksum. The gate: for EVERY target the
-  # feed carries, the remote sidecar under latest/ must carry the SAME sha
-  # as the feed entry. We do not hold those bytes (own-target law) and do
-  # not re-download them (size); the sidecar-vs-feed match catches the
-  # bytes/sha split exactly, at a cost of one small GET per target.
-  local cross_t cross_bad=0
-  for cross_t in $(python3 -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1])).get("targets", {}))))' "$feed" 2>/dev/null); do
-    local cross_name cross_feedsha cross_sc cross_code
-    cross_name="$(artifact_name "$cross_t")" || { echo "FAIL: cross-target gate: feed carries unknown target '$cross_t'" >&2; cross_bad=1; continue; }
-    cross_feedsha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["targets"][sys.argv[2]]["sha256"])' "$feed" "$cross_t")"
-    cross_code="$(curl -sS --max-time 30 -o /tmp/aishell-cross-sc -w '%{http_code}' "$OBS_PUBLIC/latest/$cross_name.sha256" 2>/dev/null)" || cross_code=000
-    if [ "$cross_code" != 200 ]; then
-      echo "FAIL: cross-target gate: latest/$cross_name.sha256 HTTP $cross_code — feed advertises '$cross_t' but the sidecar is missing (half-published state)" >&2
-      cross_bad=1; continue
-    fi
-    cross_sc="$(cut -d' ' -f1 /tmp/aishell-cross-sc)"
-    if [ "$cross_sc" != "$cross_feedsha" ]; then
-      echo "FAIL: cross-target gate: latest/$cross_name sidecar '$cross_sc' != feed sha '$cross_feedsha' — the channel advertises bytes it does not carry (the alpha.34 arm64 incident class); fix by uploading $cross_t's artifact from the machine that built it" >&2
-      cross_bad=1
-    fi
-  done
-  rm -f /tmp/aishell-cross-sc
-  [ "$cross_bad" = 0 ] || return 1
-  echo "  cross-target gate: every feed target's sha matches its latest/ sidecar"
-
-  # Idempotence note: fixed filenames + OBS overwrite semantics mean a
-  # re-run re-cps the same objects and re-sweeps the feeds — no duplicates,
-  # no corruption, by construction.
-  echo "publish: OK — $OBS_BUCKET/$V/ + latest/ carry $V ($TARGET), all feeds swept"
-  status_emit --dist "$V" --target "$TARGET" --phase publish --detail "publish: OK — $OBS_BUCKET/$V/ + latest/ flipped ($TARGET)"
-  return 0
-}
-
-publish_verify_dir() {
-  local d="$1" tar_name="$2" v="$3" want_sha="$4" want_size="$5"
-  local base="$OBS_PUBLIC/$d"
-  local tmp
-  tmp="$(mktemp -d /tmp/aishell-publish-XXXXXX)"
-  local code size
-
-  code="$(curl -sS --max-time 30 -o "$tmp/feed.json" -w '%{http_code}' "$base/update.json" 2>/dev/null)" || code=000
-  [ "$code" = 200 ] || { echo "FAIL: pull-back $d/update.json HTTP $code (expected 200)" >&2; rm -rf "$tmp"; return 1; }
-  local rv
-  rv="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$tmp/feed.json")" \
-    || { echo "FAIL: pull-back $d/update.json unparseable" >&2; rm -rf "$tmp"; return 1; }
-  [ "$rv" = "$v" ] || { echo "FAIL: pull-back $d/update.json advertises '$rv', expected $v" >&2; rm -rf "$tmp"; return 1; }
-
-  code="$(curl -sS --max-time 30 -o "$tmp/sidecar" -w '%{http_code}' "$base/$tar_name.sha256" 2>/dev/null)" || code=000
-  [ "$code" = 200 ] || { echo "FAIL: pull-back $d/$tar_name.sha256 HTTP $code" >&2; rm -rf "$tmp"; return 1; }
-  local h_rs
-  h_rs="$(cut -d' ' -f1 "$tmp/sidecar")"
-
-  local dl
-  dl="$(curl -sS --max-time 600 -o "$tmp/tar" -w '%{http_code} %{size_download}' "$base/$tar_name" 2>/dev/null)" || dl="000 0"
-  code="${dl% *}"; size="${dl#* }"
-  [ "$code" = 200 ] || { echo "FAIL: pull-back $d/$tar_name HTTP $code (expected 200)" >&2; rm -rf "$tmp"; return 1; }
-  [ "$size" = "$want_size" ] || { echo "FAIL: pull-back $d/$tar_name downloaded $size bytes, local artifact is $want_size" >&2; rm -rf "$tmp"; return 1; }
-
-  local h_rt magic magic_want
-  h_rt="$(sha256sum "$tmp/tar" | cut -d' ' -f1)"
-  magic="$(od -An -tx1 -N2 "$tmp/tar" | tr -d ' \n')"
-  # Magic by artifact kind: Linux tarballs are gzip (1f8b); Windows NSIS .exe
-  # and macOS .dmg are PE/Mach-O… actually dmg is UDIF (28 62 00 00 = "xdr"),
-  # but the dmg is validated by its own hdiutil attach elsewhere — here the
-  # publish pull-back only runs for tar.gz and .exe. NSIS .exe is a PE (MZ =
-  # 4d5a); gzip magic against an exe must FAIL (it did, silently, before this
-  # branch — the win-x64 publish path was exit-1 until T6).
-  case "$tar_name" in
-    *.tar.gz) magic_want="1f8b" ;;
-    *.exe)    magic_want="4d5a" ;;
-    *)        magic_want="$magic" ;;  # unknown kind — accept (the sha gate is authoritative)
-  esac
-  [ "$magic" = "$magic_want" ] || { echo "FAIL: pull-back $d/$tar_name magic $magic, expected $magic_want" >&2; rm -rf "$tmp"; return 1; }
-  if [ "$h_rt" = "$want_sha" ] && [ "$h_rs" = "$want_sha" ]; then
-    echo "  pull-back $d: three-way sha MATCH ($want_sha), size $size, magic $magic_want OK"
-  else
-    echo "FAIL: pull-back $d: sha mismatch — local/feed '$want_sha', remote sidecar '$h_rs', remote tarball '$h_rt'" >&2
-    rm -rf "$tmp"; return 1
-  fi
-  rm -rf "$tmp"
-  return 0
-}
-
 # ---------- all ----------
 cmd_all() {
   semver_shaped "$V" || { echo "error: version '$V' is not semver-shaped" >&2; return 1; }
-  # Test-build lane (2026-10-30): 'all' ends in publish — a -test version
-  # cannot ride it (publish refuses -test versions by design). Run
+  # Test-build lane (2026-10-30): 'all' ends at the battery — a -test version
+  # cannot ride it. Run
   # 'build <V> --target <T>' + 'battery' for a test build instead.
   if test_version "$V"; then
-    echo "error: 'all' is the release lane (check → build → battery → publish) and '$V' is a -test version — test builds never publish. Use: bash builder/release/release.sh build $V --target $TARGET && bash builder/release/release.sh battery <unpacked-dir>" >&2
+    echo "error: 'all' runs check → build → battery and '$V' is a -test version — test builds never release. Use: bash builder/release/release.sh build $V --target $TARGET && bash builder/release/release.sh battery <unpacked-dir>" >&2
     return 1
   fi
-  local steps=4
-  [ "$SKIP_BATTERY" = 1 ] && steps=3
-  echo "== release all: version $V, target $TARGET, $steps steps =="
+  local steps=3
+  [ "$SKIP_BATTERY" = 1 ] && steps=2
+  echo "== release all: version $V, target $TARGET, $steps steps (ends at battery — the release itself is the owner's word, see RELEASE-ONE-LINER.md) =="
 
   local build_args=(build "$V" --target "$TARGET")
   [ "$FORCE" = 1 ] && build_args+=(--force)
   [ "$FAST" = 1 ] && build_args+=(--fast)
   [ "$TAGOPT" = 1 ] && build_args+=(--tag)
-  local publish_args=(publish "$V" --target "$TARGET")
-  [ "$YES" = 1 ] && publish_args+=(--yes)
 
   echo
   echo "[1/$steps] check"
@@ -1685,15 +1330,8 @@ cmd_all() {
   fi
 
   echo
-  echo "[$steps/$steps] publish"
-  if bash "$SCRIPT_PATH" "${publish_args[@]}"; then
-    echo "[$steps/$steps] publish: OK"
-  else
-    echo "STOPPED AT publish (step $steps/$steps)" >&2; return 1
-  fi
-
-  echo
-  echo "== release all: DONE — $V published ($TARGET) =="
+  echo "== release all: DONE — $V green through the battery ($TARGET) =="
+  echo "== next: stage the version dir manually (hcloud cp), then latest waits for the owner's 传latest word (RELEASE-ONE-LINER.md) =="
   return 0
 }
 
@@ -1704,7 +1342,6 @@ case "$CMD" in
   check)   cmd_check ;;
   build)   cmd_build ;;
   battery) cmd_battery ;;
-  publish) cmd_publish ;;
   all)     cmd_all ;;
 esac
 exit $?

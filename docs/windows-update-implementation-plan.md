@@ -301,7 +301,7 @@ EOF
 **验证**：
 - [ ] `release.sh check --target win-x64` 不再因 win-x64 占位失败（check 项 7 的 warn 保留——证据构建未完成前仍提示风险）
 - [ ] `release.sh battery <V> --target win-x64` 打印 manual mode 指引（不从 Linux 机跑 verify）
-- [ ] `release.sh publish <V> --target win-x64 --yes`（在产物就绪前提下）完成 OBS 上传 + 公网拉回三方核对 + refresh-feeds
+- [ ] 传latest 手动四步（RELEASE-ONE-LINER.md；在产物就绪+owner 明示前提下）完成 OBS 上传 + 公网拉回三方核对 + refresh-feeds
 - [ ] PE magic 检查：下载 exe 后 `od -An -tx1 -N2` 前两字节 = `4d 5a`
 - [ ] 双架构合并 law 生效：win-x64 后发吸收 OBS 已有 feed 的 linux targets（保先发 releasedAt）
 

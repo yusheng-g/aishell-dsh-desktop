@@ -45,15 +45,13 @@ or battery means NOTHING gets uploaded, version dir included):
 
 Green → stage + tag, automatically (no separate instruction needed):
 
-> **STOP — read before the first hcloud command after a green battery
-> (2026-11-10 incident, owner rollback order):** the green-battery
-> staging step is the THREE manual `hcloud obs cp` lines below ONLY.
-> `release.sh publish <V> --yes` is NOT "upload the version dir" — it
-> is the "传latest" equivalent (version dir + latest/ + the full
-> historical-feed sweep in one step; see the publish usage in
-> release.sh). Running it on a green battery publishes the release
-> before the owner's hand test, which is the owner's decision alone.
-> The version dir: manual cp lines. latest/: never on your own.
+> **STOP — read before the first hcloud command after a green battery.**
+> The green-battery staging step is the THREE manual `hcloud obs cp`
+> lines below ONLY. The `publish` subcommand was REMOVED (owner decision
+> 2026-11-11, after it ran on a green battery and flipped latest before
+> the hand test): there is no scripted release anymore. `latest/` flips
+> ONLY by the owner's "传latest" word, through the four manual steps in
+> the 传latest section below — never on your own initiative.
 
 ```bash
 # 1) the version dir (the hand-test area)
@@ -94,11 +92,6 @@ bash builder/release/refresh-feeds.sh <VERSION>
 #    advertise <VERSION>.
 ```
 
-Shortcut equivalent (also re-uploads the version dir idempotently and
-runs the cross-target sha coherence gate):
-`release.sh publish <V> --target X --yes` — version dir + latest +
-full sweep in one step.
-
 ## Other targets (run ON that machine — no cross-compilation, ever)
 
 ```bash
@@ -129,12 +122,12 @@ git fetch origin && git merge --ff-only
 - Do NOT bypass, do NOT retry with different flags, do NOT
   "helpfully" touch other platforms' files on the channel.
 - A half-published state (feed says X, bytes say Y) is fixed by the
-  machine that BUILT that target re-running publish — never by a
-  machine that does not hold the bytes.
+  machine that BUILT that target re-uploading its own files and re-running
+  the manual steps — never by a machine that does not hold the bytes.
 
 ## After green
 
 - Report: sha + artifact path + battery count → the operator's manual
-  test gate → publish on the explicit word (see above).
+  test gate → the manual 传latest steps on the explicit word (see above).
 - Tag push is YOUR explicit act (the gate only demands honesty, not
   publication): `git push origin v<VERSION> && git push upstream v<VERSION>`
