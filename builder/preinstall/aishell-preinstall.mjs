@@ -265,12 +265,42 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
     // rmTree's doc comment (the 0.0.1 field deadlock).
     rmTree(join(profileDir, 'node_modules', scope))
   }
+  // The module-dir state (found live on the 0.0.2→0.0.3 field upgrade): a
+  // profile that ever carried a registry dependency (a market-plugin install
+  // by pnpm add) keeps pnpm's internal lock at node_modules/.pnpm/lock.yaml,
+  // and pnpm add resolves a registry package's optionalDependencies for EVERY
+  // platform — so that internal lock carries rows like
+  // @napi-rs/keyring-darwin-arm64 that this build's payload never ships. The
+  // supply-chain verification reads that internal lock even when the profile
+  // lockfile is gone (deleted above), and offline it dies
+  // ERR_PNPM_NO_OFFLINE_META on the first registry row — the app dead-ends
+  // on an upgrade whose real lockfile no longer mentions the package.
+  // Remove the whole .pnpm state directory on the reinstall path: it is
+  // pnpm's private cache of THIS profile's node_modules shape, rebuilt from
+  // the fresh offline resolution, exactly like the lockfile above.
+  rmTree(join(profileDir, 'node_modules', '.pnpm'))
   // The profile lockfile: delete it so the offline install re-resolves the
   // plugin file: specs against the NEW tgz (its integrity hashes are from the
   // previous repin). The official template bundles are re-resolved identically
   // from the asar tree, so a lost lockfile costs one resolution pass, not a
   // different tree.
   rmSync(join(profileDir, 'pnpm-lock.yaml'), { force: true })
+  // Third-party dependency rows (found live on a 0.0.2→0.0.3 field upgrade):
+  // a profile the user installed market plugins into carries exact registry
+  // rows the product payload does not ship. An offline install cannot resolve
+  // or even verify a registry row — pnpm's supply-chain check reads the
+  // metadata mirror for every registry row in the lockfile, fresh resolution
+  // reads it too — so their presence in the manifest killed the whole
+  // reinstall behind a bare 'Command failed' with empty stderr (pnpm 11
+  // writes its fatal text to stdout, where the progress filter dropped it).
+  // Quarantine: read the rows BEFORE the manifest rewrite below, exclude
+  // them from the offline install, then restore them and re-install online
+  // (best-effort, bounded — see the post-install block).
+  // Third-party rows read BEFORE the manifest rewrite: the offline install
+  // cannot carry registry rows (see the quarantine comment at the install
+  // below), so they are read here, excluded from the install manifest, and
+  // restored after the product install succeeds. See readForeignRows.
+  const foreignRows = readForeignRows(profileDir)
   for (const entry of [...manifest.plugins, ...manifest.closure]) {
     const target = join(dir, entry.file)
     const linkPath = join(profilePayloadDir, entry.file)
@@ -294,7 +324,9 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   for (const p of manifest.peers) {
     if (p.source === 'official-tree') peers[p.name] = '*'
   }
-  writeProfileManifest(profileDir, pluginDeps, peers, manifest)
+  // excludeForeign=true drops the third-party rows from the manifest for the
+  // offline install; the restore below adds them back.
+  writeProfileManifest(profileDir, pluginDeps, peers, manifest, { excludeForeign: Object.keys(foreignRows).length > 0 })
   const officialTree = materializeOfficialTree(homeOf(profileDir), manifest.peers, log)
   writeProfileWorkspace(profileDir, manifest, officialTree)
   writeCompliancePatch(profileDir)
@@ -316,6 +348,15 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   ]
   const pnpm = options.pnpm ?? pnpmCandidates.find(candidate => existsSync(candidate)) ?? pnpmCandidates[0]
   const node = options.node ?? process.execPath
+  // Third-party quarantine (the 0.0.2→0.0.3 field-upgrade fix). The offline
+  // install below runs with a manifest that excludes every third-party row:
+  // registry specs cannot resolve or verify without the network (pnpm's
+  // supply-chain check reads the metadata mirror for every registry row), so
+  // their presence would kill the reinstall and the whole app with it. The
+  // product set is all file: specs — fully offline-resolvable — so the
+  // quarantine install succeeds where the full manifest died. foreignRows was
+  // read from the profile BEFORE this point (readForeignRows), because
+  // writeProfileManifest has already rewritten the manifest by then.
   log(`aishell preinstall: pnpm --offline into ${profileDir}`)
   await run(node, [pnpm, 'install', '--offline', '--ignore-scripts', '--dir', profileDir], log)
   linkManifestPeers(profileDir, manifest, officialTree)
@@ -323,6 +364,31 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   // imports can now bridge to them (before the install they were absent and
   // the bridge would no-op).
   bridgeTreeExternalDeps(profileDir, officialTree, manifest)
+
+  // Quarantine release: the product set is installed and the stamp is about
+  // to bless this state, so put the user's third-party rows back into the
+  // manifest and give them one bounded ONLINE install. The upgrade itself
+  // usually just came over the network — the machine is online — so the
+  // common case restores the user's plugins fully within the same launch. A
+  // genuinely offline machine fails this install harmlessly (it resolves
+  // nothing; the manifest keeps the rows, the plugin market still lists
+  // them, and any later online operation — a market add/update or the next
+  // preinstall pass — resolves them) and the app is no worse than a profile
+  // without those plugins. Best-effort by design: a failure here must never
+  // block the boot the quarantine just saved.
+  // The 45s bound sits below the profile lock's 60s stale-takeover limit
+  // (withProfileLock): a concurrent guard must never take the lock over from
+  // a live holder still inside its restore window.
+  if (Object.keys(foreignRows).length > 0) {
+    try {
+      restoreForeignRows(profileDir, foreignRows)
+      log(`aishell preinstall: restoring ${Object.keys(foreignRows).length} third-party row(s) — one online install, bounded`)
+      await run(node, [pnpm, 'install', '--ignore-scripts', '--no-frozen-lockfile', '--dir', profileDir], log, { timeoutMs: 45_000, quiet: true })
+      log('aishell preinstall: third-party rows restored')
+    } catch (error) {
+      log(`aishell preinstall: third-party rows left in the manifest but not installed offline (offline machine?) — they resolve on the next online operation: ${error.message.split('\n')[0]}`)
+    }
+  }
 
   writeStamp(stampPath, digest)
   log(`aishell preinstall: installed ${manifest.plugins.length} plugins (${digest.slice(0, 12)}…)`)
@@ -872,14 +938,61 @@ function isAishellPlugin(name) {
 const RETIRED_PLUGIN_HINTS = ['aishell-dsh-base', 'aishell-dsh-brand', 'aishell-dsh-client-credentials',
   'aishell-dsh-credentials-store', 'aishell-dsh-tokenhub', 'aishell-dsh-llm', 'aishell-dsh-ops-deploy']
 
-export function writeProfileManifest(profileDir, pluginDeps, peers, manifest) {
+/**
+ * Third-party rows of a profile: the manifest rows that are neither product
+ * scope (@huaweidevtools/, @huaweicloud/ — the payload owns them) nor file:
+ * specs (a locally-pinned row resolves offline like a product row). These are
+ * the rows a user's market installs added — exact registry specs in
+ * `dependencies` (pnpm add --save-exact), or a range a differently-tooled
+ * install wrote. They must leave the manifest for the offline product
+ * install and return after it; read them BEFORE writeProfileManifest's
+ * rewrite drops nothing (it preserves foreign rows, but the quarantine needs
+ * the rows themselves).
+ * @param {string} profileDir - the profile directory.
+ * @returns {Record<string, string>} name → spec of every third-party row.
+ */
+export function readForeignRows(profileDir) {
+  const pkg = safeJson(join(profileDir, 'package.json')) ?? {}
+  const rows = {}
+  for (const [name, spec] of Object.entries(pkg.dependencies ?? {})) {
+    if (isAishellPlugin(name)) continue
+    if (String(spec).startsWith('file:')) continue
+    rows[name] = spec
+  }
+  return rows
+}
+
+/**
+ * Put the quarantined third-party rows back into the manifest's dependencies
+ * after the offline product install. Merge semantics: the current manifest
+ * owns the product rows (devDependencies) and the profile's other foreign
+ * rows; the restored rows were read from the same manifest before the
+ * rewrite, so a row that another actor removed in between stays removed.
+ * @param {string} profileDir - the profile directory.
+ * @param {Record<string, string>} rows - name → spec rows to restore.
+ */
+function restoreForeignRows(profileDir, rows) {
+  const manifestPath = join(profileDir, 'package.json')
+  const pkg = safeJson(manifestPath)
+  if (pkg === undefined) throw new Error('aishell preinstall: profile manifest vanished during install')
+  pkg.dependencies = { ...(pkg.dependencies ?? {}), ...rows }
+  writeFileSync(manifestPath, `${JSON.stringify(pkg, undefined, 2)}\n`)
+}
+
+export function writeProfileManifest(profileDir, pluginDeps, peers, manifest, options) {
+  const excludeForeign = options?.excludeForeign === true
   const manifestPath = join(profileDir, 'package.json')
   let pkg = safeJson(manifestPath) ?? { name: 'dsh-profile-web', private: true, dependencies: {} }
   // Replace (not merge) every prior aishell-plugin dependency: the payload
   // set is the authority, and stale entries from another scope double-load.
+  // excludeForeign (the offline quarantine) drops the third-party registry
+  // rows too — the restore step after the install adds them back; without
+  // it the rows survive as always.
   const dependencies = {}
   for (const [name, spec] of Object.entries(pkg.dependencies ?? {})) {
-    if (!isAishellPlugin(name)) dependencies[name] = spec
+    if (isAishellPlugin(name)) continue
+    if (excludeForeign && String(spec).startsWith('file:') === false) continue
+    dependencies[name] = spec
   }
   // devDependencies gets the same replace-not-merge treatment for OUR scope
   // only; rows other tools or the user put there survive (there are none
@@ -1201,7 +1314,22 @@ export function specDrift(profile, manifest) {
   return drifted
 }
 
-function run(node, args, log) {
+/**
+ * Last `limit` characters of a chunk list's joined text, trimmed. For
+ * surfacing a failed child's output tail in the thrown message: the whole
+ * buffer would bury the ERR_PNPM_* line under progress noise.
+ * @param {string[]} chunks - stdout chunks captured by the data listener.
+ * @param {number} limit - character budget from the end.
+ * @returns {string} the trimmed tail; empty when nothing was captured.
+ */
+function tailText(chunks, limit) {
+  const text = chunks.join('')
+  if (text === '') return ''
+  return text.slice(-limit).trim()
+}
+
+function run(node, args, log, options) {
+  const quiet = options?.quiet === true
   return new Promise((resolvePromise, reject) => {
     // The bundled bin/node wrapper execs $DSH_DESKTOP_NODE_EXECUTABLE (the
     // Electron binary in Node mode) — the same environment contract the
@@ -1209,8 +1337,11 @@ function run(node, args, log) {
     // stdio pipe with live listeners: pnpm's package progress lines stream
     // to the log (first-launch observability) instead of landing in a
     // buffer the user never sees.
+    // timeoutMs (the online best-effort restore install): bound the wait so
+    // a dead network cannot hang the boot the quarantine just saved.
     const child = execFile(node, args, {
       maxBuffer: 64 << 20,
+      timeout: options?.timeoutMs,
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: '1',
@@ -1226,26 +1357,38 @@ function run(node, args, log) {
         // consistent with the reinstall semantics, not a surprise loss.
         CI: 'true',
       },
-    }, (error, _stdout, stderr) => {
+    }, (error, stdout, stderr) => {
       if (error !== null) {
         log(String(stderr))
         // Surface pnpm's own text (the ERR_PNPM_* line, the supply-chain
         // verdict, the unresolvable package) in the thrown message — not just
-        // execFile's generic 'Command failed: <cmd>'. The stderr is logged
-        // above for the main-process console, but the thrown Error is what the
-        // D5 seam surfaces to the renderer error layer; without the real pnpm
-        // text there, a failure like ERR_PNPM_NO_OFFLINE_META reads as an
-        // empty 'Command failed:' and the cause is invisible without a manual
-        // re-run (found live on the alpha.9 Windows install: the freebsd-x64
-        // resolution failure had zero renderer-visible evidence).
-        const detail = String(stderr).trim()
+        // execFile's generic 'Command failed: <cmd>'. Both streams matter:
+        // pnpm 11 writes its fatal ERR_PNPM_* text to STDOUT (verified live:
+        // a forced ERR_PNPM_NO_OFFLINE_META run left stderr at 0 bytes and
+        // the whole failure text on stdout, where the progress filter below
+        // dropped it — the 0.0.3 field upgrade surfaced to the user as a bare
+        // 'Command failed' with empty stderr and zero renderer-visible
+        // evidence). The stdout tail is captured across chunks by the
+        // listener below; error.message already carries stderr's text.
+        const stdoutText = tailText(stdoutTail, 4_000)
+        const detail = [String(stderr).trim(), stdoutText].filter(t => t !== '').join('\n')
         reject(new Error(`aishell preinstall: pnpm failed (${error.message})${detail !== '' ? `\n${detail}` : ''}`))
         return
       }
       resolvePromise()
     })
+    // Rolling tail of pnpm's stdout for the failure path above. Kept small:
+    // the success path streams progress lines to the log live (below) and
+    // never touches this buffer.
+    const stdoutTail = []
     child.stdout?.on('data', (chunk) => {
-      for (const line of String(chunk).split('\n')) {
+      const text = String(chunk)
+      stdoutTail.push(text)
+      if (stdoutTail.join('').length > 64_000) {
+        while (stdoutTail.length > 1 && stdoutTail.join('').length > 32_000) stdoutTail.shift()
+      }
+      if (quiet) return
+      for (const line of text.split('\n')) {
         // Progress lines only (Packages:, Progress:, Done, +/- additions);
         // full tarball listings would flood the log.
         if (/^(Packages:|Progress:|Done|[-+]+)/.test(line) && line.trim() !== '') {

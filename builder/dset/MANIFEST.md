@@ -6,9 +6,11 @@ Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 Chain audit (fresh-replay measured on the 0.2.2-rc.1 base, 2026-11-11,
 19/19 patches — D4 retired 2026-11-04, D21 retired 2026-11-10, and D18
 re-cut back onto rc.1 2026-11-11, all see their table notes; re-measured
-after the d76790a re-cut, which no session had done — the close-out law's
-own blind spot, caught building 0.0.3):
-60 files changed, 1502 insertions(+), 248 deletions(-) — release.sh check
+after the d76790a re-cut AND after the D7 CLI-guard rebuild that the first
+re-measurement missed (apps/cli/src/plugin.ts +42/−1, the internalize patch
+spec's PROFILE_TEMPLATES import fixed to its true source in the same
+re-measure window) — the 61st file was exactly that delta):
+61 files changed, 1544 insertions(+), 249 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW
