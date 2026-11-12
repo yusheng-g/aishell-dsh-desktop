@@ -63,16 +63,17 @@ index 86d0cc7525..906b9a6cd9 100644
        process.stderr.write(`dsh: ${String(error)}\n`)
 diff --git a/apps/cli/tests/plugin-scope.spec.ts b/apps/cli/tests/plugin-scope.spec.ts
 new file mode 100644
-index 0000000000..d229a640fd
+index 0000000000..916c4d0182
 --- /dev/null
 +++ b/apps/cli/tests/plugin-scope.spec.ts
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,110 @@
 +/** The preinstalled plugin scope is the distribution itself: every write path refuses it, the CLI included. */
 +import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 +import { tmpdir } from 'node:os'
 +import { join } from 'node:path'
 +import { expect, it, onTestFinished, vi } from 'vitest'
-+import { getDshRuntimeVersion, initProfile, PROFILE_TEMPLATES } from '@deepseek-ai/dsh-app-boot'
++import { getDshRuntimeVersion, initProfile } from '@deepseek-ai/dsh-app-boot'
++import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 +import { runPluginCommand, runProfilePnpm } from '@deepseek-ai/dsh-plugin-manager/operations'
 +import { refuseProtectedPluginCommand, runPlugin } from '../src/plugin.ts'
 +

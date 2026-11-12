@@ -815,11 +815,12 @@ function swapAsarBrand(args, appDir) {
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: pnpm was not found', replace: 'aishell: pnpm was not found', expect: 1, hard: true },
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: to accept the risk, run: dsh plugin --profile', replace: 'aishell: to accept the risk, run: aishell plugin --profile', expect: 1, hard: true },
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: plugin command failed', replace: 'aishell: plugin command failed', expect: 1, hard: true },
-    // 0.2.2 removed the 'dsh: ${refusal}' plugin-refusal message shape (the
-    // file carries 10 'dsh: ' diagnostics now - warnings, allow-version,
-    // error echoes - CLI protocol output, not product names). Rule deleted;
-    // swapAsarBrand has no expect-0 semantics (found 0 + replacement absent
-    // reads as drift), so retirement = removal from the table.
+    // The 'dsh: ${refusal}' plugin-refusal shape: deleted during the 0.2.2
+    // re-cut (the official base had removed it), then REBORN in the D7 CLI
+    // guard rebuild — refuseProtectedPluginCommand's output line. The battery
+    // backstop caught the regression on the first build that carried the
+    // rebuilt guard (0.0.4-test.1). expect:1 — one refusal echo in the chunk.
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: ${refusal}', replace: 'aishell: ${refusal}', expect: 1, hard: true },
     { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/plugin-*.js', find: 'dsh: git-hosted plugins', replace: 'aishell: git-hosted plugins', expect: 1, hard: true },
     // dsh/lib/profile-boot-C14i-8IN.js — the CLI's profile boot. NAME is
     // the diagnostic prefix feeding every ${NAME}: boot error at once.
