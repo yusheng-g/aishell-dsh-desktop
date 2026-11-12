@@ -1237,7 +1237,16 @@ cmd_battery() {
   if [ "$SKIP_UPGRADE_LEG" = 1 ]; then
     echo "battery: upgrade leg SKIPPED by flag (operator asserts base+payload unchanged — base-upgrade-law lane D)"
   else
-    prev_v="$(ls -1 "$DIST_REPO/builder/out" 2>/dev/null | grep -E '^0\.[0-9]+\.[0-9]+-' | sort -V | awk -v cur="$V" '$0 != cur' | tail -1)"
+    # Previous = the highest builder/out version strictly below the current
+    # one. The pattern admits BOTH shapes this dist has shipped:
+    # three-segment formal numbers (0.0.2, 0.0.3) and suffixed prereleases
+    # (0.0.1-alpha.40). The old dash-only pattern silently picked
+    # 0.0.1-alpha.40 while 0.0.3 sat right beside it (found re-running the
+    # battery for 0.0.4-test.1; the 0.0.3 battery had noticed the wrong pick
+    # and papered over it with a manual upgrade verification). sort -V puts
+    # every version in ascending order, so "strictly below V" is exactly the
+    # lines BEFORE V's own position; the last of those is the previous.
+    prev_v="$(ls -1 "$DIST_REPO/builder/out" 2>/dev/null | grep -E '^0\.[0-9]+\.[0-9]+(-|$)' | sort -V | awk -v cur="$V" '$0 == cur { exit } { prev = $0 } END { print prev }')"
     if [ -n "$prev_v" ] && [ -f "$DIST_REPO/builder/out/$prev_v/$tar_name" ]; then
       rm -rf "$BATTERY_ROOT/prev-unpacked"
       mkdir -p "$BATTERY_ROOT/prev-unpacked"
