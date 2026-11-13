@@ -188,7 +188,21 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
         const rowsDir = join(profileDir, 'node_modules', '@deepseek-ai')
         const rows = existsSync(rowsDir) ? readdirSync(rowsDir) : []
         const asarDshVersion = JSON.parse(readFileSync(join(process.resourcesPath, 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')).version
-        const staleRows = rows.filter(name => !readlinkSync(join(rowsDir, name)).includes(join('.official-tree', asarDshVersion)))
+        // lstat, not unconditional readlink (mac-arm64 field crash, 2026-11-13):
+        // a user's local plugin (an @local/* install) can materialize REAL
+        // directories inside this scope — a shared vendored package placed as a
+        // plain directory, not a symlink. readlink on a real directory throws
+        // EINVAL and killed the whole boot behind the error dialog. A real
+        // directory carries no link target, so it has no stale-tree semantics:
+        // the check's question ("does this row's link point into the current
+        // official tree?") does not apply to it. Skip non-link rows — Node
+        // resolves plain node_modules rows natively, which is how the user's
+        // plugin was working before this launch.
+        const staleRows = rows.filter(name => {
+          const rowPath = join(rowsDir, name)
+          if (!lstatSync(rowPath).isSymbolicLink()) return false
+          return !readlinkSync(rowPath).includes(join('.official-tree', asarDshVersion))
+        })
         if (drifted.length === 0 && staleRows.length === 0) {
           log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…), set intact, skipping`)
           return
