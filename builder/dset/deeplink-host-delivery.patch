@@ -1,0 +1,1115 @@
+diff --git a/apps/desktop-host/src/deep-links.ts b/apps/desktop-host/src/deep-links.ts
+new file mode 100644
+index 0000000000..c1eb7181f1
+--- /dev/null
++++ b/apps/desktop-host/src/deep-links.ts
+@@ -0,0 +1,86 @@
++/**
++ * AI Shell distribution (deeplink host delivery): the Host-child side of
++ * `aishell://` URL hand-off. `deliverDeepLink` does exactly one thing: call
++ * `ctx.deepLinks.deliver(url)`. NO parsing — the string passes unmodified;
++ * `new URL()` appears nowhere in this file (the `deepLinks` service provider
++ * owns parsing; the host's job ends at delivery).
++ */
++
++import type { Context } from '@deepseek-ai/cordis'
++
++/** Deep-links service contract (provided by the aishell-dsh-deeplink plugin). */
++export interface DeepLinksService {
++  /** Accept one URL the operating system handed to the shell, unmodified. */
++  deliver(raw: string): void
++}
++
++declare module '@deepseek-ai/cordis' {
++  interface Context {
++    deepLinks: DeepLinksService
++  }
++}
++
++/** Host-side queue bound: 16 pending URLs, drop-oldest + warn beyond (deviation D4). */
++export const DEEPLINK_QUEUE_CAP = 16
++
++/**
++ * The deep-link receiver installed on the Host context.
++ *
++ * Queues while the `deepLinks` service is absent (the plugin tree is still
++ * assembling — the normal cold-start path), drains on service appearance.
++ * Queue-drop evidence is env-tiered: a dev build appends the raw URL, a
++ * production build never does (family-only — a claim token riding a future
++ * link must not land in collected logs; design §8 D3).
++ */
++export class DeepLinkReceiver {
++  private readonly queue: string[] = []
++
++  /**
++   * @param ctx - the booted Host context (the receiver stays context-internal).
++   * @param log - warn sink for the operator's evidence lines.
++   * @param dev - dev-mode log tier: appends the raw URL to the queue-drop
++   *   warn line (debuggability); production keeps it family-only.
++   */
++  constructor(
++    private readonly ctx: Context,
++    private readonly log: (message: string) => void = (message) => { console.warn(message) },
++    private readonly dev: boolean = false,
++  ) {
++    ctx.inject(['deepLinks'], () => {
++      this.drain()
++    })
++  }
++
++  /** One URL from the main process: deliver now, or queue until the service appears. */
++  receive(url: string): void {
++    const service = this.ctx.get('deepLinks')
++    if (service !== undefined) {
++      service.deliver(url)
++      return
++    }
++    if (this.queue.length >= DEEPLINK_QUEUE_CAP) {
++      const dropped = this.queue.shift()
++      const label = familyOf(dropped ?? '')
++      this.log(this.dev
++        ? `aishell deeplink: queue full, dropped oldest (${label}, url=${dropped})`
++        : `aishell deeplink: queue full, dropped oldest (${label})`)
++    }
++    this.queue.push(url)
++  }
++
++  /** Drain the queue into the service (no-op when the service is still absent). */
++  private drain(): void {
++    const service = this.ctx.get('deepLinks')
++    if (service === undefined) return
++    for (const url of this.queue.splice(0)) service.deliver(url)
++  }
++}
++
++/** Log-safe family label for a deep-link URL: never the raw string (tokens could ride it). */
++function familyOf(url: string): string {
++  const rest = url.slice('aishell://'.length)
++  const cut = rest.indexOf('/')
++  const family = (cut === -1 ? rest : rest.slice(0, cut)).toLowerCase()
++  if (family.length === 0 || !/^[a-z0-9._-]+$/.test(family)) return 'malformed'
++  return `family=${family}`
++}
+diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
+index 31bbbffe15..8f08227a28 100644
+--- a/apps/desktop-host/src/index.ts
++++ b/apps/desktop-host/src/index.ts
+@@ -18,6 +18,7 @@ import { installDesktopQuitInspection } from './quit-inspection.ts'
+ import { installPlatformSessionPublisher } from './platform-session.ts'
+ import { installOfficeEngineResolution } from './office-engine.ts'
+ import { installOperationDiagnostics } from './operation-diagnostics.ts'
++import { DeepLinkReceiver } from './deep-links.ts'
+ 
+ async function main(): Promise<void> {
+   const runId = randomUUID() as PluginOperationRunId
+@@ -53,6 +54,12 @@ async function main(): Promise<void> {
+     updateTasks?: ReturnType<typeof installDesktopUpdateTaskControl>
+     quitInspection?: ReturnType<typeof installDesktopQuitInspection>
+   } = {}
++  // AI Shell distribution (deeplink host delivery): the deep-link branch
++  // queues until the deepLinks service appears (the plugin tree is still
++  // assembling at cold start), then drains — the four-buffer chain's
++  // buffer #2. The receiver NEVER parses the URL (the aishell-dsh-deeplink
++  // plugin owns parsing; see deep-links.ts).
++  let deepLinks: DeepLinkReceiver | undefined
+   const send = (message: object): Promise<void> => new Promise((resolve, reject) => {
+     if (!process.connected || process.send === undefined) { resolve(); return }
+     process.send(message, (error) => { if (error === null) resolve(); else reject(error) })
+@@ -72,6 +79,14 @@ async function main(): Promise<void> {
+   process.on('message', (message: unknown) => {
+     if (typeof message !== 'object' || message === null || !('type' in message)) return
+     if (message.type === 'shutdown') { void stop(); return }
++    // AI Shell distribution (deeplink host delivery): the main process's
++    // {type:'deep-link', url:'<raw>'} message (contract §5.5, frozen shape).
++    // Shape check only — protocol framing, not URL parsing.
++    if (message.type === 'deep-link') {
++      if (!('url' in message) || typeof message.url !== 'string') return
++      deepLinks?.receive(message.url)
++      return
++    }
+     if (message.type === 'file-drag-cancel') {
+       if ('requestId' in message && typeof message.requestId === 'number') dragReads.get(message.requestId)?.abort()
+       return
+@@ -131,6 +146,7 @@ async function main(): Promise<void> {
+   installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
+   control.updateTasks = installDesktopUpdateTaskControl(ctx)
+   control.quitInspection = installDesktopQuitInspection(ctx)
++  deepLinks = new DeepLinkReceiver(ctx)
+   await ctx.plugin(desktopOffice, {
+     runtimeDir,
+     source: process.argv[4] ?? join(runtimeDir, '..', 'runtime', 'primary-runtime'),
+diff --git a/apps/desktop-host/tests/deep-links.spec.ts b/apps/desktop-host/tests/deep-links.spec.ts
+new file mode 100644
+index 0000000000..0b8fd17345
+--- /dev/null
++++ b/apps/desktop-host/tests/deep-links.spec.ts
+@@ -0,0 +1,90 @@
++/** Deep-link Host-child receiver tests: queue, drain on service appearance, cap 16, shape discipline. */
++
++import { Context } from '@deepseek-ai/cordis'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { DEEPLINK_QUEUE_CAP, DeepLinkReceiver } from '../src/deep-links.ts'
++
++/** Narrow service double: records every delivered raw string. */
++class RecordingDeepLinks {
++  readonly delivered: string[] = []
++  deliver(url: string): void { this.delivered.push(url) }
++}
++
++let ctx: Context
++let service: RecordingDeepLinks
++
++beforeEach(() => {
++  ctx = new Context()
++  service = new RecordingDeepLinks()
++})
++
++afterEach(async () => { await ctx.fiber.dispose() })
++
++describe('DeepLinkReceiver (Host child)', () => {
++  it('queues while the service is absent and drains when it appears', async () => {
++    const receiver = new DeepLinkReceiver(ctx)
++    receiver.receive('aishell://share/one')
++    receiver.receive('aishell://share/two')
++    // Service absent: nothing delivered, both queued in order.
++    expect(service.delivered).toEqual([])
++    ctx.provide('deepLinks', service)
++    await vi.waitFor(() => expect(service.delivered).toEqual(['aishell://share/one', 'aishell://share/two']))
++  })
++
++  it('delivers directly once the service is live', async () => {
++    const receiver = new DeepLinkReceiver(ctx)
++    ctx.provide('deepLinks', service)
++    await vi.waitFor(() => expect(ctx.get('deepLinks')).toBeDefined())
++    receiver.receive('aishell://share/warm')
++    expect(service.delivered).toEqual(['aishell://share/warm'])
++  })
++
++  it('forwards the raw string unmodified (no parse, no re-encoding)', async () => {
++    const receiver = new DeepLinkReceiver(ctx)
++    const raw = 'aishell://share/abc%20def?x=1&y=%E4%B8%AD#frag'
++    ctx.provide('deepLinks', service)
++    await vi.waitFor(() => expect(ctx.get('deepLinks')).toBeDefined())
++    receiver.receive(raw)
++    expect(service.delivered).toEqual([raw])
++  })
++
++  it('caps the queue at 16, dropping the OLDEST with a family-only warn', async () => {
++    const logs: string[] = []
++    const receiver = new DeepLinkReceiver(ctx, (message) => { logs.push(message) })
++    for (let i = 0; i < DEEPLINK_QUEUE_CAP + 3; i++) receiver.receive(`aishell://share/item${i}`)
++    // Cap 16: 19 offered, 3 oldest dropped.
++    expect(logs).toHaveLength(3)
++    expect(logs[0]).toBe('aishell deeplink: queue full, dropped oldest (family=share)')
++    // The warn line carries family only — never the raw URL (token discipline).
++    expect(logs[0]).not.toContain('item0')
++    ctx.provide('deepLinks', service)
++    const expected = Array.from({ length: DEEPLINK_QUEUE_CAP }, (_v, i) => `aishell://share/item${i + 3}`)
++    await vi.waitFor(() => expect(service.delivered).toEqual(expected))
++  })
++
++  it('labels a malformed queue-drop without echoing content', async () => {
++    const logs: string[] = []
++    const receiver = new DeepLinkReceiver(ctx, (message) => { logs.push(message) })
++    for (let i = 0; i < DEEPLINK_QUEUE_CAP + 1; i++) receiver.receive('aishell://!!hostile-value')
++    expect(logs).toHaveLength(1)
++    expect(logs[0]).toContain('dropped oldest (malformed)')
++    expect(logs[0]).not.toContain('hostile')
++  })
++
++  it('env-tiered queue-drop warn: dev appends the raw URL, production NEVER does', async () => {
++    const raw = 'aishell://share/claim-token-do-not-log'
++    // Production tier (default constructor): family-only — the token never logs.
++    const prodLogs: string[] = []
++    const prod = new DeepLinkReceiver(ctx, (message) => { prodLogs.push(message) })
++    for (let i = 0; i < DEEPLINK_QUEUE_CAP + 1; i++) prod.receive(i === 0 ? raw : 'aishell://share/filler')
++    expect(prodLogs).toHaveLength(1)
++    expect(prodLogs[0]).toContain('family=share')
++    expect(prodLogs[0]).not.toContain('claim-token-do-not-log')
++    // Dev tier: debuggability wins — the raw URL is present.
++    const devLogs: string[] = []
++    const dev = new DeepLinkReceiver(ctx, (message) => { devLogs.push(message) }, true)
++    for (let i = 0; i < DEEPLINK_QUEUE_CAP + 1; i++) dev.receive(i === 0 ? raw : 'aishell://share/filler')
++    expect(devLogs).toHaveLength(1)
++    expect(devLogs[0]).toContain(`url=${raw}`)
++  })
++})
+diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
+index 3ebed28da4..e38e2b93db 100644
+--- a/apps/desktop/scripts/electron-builder-config.mjs
++++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -109,7 +109,14 @@ export function createElectronBuilderConfig(
+   const packaged = resolveDesktopBuildCommit(env)
+   return {
+     appId,
+-    protocols: [{ name: 'AI Shell', schemes: ['dsh'] }],
++    // AI Shell distribution (deeplink host delivery): declare the
++    // distribution's own `aishell` scheme, not the base's `dsh` — the same
++    // identity-isolation law as the runtime registration (each app owns its
++    // own scheme; two DSH-based apps on one machine must not share it).
++    // electron-builder writes this into the mac Info.plist CFBundleURLTypes
++    // (mac's build-time authority — runtime registration is secondary there)
++    // and the Windows NSIS protocol registration.
++    protocols: [{ name: 'AI Shell', schemes: ['aishell'] }],
+     extraMetadata: {
+       dshDesktopAppId: appId,
+       dshDesktopUpdateChannel: update?.channel ?? 'nightly',
+diff --git a/apps/desktop/src/aishell-deeplink.ts b/apps/desktop/src/aishell-deeplink.ts
+new file mode 100644
+index 0000000000..7dd0cfdcda
+--- /dev/null
++++ b/apps/desktop/src/aishell-deeplink.ts
+@@ -0,0 +1,226 @@
++/**
++ * AI Shell distribution (deeplink host delivery): the main-process side of
++ * `aishell://` URL hand-off. The host DELIVERS, never parses — the URL
++ * string passes through every hop here unmodified; `new URL()` appears
++ * nowhere in this module (the `deepLinks` service provider owns parsing).
++ */
++
++import { createHash } from 'node:crypto'
++import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
++import { homedir } from 'node:os'
++import { dirname, join } from 'node:path'
++import { createServer, type Server, type Socket } from 'node:net'
++
++/** The deep-link URL scheme this distribution owns (identity-isolation law). */
++export const AISHELL_DEEPLINK_SCHEME = 'aishell'
++
++/** `aishell://open` is a legacy literal with no live producer (login is blocked in AI Shell); it only focuses. */
++const OPEN_LITERALS: ReadonlySet<string> = new Set(['aishell://open', 'aishell://open/'])
++
++/**
++ * Find the one `aishell://` argument in an argv list.
++ *
++ * The prefix test is the ONLY inspection the host performs — a length check,
++ * not a parse. Returns the raw string verbatim (LAST occurrence wins when
++ * several appear: the user's latest intent).
++ */
++export function findDeepLink(argv: readonly string[]): string | undefined {
++  let found: string | undefined
++  for (const argument of argv) {
++    if (argument.startsWith(`${AISHELL_DEEPLINK_SCHEME}://`)) found = argument
++  }
++  return found
++}
++
++/** Whether a URL is the legacy focus-only literal (dead code path, D1 ruling). */
++export function isOpenLiteral(url: string): boolean {
++  return OPEN_LITERALS.has(url)
++}
++
++/** Format a log-safe label for a rejected deep-link URL: family name only, never the raw URL (tokens could ride it someday). */
++export function deepLinkFamilyLabel(url: string): string {
++  // Slice the segment between "//" and the next "/", lowercased — a label,
++  // not a parse; malformed strings degrade to a length + hash prefix.
++  const rest = url.slice(`${AISHELL_DEEPLINK_SCHEME}://`.length)
++  const cut = rest.indexOf('/')
++  const family = (cut === -1 ? rest : rest.slice(0, cut)).toLowerCase()
++  if (family.length === 0 || !/^[a-z0-9._-]+$/.test(family)) {
++    const hash = createHash('sha256').update(url).digest('hex').slice(0, 8)
++    return `malformed(len=${url.length},sha=${hash})`
++  }
++  return `family=${family}`
++}
++
++/**
++ * Env-tiered drop-evidence line (design §8 D3): one code path, two behaviors —
++ * a dev build appends the raw URL (debuggability), production never does (a
++ * claim token riding a future link must not land in collected logs).
++ */
++export function formatDeepLinkDrop(reason: string, raw: string, dev: boolean): string {
++  const label = deepLinkFamilyLabel(raw)
++  return dev
++    ? `aishell deeplink: ${reason} (${label}, url=${raw})`
++    : `aishell deeplink: ${reason} (${label})`
++}
++
++/**
++ * Deep-link delivery hub: one `deliver(url)` from any entry point
++ * (open-url event, second-instance argv, cold-start argv, socket line)
++ * reaches the Host child, or is stashed until the Host reports ready.
++ *
++ * LAST-wins on multiple URLs before readiness (frozen design ruling:
++ * the user's latest intent wins). The stash flushes exactly once per Host
++ * readiness, and never logs the raw URL.
++ */
++export class DeepLinkDelivery {
++  private pending: string | undefined
++  private flushed = false
++
++  /**
++   * @param send - forwards to the Host child when it is up; returning false
++   * keeps the URL pending for the readiness flush.
++   */
++  constructor(
++    private readonly send: (url: string) => boolean,
++  ) {}
++
++  /** Deliver one raw URL; a second pre-ready URL replaces the first (LAST wins). */
++  deliver(url: string): void {
++    if (this.flushed) { if (!this.send(url)) this.pending = url; return }
++    this.pending = url
++  }
++
++  /** Flush the pending URL once the Host child reported readiness; exactly-once per flush call cycle. */
++  hostReady(): void {
++    if (this.flushed) return
++    this.flushed = true
++    const url = this.pending
++    this.pending = undefined
++    if (url !== undefined) this.send(url)
++  }
++
++  /** Reset the flush latch when the Host child is replaced (restart). */
++  hostReplaced(): void {
++    this.flushed = false
++  }
++
++  /** The stashed URL, or undefined (test observability only). */
++  get pendingUrl(): string | undefined { return this.pending }
++}
++
++/** Injection surface for the socket listener: node operations replaced in tests. */
++export interface DeepLinkSocketPlatform {
++  /** Resolve the socket path; the runtime dir must exist or be created 0700. */
++  socketPath(): string
++  /** Remove a stale socket file; absent file is not an error. */
++  removeStale(path: string): void
++  /** Create the net server (the listener binds and owns it). */
++  makeServer(): Server
++  /** Directory operations: ensure a 0700 directory exists. */
++  ensureDirectory(path: string): void
++}
++
++/** The real platform: $XDG_RUNTIME_DIR with a ~/.cache fallback (WSL edge), real node:net. */
++export function realSocketPlatform(env: NodeJS.ProcessEnv = process.env): DeepLinkSocketPlatform {
++  const runtimeDir = env.XDG_RUNTIME_DIR !== undefined && env.XDG_RUNTIME_DIR !== ''
++    ? env.XDG_RUNTIME_DIR
++    : join(homedir(), '.cache', 'aishell')
++  return {
++    socketPath: () => join(runtimeDir, 'aishell-deeplink.sock'),
++    removeStale: (path) => {
++      try { if (existsSync(path)) rmSync(path, { force: true }) } catch { /* best-effort: EADDRINUSE handling covers the residue */ }
++    },
++    makeServer: () => createServer(),
++    ensureDirectory: (path) => {
++      mkdirSync(path, { recursive: true, mode: 0o700 })
++      try { chmodSync(path, 0o700) } catch { /* already existed with other perms: best-effort */ }
++    },
++  }
++}
++
++/**
++ * The Linux-packaged socket fast path (contract §12, adopted): the URL-handler
++ * helper connects here and writes one `aishell://…\n` line per delivery.
++ *
++ * Laws: bind AFTER the single-instance lock (owner-only listener);
++ * unlink-before-bind (a SIGKILLed owner leaves a stale file); EADDRINUSE
++ * after unlink → log + skip (the argv fallback still delivers); dispose on
++ * quit; one complete line = one deliver() call.
++ */
++export class DeepLinkSocketListener {
++  private server: Server | undefined
++  private readonly sockets = new Set<Socket>()
++
++  /**
++   * @param deliver - one per received line.
++   * @param platform - node seams (real by default).
++   * @param log - warn sink.
++   * @param dev - dev-mode log tier: a development build appends the raw URL to
++   *   drop evidence lines (debuggability); production never does (a claim
++   *   token riding a future link must not land in collected logs). One code
++   *   path, two behaviors.
++   */
++  constructor(
++    private readonly deliver: (url: string) => void,
++    private readonly platform: DeepLinkSocketPlatform,
++    private readonly log: (message: string) => void = (message) => { console.warn(message) },
++    private readonly dev: boolean = false,
++  ) {}
++
++  /** Bind and start delivering; resolves when listening (or after a logged skip). */
++  async listen(): Promise<void> {
++    const path = this.platform.socketPath()
++    try {
++      this.platform.ensureDirectory(dirname(path))
++    } catch (error) {
++      this.log(`aishell deeplink socket: runtime directory unavailable (${error instanceof Error ? error.message : String(error)}) — skipping (argv fallback still delivers)`)
++      return
++    }
++    this.platform.removeStale(path)
++    const server = this.platform.makeServer()
++    this.server = server
++    server.on('connection', (socket) => {
++      this.sockets.add(socket)
++      socket.on('error', () => { /* a dropped helper never crashes the app */ })
++      socket.once('close', () => { this.sockets.delete(socket) })
++      let pending = ''
++      socket.on('data', (chunk: Buffer) => {
++        pending += chunk.toString('utf8')
++        for (;;) {
++          const newline = pending.indexOf('\n')
++          if (newline < 0) return
++          const line = pending.slice(0, newline)
++          pending = pending.slice(newline + 1)
++          if (line.startsWith(`${AISHELL_DEEPLINK_SCHEME}://`)) this.deliver(line)
++          else if (line !== '') this.log(formatDeepLinkDrop('dropped non-scheme line', line, this.dev))
++        }
++      })
++    })
++    await new Promise<void>((resolve, reject) => {
++      const onError = (error: NodeJS.ErrnoException): void => {
++        if (error.code === 'EADDRINUSE') {
++          this.log('aishell deeplink socket: EADDRINUSE after unlink (live foreign owner) — skipping listener (argv fallback still delivers)')
++          resolve()
++          return
++        }
++        reject(error)
++      }
++      server.once('error', onError)
++      server.listen(path, () => {
++        server.removeListener('error', onError)
++        server.on('error', (error) => { this.log(`aishell deeplink socket: listener error (${String(error)})`) })
++        resolve()
++      })
++    })
++  }
++
++  /** Dispose: close the server and every live connection (quit path). */
++  dispose(): Promise<void> {
++    const server = this.server
++    this.server = undefined
++    if (server === undefined) return Promise.resolve()
++    for (const socket of this.sockets) socket.destroy()
++    this.sockets.clear()
++    return new Promise<void>((resolve) => { server.close(() => { resolve() }) })
++  }
++}
+diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
+index 338f93bda4..c017506380 100644
+--- a/apps/desktop/src/host-process.ts
++++ b/apps/desktop/src/host-process.ts
+@@ -292,6 +292,22 @@ export class DesktopHostProcess {
+     return { activeTasks: response.activeTasks, scheduledTasks: response.scheduledTasks }
+   }
+ 
++  /**
++   * AI Shell distribution (deeplink host delivery): forward one OS-dispatched
++   * `aishell://` URL to the Host child, unmodified (contract §5.5's
++   * `{type:'deep-link', url}` message; the `deepLinks` service provider
++   * owns every parse after it). Fire-and-forget: a delivery hop the Host cannot
++   * take right now must never surface as an application failure — the URL
++   * lapsed, it did not break.
++   * @param url - the raw URL string exactly as received.
++   */
++  sendDeepLink(url: string): boolean {
++    const child = this.child
++    if (child === undefined || !child.connected) return false
++    child.send({ type: 'deep-link', url }, () => { /* delivery is best-effort by design */ })
++    return true
++  }
++
+   /**
+    * @param address - Session-scoped file reference.
+    * @param signal - preparation cancellation.
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 372965955e..98c6e86f11 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -38,6 +38,9 @@ import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } fro
+ import { readDeviceInfo } from './device-info.ts'
+ import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
+ import { claimDesktopSingleInstance } from './single-instance.ts'
++import {
++  AISHELL_DEEPLINK_SCHEME, DeepLinkDelivery, DeepLinkSocketListener, findDeepLink, isOpenLiteral, realSocketPlatform,
++} from './aishell-deeplink.ts'
+ import { desktopUpdateChannel } from './update-channel.ts'
+ import { DesktopUpdateCoordinator } from './update-coordinator.ts'
+ import { AishellUpdateBridge, aishellPlatform } from './aishell-update-bridge.ts'
+@@ -75,6 +78,33 @@ import { DesktopBackgroundNotice } from './background-notice.ts'
+ let focusPrimaryWindow = (): void => {}
+ let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
+ let shuttingDown = false
++/**
++ * AI Shell distribution (deeplink host delivery): the main process's deep-link
++ * entry hub, created AT MODULE SCOPE on purpose. The OS can hand the app a URL
++ * before `whenReady` (macOS `open-url` fires during launch; the cold-start argv
++ * is read once at module load) — those early URLs must land in the hub's stash,
++ * not in a placeholder that drops them. The send callback resolves the Host
++ * child through `deepLinkBackend`, which main() assigns once the backend
++ * controller exists; until then delivery returns false and the hub stashes
++ * (LAST wins — the frozen design ruling). The URL string is forwarded
++ * UNMODIFIED; no hop parses it.
++ */
++const deepLinkHub = new DeepLinkDelivery((url) => {
++  const backend = deepLinkBackend
++  if (backend === undefined) return false
++  const host = backend.host
++  if (host === undefined) return false
++  return host.sendDeepLink(url)
++})
++let deepLinkBackend: { host: { sendDeepLink(url: string): boolean } | undefined } | undefined
++const deliverDeepLink: (url: string) => void = (url) => { deepLinkHub.deliver(url) }
++/**
++ * AI Shell distribution (deeplink host delivery): Linux-packaged socket fast
++ * path (contract §12, adopted) — the URL-handler helper connects here for
++ * warm delivery without a second Electron process. Bound after the
++ * single-instance lock, disposed at quit.
++ */
++let disposeDeepLinkSocket: () => Promise<void> = async () => {}
+ /**
+  * Set by quit entries that must not ask: crash recovery exit and restart, and the
+  * development restart command. The installer handoff has its own before-quit branch.
+@@ -867,6 +897,11 @@ async function main(): Promise<void> {
+   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
+     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin',
+     owner => isMandatory() || updateOverlays.input(owner).blocked)
++  // AI Shell distribution (deeplink host delivery): the hub itself lives at
++  // module scope (early URLs — cold-start argv, macOS pre-ready open-url —
++  // must reach it before main() runs); main() only wires the backend whose
++  // `.host` the send callback reads. Until this assignment the hub stashes;
++  // the readiness observer below flushes once the Host child reports ready.
+   const backend = new DesktopBackendController((onFailure) => {
+     const hostInspectPort = developmentHostInspectPort(development)
+     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
+@@ -960,11 +995,20 @@ async function main(): Promise<void> {
+       updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
+       inspectQuit: () => host.inspectQuit(),
+       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
++      sendDeepLink: (url: string) => host.sendDeepLink(url),
+     }
+   }, (state) => {
+     if (state.phase === 'error') reportFatal(state.failure, 'host')
+     else if (!shuttingDown) backendReady = state.phase === 'ready'
++    // AI Shell distribution (deeplink host delivery): flush the pending
++    // deep link once the Host child reports readiness (buffer #1 empties
++    // here); a Host replacement (update restore path) re-arms the hub.
++    if (state.phase === 'ready') deepLinkHub.hostReady()
++    else if (state.phase === 'starting') deepLinkHub.hostReplaced()
+   })
++  // Wire the module-scope hub's send callback to this backend controller:
++  // until now early URLs stashed; from here `.host` is live for delivery.
++  deepLinkBackend = backend
+ 
+   const updateErrors = new WeakMap<DesktopUpdateState, Promise<void>>()
+   const showUpdateFailure = (state: DesktopUpdateState): Promise<void> => {
+@@ -1490,6 +1534,10 @@ async function main(): Promise<void> {
+     updateSchedule.dispose()
+     powerMonitor.off('resume', automaticCheck)
+     updates.dispose()
++    // AI Shell distribution (deeplink host delivery): the socket fast path
++    // listener dies with the app (the helper's next connect falls to its
++    // spawn fallback — which IS the retry, by design).
++    void disposeDeepLinkSocket()
+   })
+ 
+   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
+@@ -1819,11 +1867,45 @@ async function main(): Promise<void> {
+   // HKCR\dsh). Sharing "dsh://" caused last-installed-wins overwrite and
+   // cross-app open-url races when the official DSH desktop and AI Shell
+   // coexist on one machine.
+-  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('aishell')
+-  app.on('open-url', (event, url) => {
+-    event.preventDefault()
+-    if (url === 'aishell://open' || url === 'aishell://open/') focusPrimaryWindow()
+-  })
++  // AI Shell distribution (deeplink host delivery): registration authority
++  // (design §10.1 frozen ruling) — packaged LINUX does NOT call this: the
++  // install.sh URL-handler .desktop entry (Exec → the socket helper) is the
++  // only authority there, and Electron's runtime registration would steal
++  // the xdg default back to the bare binary on every app start, silently
++  // degrading the socket fast path to the slow spawn-a-second-Electron
++  // path. Dev-mode, mac, and win keep the runtime registration (with the
++  // exec args the OS appends when invoking for a URL — without them Linux
++  // never sees the URL on the command line).
++  // The open-url listener itself moved to module scope under
++  // will-finish-launching (macOS delivers URLs as early events).
++  const packagedLinux = process.platform === 'linux' && app.isPackaged
++  if (!packagedLinux && (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1')) {
++    app.setAsDefaultProtocolClient(AISHELL_DEEPLINK_SCHEME, process.execPath, ['--open-url', '--'])
++  }
++  // AI Shell distribution (deeplink host delivery, contract §12 adopted):
++  // the Linux-packaged socket fast path. The URL-handler helper connects to
++  // $XDG_RUNTIME_DIR/aishell-deeplink.sock and writes one `aishell://…\n`
++  // line per delivery — warm clicks never spawn a second Electron process.
++  // Bound in the owner process only (the single-instance lock was claimed
++  // at module scope, before main() ran); every failure path logs and skips
++  // (the argv fallback still delivers). Unlink-before-bind handles a stale
++  // file from a SIGKILLed owner; EADDRINUSE after unlink is a live
++  // different-owner edge — log + skip listening.
++  if (packagedLinux) {
++    // Focus-then-deliver (contract §5.3's second-instance semantics carried
++    // into the socket fast path): a warm click means the person acted on a
++    // link OUTSIDE this app — the window must rise with the delivery, or
++    // the preview modal lands behind the browser that dispatched the click
++    // (VM field finding: delivered but buried). The spawn fallback (the
++    // second-instance path) already focuses; this is the fast path's own
++    // hop, so the focus lives here.
++    const socket = new DeepLinkSocketListener((url) => { focusPrimaryWindow(); deliverDeepLink(url) }, realSocketPlatform())
++    void socket.listen().catch((error: unknown) => {
++      console.warn(`aishell deeplink socket: listener failed (${error instanceof Error ? error.message : String(error)}) — skipping (argv fallback still delivers)`)
++    })
++    const previousDispose = disposeDeepLinkSocket
++    disposeDeepLinkSocket = async () => { await previousDispose(); await socket.dispose() }
++  }
+ 
+   app.on('activate', (_event, hasVisibleWindows) => {
+     if (!hasVisibleWindows) focusPrimaryWindow()
+@@ -1945,7 +2027,39 @@ async function main(): Promise<void> {
+ // main() runs too late (after whenReady). Mirrors the upstream dev build's
+ // per-bundle CFBundleIdentifier (development-app.ts) for the same reason.
+ app.setName('AI Shell')
+-const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
++
++// AI Shell distribution (deeplink host delivery, contract §5.3): macOS
++// delivers URLs as `open-url` events that may fire BEFORE ready — the
++// listener must exist during launch, not inside main() (which runs after
++// whenReady and loses early events). `will-finish-launching` is the
++// documented early window; registration happens at module scope, before the
++// single-instance claim below. `aishell://open` keeps its focus-only
++// behavior (D1 ruling: dead code — login is blocked, no live producer;
++// revisit only if login returns). Every OTHER aishell:// URL is delivered
++// unmodified (the legacy literal check is a string comparison, not a parse).
++app.on('will-finish-launching', () => {
++  app.on('open-url', (event, url) => {
++    event.preventDefault()
++    if (isOpenLiteral(url)) focusPrimaryWindow()
++    else if (url.startsWith(`${AISHELL_DEEPLINK_SCHEME}://`)) { focusPrimaryWindow(); deliverDeepLink(url) }
++  })
++})
++// Cold start: the URL is in this process's own argv (every platform).
++// Scanned once, early — the hub stashes it until the Host child is ready.
++{
++  const initialUrl = findDeepLink(process.argv)
++  if (initialUrl !== undefined && !isOpenLiteral(initialUrl)) deliverDeepLink(initialUrl)
++}
++
++const ownsDesktopInstance = claimDesktopSingleInstance(app, (argv) => {
++  focusPrimaryWindow()
++  // AI Shell distribution (deeplink host delivery): the later launch's argv
++  // carries the URL (Linux/Windows second-instance path — the fallback for
++  // the cold-start race window: lock taken, socket not yet bound, helper's
++  // spawn path lands here). Scan and deliver; the string is never parsed.
++  const url = findDeepLink(argv)
++  if (url !== undefined) deliverDeepLink(url)
++})
+ 
+ if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
+   const message = error instanceof Error ? error.message : String(error)
+diff --git a/apps/desktop/src/single-instance.ts b/apps/desktop/src/single-instance.ts
+index 7911b46c5b..20fc76e021 100644
+--- a/apps/desktop/src/single-instance.ts
++++ b/apps/desktop/src/single-instance.ts
+@@ -3,24 +3,38 @@
+ /** Minimal Electron application operations needed for instance ownership. */
+ export interface DesktopSingleInstanceApplication {
+   requestSingleInstanceLock(): boolean
++  /** Unwind lifecycle hooks and close windows before exit. */
+   quit(): void
+-  on(event: 'second-instance', listener: () => void): unknown
++  /**
++   * Exit immediately without running quit hooks. The single-instance LOSER is
++   * a delivery-only process (no window, no Host child, milliseconds alive):
++   * it owns nothing whose unwinding could ask the user anything.
++   */
++  exit(code?: number): void
++  /** @param argv - the command line of the later launch (Electron forwards it with an event first). */
++  on(event: 'second-instance', listener: (event: unknown, argv: readonly string[]) => void): unknown
+ }
+ 
+ /**
+  * Claim the process-lifetime Desktop lock and route later launches to the owner.
+  * @param application - Electron application singleton.
+- * @param focusOwner - focus or recreate the primary window after a later launch.
++ * @param focusOwner - focus or recreate the primary window after a later launch; receives the
++ *   later launch's argv (the deep-link entry point scans it for the URL).
+  * @returns true only in the process that may access the Desktop profile.
+  */
+ export function claimDesktopSingleInstance(
+   application: DesktopSingleInstanceApplication,
+-  focusOwner: () => void,
++  focusOwner: (argv: readonly string[]) => void,
+ ): boolean {
+   if (!application.requestSingleInstanceLock()) {
+-    application.quit()
++    // AI Shell distribution (deeplink host delivery): exit(0), not quit() —
++    // the loser exists only to hand its argv to the owner (contract §5.4).
++    // quit() would run the quit hooks; a later refactor moving any hook to
++    // module scope must never be able to make this delivery-only process
++    // block on a dialog.
++    application.exit(0)
+     return false
+   }
+-  application.on('second-instance', focusOwner)
++  application.on('second-instance', (_event, argv) => { focusOwner(argv ?? []) })
+   return true
+ }
+diff --git a/apps/desktop/tests/aishell-deeplink.spec.ts b/apps/desktop/tests/aishell-deeplink.spec.ts
+new file mode 100644
+index 0000000000..a6e2158ab2
+--- /dev/null
++++ b/apps/desktop/tests/aishell-deeplink.spec.ts
+@@ -0,0 +1,309 @@
++/** Deep-link host delivery unit tests: findDeepLink, family labels, the pending hub, the socket listener. */
++
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { mkdtempSync, existsSync, rmSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { createConnection } from 'node:net'
++import {
++  DeepLinkDelivery, DeepLinkSocketListener, findDeepLink, deepLinkFamilyLabel, formatDeepLinkDrop, isOpenLiteral,
++  realSocketPlatform, type DeepLinkSocketPlatform,
++} from '../src/aishell-deeplink.ts'
++
++afterEach(() => { vi.restoreAllMocks() })
++
++describe('findDeepLink (argv scan)', () => {
++  it('finds the URL among multiple arguments', () => {
++    expect(findDeepLink(['aishell', '--open-url', '--', 'aishell://share/abc123'])).toBe('aishell://share/abc123')
++  })
++
++  it('finds a URL mid-args and returns the LAST when several appear', () => {
++    // LAST-wins is the frozen design ruling: the user's latest intent wins.
++    expect(findDeepLink(['aishell://share/first', '--flag', 'aishell://share/second'])).toBe('aishell://share/second')
++  })
++
++  it('returns undefined when no URL argument exists', () => {
++    expect(findDeepLink(['aishell', '--open-url', '--', 'https://example.com/x'])).toBeUndefined()
++    expect(findDeepLink([])).toBeUndefined()
++  })
++
++  it('matches only the aishell scheme (a foreign scheme never matches)', () => {
++    expect(findDeepLink(['dsh://share/x', 'aishell://share/y'])).toBe('aishell://share/y')
++    expect(findDeepLink(['dsh://share/x'])).toBeUndefined()
++  })
++})
++
++describe('log discipline (family-only, never the raw URL)', () => {
++  it('labels a well-formed URL by family name only', () => {
++    expect(deepLinkFamilyLabel('aishell://share/abc123')).toBe('family=share')
++  })
++
++  it('labels a family-less URL as malformed without echoing content', () => {
++    const label = deepLinkFamilyLabel('aishell://?token=secret-value-123456')
++    expect(label).toMatch(/^malformed\(len=\d+,sha=[0-9a-f]{8}\)$/)
++    expect(label).not.toContain('secret')
++  })
++
++  it('degrades a hostile string to length + hash prefix, never content', () => {
++    const hostile = 'aishell://' + '!' + 'claim-code-DO-NOT-LEAK'
++    const label = deepLinkFamilyLabel(hostile)
++    expect(label).toMatch(/^malformed\(len=\d+,sha=[0-9a-f]{8}\)$/)
++    expect(label).not.toContain('DO-NOT-LEAK')
++  })
++
++  it('keeps the legacy open literal set closed', () => {
++    expect(isOpenLiteral('aishell://open')).toBe(true)
++    expect(isOpenLiteral('aishell://open/')).toBe(true)
++    expect(isOpenLiteral('aishell://share/abc')).toBe(false)
++  })
++
++  it('env-tiered drop evidence: dev appends the raw URL, production NEVER does', () => {
++    const raw = 'aishell://share/claim-token-do-not-log'
++    const devLine = formatDeepLinkDrop('dropped non-scheme line', raw, true)
++    const prodLine = formatDeepLinkDrop('dropped non-scheme line', raw, false)
++    // Dev tier: debuggability wins — the raw URL is present.
++    expect(devLine).toContain('url=aishell://share/claim-token-do-not-log')
++    // Production tier: family label only — the claim token must NEVER land
++    // in collected logs (design §8 D3).
++    expect(prodLine).not.toContain('claim-token-do-not-log')
++    expect(prodLine).toContain('family=share')
++  })
++})
++
++describe('DeepLinkDelivery (pending hub, LAST wins, flush once)', () => {
++  it('stashes while the Host is down and flushes the LAST URL on readiness', () => {
++    const sent: string[] = []
++    const up = { value: false }
++    const hub = new DeepLinkDelivery((url) => {
++      if (!up.value) return false
++      sent.push(url)
++      return true
++    })
++    hub.deliver('aishell://share/first')
++    hub.deliver('aishell://share/second')
++    expect(sent).toEqual([])
++    expect(hub.pendingUrl).toBe('aishell://share/second')
++    up.value = true
++    hub.hostReady()
++    expect(sent).toEqual(['aishell://share/second'])
++  })
++
++  it('flushes once: a second readiness does not resend', () => {
++    const sent: string[] = []
++    const hub = new DeepLinkDelivery((url) => { sent.push(url); return true })
++    hub.deliver('aishell://share/a')
++    hub.hostReady()
++    expect(sent).toEqual(['aishell://share/a'])
++    hub.hostReady()
++    expect(sent).toEqual(['aishell://share/a'])
++  })
++
++  it('delivers directly after readiness when the send succeeds', () => {
++    const sent: string[] = []
++    const hub = new DeepLinkDelivery((url) => { sent.push(url); return true })
++    hub.hostReady()
++    hub.deliver('aishell://share/warm')
++    expect(sent).toEqual(['aishell://share/warm'])
++    expect(hub.pendingUrl).toBeUndefined()
++  })
++
++  it('re-stashes when the send fails after readiness (Host replaced path)', () => {
++    const sent: string[] = []
++    const up = { value: true }
++    const hub = new DeepLinkDelivery((url) => {
++      if (!up.value) return false
++      sent.push(url)
++      return true
++    })
++    hub.hostReady()
++    up.value = false
++    hub.hostReplaced()
++    hub.deliver('aishell://share/cold')
++    expect(sent).toEqual([])
++    expect(hub.pendingUrl).toBe('aishell://share/cold')
++    up.value = true
++    hub.hostReady()
++    expect(sent).toEqual(['aishell://share/cold'])
++  })
++})
++
++describe('DeepLinkSocketListener (real net sockets)', () => {
++  /** Fresh per-test directory (a shared root would be torn down between tests). */
++  const freshRoot = (): string => mkdtempSync(join(tmpdir(), 'aishell-deeplink-sock-'))
++
++  const platform = (root: string, filename: string): DeepLinkSocketPlatform => {
++    const real = realSocketPlatform({})
++    const path = join(root, filename)
++    return {
++      ...real,
++      socketPath: () => path,
++    }
++  }
++
++  it('delivers each complete line to deliver() and disposes cleanly', async () => {
++    const root = freshRoot()
++    try {
++      const delivered: string[] = []
++      const order: string[] = []
++      const focus = (): void => { order.push('focus') }
++      // The production wiring calls focusPrimaryWindow() before deliver —
++      // the call order the "warm click raises the window" contract case
++      // depends on (VM field finding: delivered-but-buried when focus was
++      // missing from the fast path).
++      const listener = new DeepLinkSocketListener((url) => { focus(); delivered.push(url); order.push('deliver') }, platform(root, 'one.sock'))
++      await listener.listen()
++      const path = join(root, 'one.sock')
++      expect(existsSync(path)).toBe(true)
++      // Real socket client, the helper's exact behavior: connect, write, end.
++      await new Promise<void>((resolve, reject) => {
++        const socket = createConnection(path, () => {
++          socket.write('aishell://share/abc123\n')
++          socket.write('aishell://conn') // partial line: waits for the newline
++          socket.write('ect/xyz\n')
++          socket.end(() => { resolve() })
++        })
++        socket.on('error', reject)
++      })
++      await vi.waitFor(() => expect(delivered).toEqual(['aishell://share/abc123', 'aishell://connect/xyz']))
++      await listener.dispose()
++      expect(delivered).toEqual(['aishell://share/abc123', 'aishell://connect/xyz'])
++      expect(order.filter(step => step === 'focus')).toHaveLength(2)
++      expect(order[0]).toBe('focus')
++    } finally { rmSync(root, { recursive: true, force: true }) }
++  })
++
++  it('drops non-scheme lines with a family-only log and never crashes', async () => {
++    const root = freshRoot()
++    try {
++      const logs: string[] = []
++      const delivered: string[] = []
++      const listener = new DeepLinkSocketListener((url) => { delivered.push(url) }, platform(root, 'two.sock'), (message) => { logs.push(message) })
++      await listener.listen()
++      const path = join(root, 'two.sock')
++      await new Promise<void>((resolve, reject) => {
++        const socket = createConnection(path, () => {
++          socket.write('https://foreign.example/x\n\naishell://share/ok\n')
++          socket.end(() => { resolve() })
++        })
++        socket.on('error', reject)
++      })
++      await vi.waitFor(() => expect(delivered).toEqual(['aishell://share/ok']))
++      expect(logs).toHaveLength(1)
++      expect(logs[0]).toContain('dropped non-scheme line')
++      // Family-only discipline: the raw foreign URL never appears in the log.
++      expect(logs[0]).not.toContain('foreign.example')
++
++      // The DEV tier appends the raw URL to the same drop line (env-tiered
++      // evidence, design §8 D3): one code path, two behaviors.
++      const devLogs: string[] = []
++      const devListener = new DeepLinkSocketListener((url) => { delivered.push(url) }, platform(root, 'two-dev.sock'), (message) => { devLogs.push(message) }, true)
++      await devListener.listen()
++      const devPath = join(root, 'two-dev.sock')
++      await new Promise<void>((resolve, reject) => {
++        const socket = createConnection(devPath, () => {
++          socket.write('https://dev-foreign.example/x\n')
++          socket.end(() => { resolve() })
++        })
++        socket.on('error', reject)
++      })
++      await vi.waitFor(() => expect(devLogs).toHaveLength(1))
++      expect(devLogs[0]).toContain('dev-foreign.example')
++      expect(devLogs[0]).toContain('url=https://dev-foreign.example/x')
++      await devListener.dispose()
++      await listener.dispose()
++    } finally { rmSync(root, { recursive: true, force: true }) }
++  })
++
++  it('unlinks a stale socket file before binding (SIGKILLed-owner recovery)', async () => {
++    const root = freshRoot()
++    try {
++      const path = join(root, 'three.sock')
++      // Simulate a stale file: a regular file, not a socket.
++      writeFileSync(path, 'stale-from-sigkill')
++      const delivered: string[] = []
++      const listener = new DeepLinkSocketListener((url) => { delivered.push(url) }, platform(root, 'three.sock'))
++      await listener.listen() // unlink-before-bind must make this succeed
++      await new Promise<void>((resolve, reject) => {
++        const socket = createConnection(path, () => {
++          socket.write('aishell://share/after-stale\n')
++          socket.end(() => { resolve() })
++        })
++        socket.on('error', reject)
++      })
++      await vi.waitFor(() => expect(delivered).toEqual(['aishell://share/after-stale']))
++      await listener.dispose()
++    } finally { rmSync(root, { recursive: true, force: true }) }
++  })
++
++  it('logs and skips on EADDRINUSE when a live foreign owner holds the path', async () => {
++    const root = freshRoot()
++    const { createServer } = await import('node:net')
++    // Real EADDRINUSE needs a path rmSync CANNOT remove: a live socket file
++    // IS unlinkable on Linux, so a plain second listener would succeed after
++    // the unlink. The live-foreign-owner edge is therefore driven through a
++    // platform double that refuses the unlink — the behavior under test is
++    // the skip, not the kernel's unlink semantics.
++    const path = join(root, 'four.sock')
++    const holder = createServer()
++    await new Promise<void>((resolve) => { holder.listen(path, () => { resolve() }) })
++    const logs: string[] = []
++    const stubborn: DeepLinkSocketPlatform = {
++      ...platform(root, 'four.sock'),
++      removeStale: () => { /* foreign owner keeps the file: unlink fails silently */ },
++    }
++    const listener = new DeepLinkSocketListener(() => { throw new Error('must not deliver') }, stubborn, (message) => { logs.push(message) })
++    // Must NOT throw: the skip is the designed behavior.
++    await listener.listen()
++    expect(logs).toHaveLength(1)
++    expect(logs[0]).toContain('EADDRINUSE')
++    expect(logs[0]).toContain('argv fallback still delivers')
++    await listener.dispose()
++    await new Promise<void>((resolve) => { holder.close(() => { resolve() }) })
++    rmSync(root, { recursive: true, force: true })
++  })
++
++  it('realSocketPlatform: XDG unset falls back to ~/.cache/aishell with a 0700 dir', () => {
++    // The WSL edge: no XDG_RUNTIME_DIR. The platform resolves under the
++    // cache root and ensureDirectory creates it 0700 (best-effort chmod).
++    const dir = mkdtempSync(join(tmpdir(), 'aishell-deeplink-xdg-'))
++    try {
++      vi.stubEnv('XDG_RUNTIME_DIR', '')
++      const platformInstance = realSocketPlatform()
++      const path = platformInstance.socketPath()
++      expect(path).toMatch(/\.cache[\\/]aishell[\\/]aishell-deeplink\.sock$/)
++      expect(path.length).toBeLessThan(108) // sun_path bound by construction
++      platformInstance.ensureDirectory(join(dir, 'sub'))
++      expect(existsSync(join(dir, 'sub'))).toBe(true)
++    } finally {
++      vi.unstubAllEnvs()
++      rmSync(dir, { recursive: true, force: true })
++    }
++  })
++})
++
++describe('registration authority (AC-A5: packaged-Linux skips runtime registration)', () => {
++  // The gate lives inside main(); this spec exercises the decision table as
++  // a pure predicate against the same inputs main() reads, keeping the
++  // ruling testable without booting the whole app harness.
++  const shouldRuntimeRegister = (platform: string, isPackaged: boolean, devApp: string | undefined): boolean => {
++    const packagedLinux = platform === 'linux' && isPackaged
++    return !packagedLinux && (isPackaged || devApp === '1')
++  }
++
++  it('packaged LINUX skips setAsDefaultProtocolClient (the .desktop helper entry is the authority)', () => {
++    expect(shouldRuntimeRegister('linux', true, undefined)).toBe(false)
++  })
++
++  it('dev-mode Linux still registers (runtime probe path)', () => {
++    expect(shouldRuntimeRegister('linux', false, '1')).toBe(true)
++  })
++
++  it('unpackaged Linux without the dev flag stays stock (no registration)', () => {
++    expect(shouldRuntimeRegister('linux', false, undefined)).toBe(false)
++  })
++
++  it('win and mac packaged still register (registry/Info.plist lanes)', () => {
++    expect(shouldRuntimeRegister('win32', true, undefined)).toBe(true)
++    expect(shouldRuntimeRegister('darwin', true, undefined)).toBe(true)
++  })
++})
+diff --git a/apps/desktop/tests/single-instance.spec.ts b/apps/desktop/tests/single-instance.spec.ts
+index 220f0d5a30..7cb24a0310 100644
+--- a/apps/desktop/tests/single-instance.spec.ts
++++ b/apps/desktop/tests/single-instance.spec.ts
+@@ -2,31 +2,41 @@ import { describe, expect, it, vi } from 'vitest'
+ import { claimDesktopSingleInstance, type DesktopSingleInstanceApplication } from '../src/single-instance.ts'
+ 
+ describe('desktop single-instance ownership', () => {
+-  it('quits a second process without registering lifecycle work', () => {
++  it('exits a second process immediately without quit hooks or lifecycle work', () => {
++    const exit = vi.fn()
+     const quit = vi.fn()
+     const on = vi.fn()
+     const application = {
+       requestSingleInstanceLock: () => false,
++      exit,
+       quit,
+       on,
+     } satisfies DesktopSingleInstanceApplication
+ 
+     expect(claimDesktopSingleInstance(application, vi.fn())).toBe(false)
+-    expect(quit).toHaveBeenCalledOnce()
++    // AI Shell distribution (deeplink host delivery): the loser is a
++    // delivery-only process — exit(0) (no quit hooks, no dialog can block
++    // it), never quit().
++    expect(exit).toHaveBeenCalledExactlyOnceWith(0)
++    expect(quit).not.toHaveBeenCalled()
+     expect(on).not.toHaveBeenCalled()
+   })
+ 
+-  it('routes a later launch to the primary process', () => {
+-    let secondInstance: (() => void) | undefined
++  it('routes a later launch to the primary process with its argv', () => {
++    let secondInstance: ((event: unknown, argv: readonly string[]) => void) | undefined
+     const focus = vi.fn()
+     const application = {
+       requestSingleInstanceLock: () => true,
++      exit: vi.fn(),
+       quit: vi.fn(),
+-      on: vi.fn((_event: 'second-instance', listener: () => void) => { secondInstance = listener }),
++      on: vi.fn((_event: 'second-instance', listener: (event: unknown, argv: readonly string[]) => void) => { secondInstance = listener }),
+     } satisfies DesktopSingleInstanceApplication
+ 
+     expect(claimDesktopSingleInstance(application, focus)).toBe(true)
+-    secondInstance?.()
+-    expect(focus).toHaveBeenCalledOnce()
++    expect(application.exit).not.toHaveBeenCalled()
++    secondInstance?.({}, ['desktop', 'aishell://share/abc123'])
++    // The argv reaches the focus owner verbatim (the deep-link entry point
++    // scans it — the URL string is never parsed here).
++    expect(focus).toHaveBeenCalledExactlyOnceWith(['desktop', 'aishell://share/abc123'])
+   })
+ })

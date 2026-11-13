@@ -407,9 +407,10 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
  *
  * @param {string} home - aishell home (~/.aishell).
  * @param {ReadonlyArray<{name: string, source: string}>} peers - manifest peers.
+ * @param {(line: string) => void} log - preinstall logger (sweep lines).
  * @returns {string} Directory whose children are the copied packages.
  */
-function materializeOfficialTree(home, peers, log) {
+export function materializeOfficialTree(home, peers, log) {
   if (process.resourcesPath === undefined) {
     throw new Error('aishell preinstall: no resourcesPath — not running inside the packaged app')
   }
@@ -428,6 +429,23 @@ function materializeOfficialTree(home, peers, log) {
   // ("aishell-ops-deploy: failed to import", found on a real desktop).
   // Closure walk: read each asar-side package.json's dependencies AND
   // peerDependencies, recurse to a fixed point.
+  // The walk resolves each dependency to a LOCATION, not just a name: the
+  // asar tree is npm-style nested in places (dsh-host-webserver ships its own
+  // node_modules/negotiator@1.1.0 while the root carries negotiator@0.6.4 for
+  // compression — different versions at different depths, the normal npm
+  // layout). A name-only walk that assumed every package sits flat at the
+  // root resolved webserver's negotiator to the ROOT 0.6.4 copy, whose
+  // manifest has no content-type dependency — so content-type never entered
+  // the closure, while the copied webserver still resolved the nested 1.1.0
+  // at runtime and its `require('content-type')` died ("Cannot find module",
+  // live-reproduced 2026-11-12). Resolution order mirrors Node's own
+  // algorithm (nearest node_modules first, then up the ancestor chain, then
+  // the root) so every child lands exactly where the asar-side consumer of
+  // it resolves it.
+  // wanted holds asar-relative package paths (flat names for root packages,
+  // <parent>/node_modules/<name> for nested ones); one entry per LOCATION —
+  // the same package name legitimately materializes twice when two consumers
+  // resolve it at different depths.
   const wanted = new Set()
   const queue = peers.filter(p => p.source === 'official-tree' || p.source === 'plugin-declared-peer').map(p => p.name)
   // The peer list comes from the payload manifest, which the closure generator
@@ -451,21 +469,51 @@ function materializeOfficialTree(home, peers, log) {
   // complete check below and swept when no profile links the version any
   // more. Windows and Linux run this same code path: the fix is additive
   // materialization, not a behavior change for complete trees.
+  /**
+   * Asar-relative locations a package at `from` resolves a dependency named
+   * `child` through, in Node's own order: the consumer's own nested
+   * node_modules first, then each ancestor's, then the tree root. The walk
+   * picks the first that exists in the asar.
+   * @param {string} from - asar-relative path of the consuming package.
+   * @param {string} child - dependency package name.
+   * @returns {string[]} candidate asar-relative package locations.
+   */
+  const candidateLocations = (from, child) => {
+    const candidates = []
+    // Node walks every ancestor directory of `from` and probes its
+    // node_modules; `from` itself is the first ancestor. A scope dir
+    // (@deepseek-ai) is a plain directory level, so it participates like any
+    // other — probing @deepseek-ai/node_modules is exactly what Node does
+    // from inside a scoped package.
+    let ancestor = from
+    while (true) {
+      candidates.push(join(ancestor, 'node_modules', child))
+      const parent = dirname(ancestor)
+      if (parent === ancestor) break // reached the tree root
+      ancestor = parent
+    }
+    candidates.push(child) // the tree root's flat copy
+    return candidates
+  }
   while (queue.length > 0) {
-    const name = queue.pop()
-    if (wanted.has(name)) continue
-    const from = join(asarTree, name)
-    if (!existsSync(join(from, 'package.json'))) continue
-    wanted.add(name)
-    const manifest = safeJson(join(from, 'package.json')) ?? {}
+    const from = queue.pop()
+    if (wanted.has(from)) continue
+    if (!existsSync(join(asarTree, from, 'package.json'))) continue
+    wanted.add(from)
+    const manifest = safeJson(join(asarTree, from, 'package.json')) ?? {}
     const children = [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {})]
     for (const child of children) {
-      if (!wanted.has(child)) queue.push(child)
+      for (const candidate of candidateLocations(from, child)) {
+        if (existsSync(join(asarTree, candidate, 'package.json'))) {
+          if (!wanted.has(candidate)) queue.push(candidate)
+          break
+        }
+      }
     }
   }
   let complete = false
   try {
-    complete = [...wanted].every(name => existsSync(join(out, name, 'package.json')))
+    complete = [...wanted].every(from => existsSync(join(out, from, 'package.json')))
   } catch { complete = false }
   if (!complete) {
     // rmTree, not rmSync: a prior half-removal leaves broken junctions in
@@ -474,14 +522,21 @@ function materializeOfficialTree(home, peers, log) {
     // point — the permanent every-launch deadlock (0.0.1 field incident).
     rmTree(out)
     mkdirSync(out, { recursive: true })
-    for (const name of wanted) {
-      const from = join(asarTree, name)
-      const to = join(out, name)
+    for (const from of wanted) {
+      const source = join(asarTree, from)
+      const to = join(out, from)
       mkdirSync(dirnameOf(to), { recursive: true })
+      // Nested locations copy to their NESTED output path (the tree shape is
+      // preserved): flattening a nested copy to the output root would
+      // overwrite the root copy of the same name (both versions are live —
+      // each consumer resolves its own), and the output tree's Node
+      // resolution from the nested package walks up to the root exactly like
+      // the asar tree it was copied from. Root names keep their flat output
+      // path, byte-identical to the pre-fix behavior.
       // fs.cpSync cannot recurse from inside an asar (its directory walk
       // crosses the archive boundary); a manual walk reads and writes file
       // by file, which the Electron fs layer handles fine.
-      copyTree(from, to)
+      copyTree(source, to)
     }
   }
   sweepStaleOfficialTrees(home, version, log)

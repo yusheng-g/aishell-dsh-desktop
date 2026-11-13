@@ -30,6 +30,22 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
+Current pin — the 0.0.21 line PLUS one local test package
+(2026-11-12): the nine 0.0.21 tgz files unchanged (provenance of the
+0.0.21 line in the paragraph below), plus one ADDED local package
+not from the main branch: huaweidevtools-aishell-deeplink-verify
+0.0.1 (20476 bytes, sha256 d83622ac…e9666e) — the deep-link
+verification plugin built from the aishell-dsh-plugins LOCAL working
+tree (packages/aishell-deeplink-verify, uncommitted, test-tier
+0.0.1). Role: the plugin half of the deep-link contract
+(docs/deeplink.md in this repo) — deepLinks service + SSE route +
+aishellDeepLinks claim registry + dev-gated demo claim. Ships for VM
+acceptance of the deep-link host delivery; swapping to the official
+aishell-dsh-deeplink package is a product decision once that package
+has a released version. The plugins-side tree adds an
+@deepseek-ai/dsh-host-webserver devDep for this package; the closure
+walk covers its external dependencies.
+
 Current pin — the 0.0.21 line (yusheng-g/aishell-dsh-plugins main
 @ 00c622b, 2026-11-10): two commits over the 0.0.20 line — 5aa633a
 (credentials: clear a credential IAM refused instead of offering it

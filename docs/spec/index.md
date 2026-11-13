@@ -12,6 +12,7 @@
 | [dset-patch-law.md](./dset-patch-law.md) | Authoring/auditing official-source D-set patches: apply.sh chain, MANIFEST audit (AC9), export traps (cumulative diff, uncommitted reference, hunk-header arithmetic), slicing law, keep-worktree swap, CDP visual recipe, official test-suite baseline | Any task that adds/edits `builder/dset/*.patch` or touches `apply.sh` / `MANIFEST.md` |
 | [base-upgrade-law.md](./base-upgrade-law.md) | Official-base tag bumps: the upgrade-surface checklist (D-set + preinstall/launcher/update/install/verify runtime-path audit), the mandatory preserved-HOME upgrade leg (four lanes), the RED-package pull rule, the colleague SOP | Any task that moves the pinned base tag (`dsh-v0.2.1-*` → anything newer) |
 | [release-pipeline.md](./release-pipeline.md) | release.sh five-subcommand contract: signatures, fixed constants, error matrix, publish approval gate, battery GPU-load discipline, `--skip-battery` / `--skip-upgrade-leg` discretion levels | Any release or battery run |
+| [deeplink-delivery-law.md](./deeplink-delivery-law.md) | The `aishell://` URL chain: host-delivers-never-parses, registration authority (packaged Linux = installer's .desktop only), helper spawn contract (env strip + session-graphics backfill), three entry points, plugin-side contract pointer, the reactive-store law for slot UIs, the nine-item acceptance matrix | Any task touching the deep-link chain (main-process URL paths, helper/handler, socket listener, the deeplink plugin, install.sh URL-handler entry) |
 
 ## Thinking Guides
 

@@ -522,6 +522,19 @@ function injectCliLauncher(args, appDir) {
   cpSync(wrapperSrc, wrapperDst)
   chmodSync(wrapperDst, 0o755)
   record(`  launcher: resources/aishell-launcher/aishell-desktop (desktop wrapper, A3)`)
+  // Deep-link helper (deeplink host delivery, design §10.1): the Exec
+  // target of the aishell:// URL-handler .desktop entry install.sh writes.
+  // The shell helper resolves the layout and execs the Electron binary in
+  // Node mode against this handler; the handler routes socket-hit (warm
+  // delivery) vs socket-miss (spawn the app with the URL on its argv).
+  const deeplinkHelperSrc = join(HERE, 'launcher', 'aishell-deeplink-helper')
+  const deeplinkHelperDst = join(dstDir, 'aishell-deeplink-helper')
+  cpSync(deeplinkHelperSrc, deeplinkHelperDst)
+  chmodSync(deeplinkHelperDst, 0o755)
+  const handlerSrc = join(HERE, 'launcher', 'handler.mjs')
+  const handlerDst = join(dstDir, 'handler.mjs')
+  cpSync(handlerSrc, handlerDst)
+  record(`  launcher: resources/aishell-launcher/aishell-deeplink-helper + handler.mjs (deep-link URL handler)`)
 }
 
 /**

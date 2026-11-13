@@ -1,0 +1,36 @@
+#!/bin/sh
+# AI Shell deep-link helper — the Exec target of the aishell:// URL-handler
+# .desktop entry (deeplink host delivery, design §10.1).
+#
+# The OS invokes this script when the user clicks an aishell:// link. It is
+# a NEW script on purpose: the desktop wrapper (aishell-desktop) runs an
+# update check on every launch and pgrep-exits when another instance is
+# alive — both URL-eating behaviors (the URL dies before the app sees it).
+# This helper does ONE thing: hand the URL to the running app over the
+# socket fast path, or start the app with the URL on its argv.
+#
+# Layout (Linux unpacked, the only lane that registers a URL handler):
+#   <install-root>/linux-unpacked/resources/aishell-launcher/aishell-deeplink-helper
+#   → binary: resources/../@deepseek-aidsh-desktop
+#   → handler: resources/aishell-launcher/handler.mjs (this dir)
+set -e
+
+helper_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+resources=$(CDPATH= cd -- "$helper_dir/.." && pwd -P)
+binary="$resources/../@deepseek-aidsh-desktop"
+handler="$helper_dir/handler.mjs"
+
+if [ ! -x "$binary" ]; then
+  echo "aishell-deeplink-helper: no Electron binary beside $resources" >&2
+  exit 1
+fi
+if [ ! -f "$handler" ]; then
+  echo "aishell-deeplink-helper: handler.mjs missing at $handler" >&2
+  exit 1
+fi
+
+# Node mode: the handler only needs net + child_process, never the GUI.
+# exec replaces this shell — no wrapper state survives to eat the URL.
+# AISHELL_DEEPLINK_BINARY tells the handler what to spawn when the socket
+# is down (the cold-start fallback).
+ELECTRON_RUN_AS_NODE=1 AISHELL_DEEPLINK_BINARY="$binary" exec "$binary" --expose-internals "$handler" -- "$@"

@@ -23,6 +23,9 @@
 #   3 brand       — no official identity strings in the shell asar bundle
 #   4 compliance  — product telemetry rows disabled; session feedback ON
 #   5 restore     — crash-recovery deselection auto-restored on relaunch
+#   deeplink      — artifact carries the deep-link helper files the aishell://
+#                   URL-handler .desktop Exec points at (V-deeplink-artifacts;
+#                   real OS dispatch is VM-only)
 #   proxy-auth    — D13: --proxy-auth flag gates cookie-auth short-circuit + API
 #                   fence skip; without the flag the auth path is identical to
 #                   the official base (V-proxy-flag-absent, V-proxy-flag-present,
@@ -548,6 +551,20 @@ fi
 # sections ABOVE the cli-form section where it was originally defined — with
 # set -u the use-before-define aborted the whole battery at line 336).
 CLI_LAUNCHER="$APP/resources/aishell-launcher/aishell"
+
+# V-deeplink-artifacts (deeplink host delivery): the deep-link helper files
+# must ship in the artifact's launcher dir — install.sh points the aishell://
+# URL-handler .desktop Exec at the helper, and a missing helper is a dead
+# scheme registration (a click opens nothing). The handler.mjs beside it is
+# what the helper execs in Node mode. Real OS dispatch is VM-only (the
+# parent task's matrix); this checks the artifact bytes.
+DEEPLINK_HELPER="$APP/resources/aishell-launcher/aishell-deeplink-helper"
+DEEPLINK_HANDLER="$APP/resources/aishell-launcher/handler.mjs"
+if [ -x "$DEEPLINK_HELPER" ] && [ -f "$DEEPLINK_HANDLER" ]; then
+  ok "deeplink: helper + handler.mjs present in the artifact (aishell-launcher/)"
+else
+  bad "deeplink: helper ($DEEPLINK_HELPER) or handler.mjs ($DEEPLINK_HANDLER) missing — the aishell:// registration would be dead"
+fi
 
 PROXY_LOG="$(mktemp /tmp/aishell-verify-proxy-XXXXXX)"
 (env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 120 "$CLI_LAUNCHER" web --no-open --proxy-auth --trusted-host 127.0.0.1 >"$PROXY_LOG" 2>&1 &)

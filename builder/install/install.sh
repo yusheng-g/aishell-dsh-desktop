@@ -576,6 +576,33 @@ Terminal=false
 Categories=Development;
 StartupWMClass=deepseek-ai-dsh-desktop
 DESKTOP_ENTRY
+
+# Deep-link URL-handler entry (deeplink host delivery, design §10.1):
+# registers the aishell:// scheme. NoDisplay=true keeps it out of the
+# application menu — it exists only for the scheme-handler lookup.
+# Exec points at the SOCKET HELPER (not the wrapper, not the bare binary):
+# the wrapper's startup update check and pgrep early-exit both eat warm
+# URLs before the app sees them; the bare binary is the slow
+# spawn-a-second-Electron path for every warm click. The helper routes:
+# socket hit = warm delivery to the running app; socket miss = spawn the
+# app with the URL on its argv (the cold start).
+DEEPLINK_HELPER="$INSTALL_DIR/linux-unpacked/resources/aishell-launcher/aishell-deeplink-helper"
+if [ -f "$DEEPLINK_HELPER" ]; then
+  cat > "$DESKTOP_DIR/aishell-url-handler.desktop" <<DEEPLINK_ENTRY
+[Desktop Entry]
+Type=Application
+Name=AI Shell - URL Handler
+Exec=$DEEPLINK_HELPER -- %U
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/aishell;
+DEEPLINK_ENTRY
+  # Pin the scheme default where xdg-mime exists (absent on minimal WSL —
+  # the MimeType line alone still registers the association).
+  command -v xdg-mime >/dev/null 2>&1 && xdg-mime default aishell-url-handler.desktop x-scheme-handler/aishell 2>/dev/null || true
+else
+  echo "note: this build ships no deep-link helper ($DEEPLINK_HELPER) — the aishell:// URL handler entry is skipped." >&2
+fi
 # Refresh the menu cache where the tool exists (absent on minimal WSL).
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
 

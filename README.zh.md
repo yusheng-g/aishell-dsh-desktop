@@ -136,6 +136,7 @@ docs/                 # 设计文档
 | D15 | first-party-update-menu | Application 菜单的"Check for Updates…"改问发行版自有更新器(A3),不再走哑火的官方链——异步执行,菜单不阻塞;只告知不安装,安装永远由用户发起(`aishell upgrade`);rev11(mac 首发)在产物内无启动器时把下载动作降级为手动下载提示;rev13(macOS)把升级全程搬进应用内:钉版复查 + 断点续传下载 + 流式 sha256 校验(osascript 通知),再由更新模块的 `darwin-install` 子命令在干净退出后完成挂载/替换/重启;Linux/Windows 保留剥离产物的手动下载降级 |
 | D16 | dialog-lifecycle | 对话框生命周期加固:输入解除幂等覆盖全部关闭路径(destroy() 旁路曾让父窗口输入被永久阻塞);页面永不就绪的对话框按显示定律 + 10 秒兜底自毁,不再作为隐形模态吞掉输入;两者均为底座潜在缺陷,被 A3 弹窗频率触发现形。rev3:更新内容弹窗的正文块改为内部滚动(`max-height: min(420px, 50vh)` + `overflow-y: auto`,卡片 flex 列布局,按钮区钉底)——十几条 changelog 不再把整张卡片拉向视口上限 |
 | D17 | linux-close-quits | Linux 点 X 直接退出:官方"关窗即隐藏到后台"在 Linux 没有任何回来通道(托盘/隐藏提示都是 Windows 专属),隐藏窗在用户眼里就是"窗口没了进程还在";改为走 App 自带退出链,运行中任务的确认弹窗照旧保留 |
+| D22 | deeplink-host-delivery | `aishell://` 深链宿主投递:OS 交接(scheme 注册、argv/open-url/second-instance 三个入口、单实例 exit(0))原样抵达 Host 的 `deepLinks` 服务——宿主永不解析;Linux 打包形态走 socket 快路径,热点击不经第二个 Electron 进程直达运行中的 App,helper(.desktop 的 Exec 目标)负责 socket 命中与冷启动 spawn 的分流 |
 
 跟随官方演进 = 拉新 tag → `apply.sh`(某个补丁失败就单独 rebase 它)→
 重新构建。每个补丁在官方吸收对应能力后独立删除。

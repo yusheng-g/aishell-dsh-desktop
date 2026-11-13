@@ -28,6 +28,10 @@ base / `builder/dset/MANIFEST.md` 头部换到新官方 tag 的任务(即"底座
 | install 链 | `builder/install/*` | unpacked 布局假设 |
 | verify 电池 | `builder/verify/verify.sh` | 官方 stdout 格式变化("dsh web: http" 等 grep 锚点)、asar 树布局假设 |
 
+### 物化闭包的形态法(2026-11-13,0.0.4-test.1 VM 实战立法)
+
+`materializeOfficialTree` 的依赖闭包遍历**必须同时支持 pnpm 平铺与 npm 嵌套两种 node_modules 形态**。沉睡盲区的实测案例:闭包按"asar 根平铺"假设读每个包的 manifest,遇到嵌套包(`dsh-host-webserver/node_modules/negotiator`)时 `existsSync(asarRoot/<name>)` 为假→静默跳过→其依赖(content-type)永不物化→Host 启动即死 `Cannot find module 'content-type'`。修复后遍历按**位置**解析(Node 向上查找链:消费方自身 node_modules→祖先链→根),拷贝保留嵌套形态(asar 实测 10 个同名多位置包、9 个双版本并存——平铺拷贝必丢版本)。**任何 materialize/link 遍历的测试必须覆盖两种形态**;验收前的金标准:用真实 16-peer 清单对真 asar 物化,断言新旧输出树 diff 为严格超集。
+
 **施工动作:底座 tag 切换后,`grep -rn "runtime\|asar\|primary-runtime" builder/{preinstall,launcher,update,install,verify}/` 逐条人审**——rc.2 那轮 preinstall 的 pnpm 路径就是这么漏的(电池才抓到,代价一轮)。
 
 ## 2. 升级路径必须进电池(结构性防线,缺一不可)

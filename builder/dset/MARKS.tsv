@@ -34,3 +34,4 @@ linux-close-quits	all	apps/desktop/src/main.ts	D17): on Linux, closing the windo
 mac-cross-build	all	apps/desktop/scripts/package-target.ts	D18 cross-build gate
 settings-update-button	all	apps/desktop/src/aishell-update-bridge.ts	settings-update-button): the first-party updater drives
 desktop-cookie-header-slim	all	apps/desktop/src/desktop-cookie-slim.ts	D20 cookie-header slim
+deeplink-host-delivery	all	apps/desktop/src/aishell-deeplink.ts	(deeplink host delivery): the main-process side of
