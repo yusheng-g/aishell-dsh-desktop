@@ -1168,6 +1168,16 @@ function swapAsarBrand(args, appDir) {
     // the filename helper into both client.js and index.js — the
     // filename-marker's first run surfaced this second site).
     { path: 'dsh/node_modules/@deepseek-ai/dsh-session-log-export/lib/index.js', find: 'dsh-session-${safeSessionIdSegment(sessionId)}.zip', replace: 'aishell-session-${safeSessionIdSegment(sessionId)}.zip', expect: 1, hard: true },
+    // rc.3 new surface: the computer-use authorization dialog (dsh-cua,
+    // 0.2.2-rc.3's new package) names the product in its risk notice on
+    // every locale row — user-visible, swap to the distribution's name.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-cua/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
+    // rc.3 new surface: the plugin market's update-eligibility describe
+    // text names the running product (typert schema description — shown
+    // in agent tool listings). The bundle compiles it into both typert
+    // halves, one occurrence each.
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-market/lib/typert.host.js', find: 'the running DSH accepts it', replace: 'the running AI Shell accepts it', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-market/lib/typert.remote-client.js', find: 'the running DSH accepts it', replace: 'the running AI Shell accepts it', expect: 1, hard: true },
   ]
   // Anchor-INSERT rules (brand-sweep task, 2026-10-29): content ADDITION,
   // not replacement — the launcher help's Examples block has no acp row and

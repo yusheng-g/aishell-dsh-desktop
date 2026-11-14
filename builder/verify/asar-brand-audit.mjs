@@ -36,6 +36,13 @@ const INTERNAL_FILE_SUFFIXES = [
   /\/(README[^/]*|LICENSE|package\.json|README\.i18n\.yaml)$/,
   /\/dsh-skill-badge\//, // base patch yml ships it `disabled: true` — unreachable
   /\/dsh-experimental-inspector\//, // not mounted in web/acp profiles (dump-config verified)
+  // npm packages under dsh/ ship their TypeScript sources (`src/**`) as
+  // published material alongside the compiled lib/ (0.2.2-rc.3 started
+  // this for dsh-client-locale). The runtime loads ONLY lib/ + locale/
+  // JSON; no lib file imports src/ (verified: grep over the rc.3 asar's
+  // dsh tree). User-visible copy lives in lib — these are developer-facing
+  // sources, explicitly out of the brand contract.
+  /\/(@deepseek-ai\/[^/]+)\/src\//,
 ]
 // Group B — line-level functional identifiers (runtime contracts; renaming
 // any of these breaks module resolution, data domains, or manifests).
@@ -47,6 +54,10 @@ const INTERNAL_FILE_SUFFIXES = [
 // removed, the remainder is marker-tested.
 const INTERNAL_LINE_PATTERNS = [
   [/engines\.dsh/, 'npm manifest key'],
+  // dsh-cua's native schema mints URNs under the deepseek-harness: scheme
+  // (0.2.2-rc.3) — a wire-contract identifier (same class as the ACP
+  // protocol name), not user copy.
+  [/urn:deepseek-harness:/, 'cua request URN scheme, wire contract'],
   [/manifest\.dsh/, 'manifest key'],
   [/dsh\.bundle/, 'manifest field'],
   [/dsh\.profile\.bundles/, 'manifest key'],
