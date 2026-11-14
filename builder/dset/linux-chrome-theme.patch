@@ -125,3 +125,39 @@ index e59b7ebbeb..fa413560ee 100644
  it('synchronizes live language and palette changes and stops observing a closed document', async () => {
    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
    vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -305,6 +305,7 @@
+     show,
+     ...(selfDrawnChrome() && primary ? {
+       titleBarStyle: 'hidden' as const,
++      backgroundColor: chromeFallbackFill(),
+       titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
+         symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
+     } : {}),
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -1401,17 +1401,16 @@
+     expect(window.urls).toEqual(['dsh-app://app/'])
+     if (platform === 'darwin') {
+       expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', backgroundColor: '#00000000' })
+-    } else if (platform === 'win32') {
++    } else {
++      // AI Shell distribution (Linux chrome theme): win32 and Linux alike
++      // draw their own caption — hidden native titlebar + Window Controls
++      // Overlay — and the application menu collapses to hidden shortcuts.
+       expect(window.options).toMatchObject({ titleBarStyle: 'hidden', titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT } })
+       expect(window.options).not.toHaveProperty('vibrancy')
+       expect(harness.menu.mock.calls[0]![0]).toEqual([
+         { role: 'toggleDevTools', visible: false },
+         { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
+       ])
+-    } else {
+-      expect(window.options).not.toHaveProperty('backgroundColor')
+-      expect(window.options).not.toHaveProperty('titleBarStyle')
+-      expect(window.options).not.toHaveProperty('vibrancy')
+     }
+     expect(harness.hosts).toHaveLength(0)
+   })

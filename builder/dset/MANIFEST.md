@@ -3,16 +3,22 @@
 Base tag: `dsh-v0.2.2-rc.3` (38a6a5c965aa99ab525161efb7cc5cf1fe62fced)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-Chain audit (fresh-replay measured on the 0.2.2-rc.1 base, 2026-11-12,
-20/20 patches — D4 retired 2026-11-04, D21 retired 2026-11-10, and D18
-re-cut back onto rc.1 2026-11-11, all see their table notes; re-measured
-after the d76790a re-cut AND after the D7 CLI-guard rebuild that the first
-re-measurement missed (apps/cli/src/plugin.ts +42/−1, the internalize patch
-spec's PROFILE_TEMPLATES import fixed to its true source in the same
-re-measure window) — the 61st file was exactly that delta; the
-2026-11-12 re-measure adds D22 deeplink-host-delivery: 4 new files + 6
-wired files, 61→65):
-65 files changed, 1748 insertions(+), 268 deletions(-) — release.sh check
+Chain audit (fresh-replay measured on the 0.2.2-rc.3 base, 2026-11-15,
+19 patches — D20 retired 2026-11-14 (the rc.3 base absorbed the whole
+desktop cookie-header capability); the rc.3 rebase re-cut every patch's
+hunks via chain-checkpoint generation and the close-out sweep found three
+hunk families to heal: welcome's main.ts hunks duplicated linux-support's
+platformView/About/policy-widening rows (removed), D15/D19's main.ts
+segments carried stale comma-style contexts plus a lint follow-up
+(semicolons) and D19's bridge wiring drifted against the rc.3
+updatePresentation rename (regenerated from the byte-final worktree), and
+D1's retention-runner routing needed the same narrow as its retainDesktopCi
+sibling after rc.3 tightened the publish-runners schema type; the welcome
+spec's readPreferences mock and D11's palette line joined their patches —
+72 files / 3456 insertions / 305 deletions with `git add -N`, measured on
+the 19/19 clean fresh replay, byte-identical to the keep worktree across
+every patch-domain file):
+72 files changed, 3456 insertions(+), 305 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW

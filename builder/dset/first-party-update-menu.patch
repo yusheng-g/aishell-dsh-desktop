@@ -279,7 +279,7 @@ index 4ea5b94fb8..f4f513e2dc 100644
  
  const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index d121843c8f..615ebeceac 100644
+index c9b14d0..10e6ee6 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -9,7 +9,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
@@ -293,7 +293,7 @@ index d121843c8f..615ebeceac 100644
  import { join } from 'node:path'
  import { fileURLToPath } from 'node:url'
  import {
-@@ -362,7 +364,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -363,7 +365,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        Menu.buildFromTemplate(items.map(item => ({
          ...item,
          // AI Shell distribution (Linux menu i18n): role labels are localized
@@ -302,7 +302,7 @@ index d121843c8f..615ebeceac 100644
          ...(process.platform !== 'darwin' && item.role !== undefined && item.role in messages
            ? { label: messages[item.role as keyof typeof messages] } : {}),
          accelerator: '',
-@@ -467,6 +469,10 @@ async function main(): Promise<void> {
+@@ -468,6 +470,10 @@ async function main(): Promise<void> {
      const controller = new AbortController()
      ordinaryDialogs.add(controller)
      try {
@@ -313,7 +313,7 @@ index d121843c8f..615ebeceac 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -475,10 +481,333 @@ async function main(): Promise<void> {
+@@ -476,10 +482,333 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -353,7 +353,7 @@ index d121843c8f..615ebeceac 100644
 +  // AI Shell distribution (D15, changelog task 2026-10-22): the optional
 +  // feed changelog rides the check result; display-only, absent key = no
 +  // block (one window one language — never the other language).
-+  type AishellCheckResult = { update: { version: string, artifactUrl?: string, sha256?: string, changelog?: { en?: string, zh?: string } } | null, version: string, error: string | null }
++  type AishellCheckResult = { update: { version: string; artifactUrl?: string; sha256?: string; changelog?: { en?: string; zh?: string } } | null; version: string; error: string | null }
 +  // One spawn handle per helper, passed (not re-imported): two concurrent
 +  // dynamic imports of the same mocked builtin race in the module runner —
 +  // the loser resolves the NATIVE module and escapes the test double
@@ -648,7 +648,7 @@ index d121843c8f..615ebeceac 100644
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -1211,14 +1540,25 @@ async function main(): Promise<void> {
+@@ -1221,14 +1550,25 @@ async function main(): Promise<void> {
        { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
      : []
    const applicationItems = (): MenuItemConstructorOptions[] => [
@@ -1070,3 +1070,54 @@ index 17e16cec09..6158fe889b 100644
      ])
      expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
      expect(harness.popup.mock.lastCall![0].callback).toBeTypeOf('function')
+diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
+--- a/apps/desktop/src/locale.ts
++++ b/apps/desktop/src/locale.ts
+@@ -190,6 +190,15 @@
+   mandatoryCopyFailed: 'Could not copy the link. Select and copy it below.',
+   mandatoryAddress: 'Download link',
+   mandatoryNotification: 'Return to the application to confirm installation and restart.',
++  // AI Shell distribution (D15, changelog task 2026-10-22): header for the
++  // optional feed changelog block in the update-available dialog.
++  updateWhatsNew: "What's new:",
++  // AI Shell distribution (D15): mac first-release fallback — no packaged
++  // launcher means the download action degrades to a manual instruction.
++  updateManualDownloadTitle: 'Download the update manually',
++  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
++  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
++  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
+ } as const
+ 
+ /** Every Desktop locale supplies the complete English key set. */
+@@ -385,6 +394,13 @@
+   mandatoryCopyFailed: '复制失败，请手动选择并复制下方链接。',
+   mandatoryAddress: '下载链接',
+   mandatoryNotification: '返回应用确认安装并重启。',
++  // AI Shell distribution (D15, changelog task 2026-10-22): update-available
++  // dialog's optional changelog block header.
++  updateWhatsNew: '更新内容:',
++  updateManualDownloadTitle: '请手动下载更新',
++  updateManualDownloadDetail: '此版本不支持自动安装更新。请到发布页下载新版本，并手动替换应用。',
++  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
++  updateBackgroundDownload: '正在后台下载更新，完成后将自动关闭并安装。',
+ } as const satisfies DesktopMessages
+ 
+ /** Japanese copy, checked against the English keys. */
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -1717,9 +1717,10 @@
+         [en.speechMenu, [['startSpeaking'], ['stopSpeaking']]]]
+       : undefined)
+     const application = template[0]!.submenu as MenuItemConstructorOptions[]
+-    expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
+-      ? ['about', 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
+-      : ['about', 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
++    // AI Shell distribution: the About item routes to the dist's own dialog
++    // (no 'about' role) and the "Manage dsh Command…" row is gone (the dist
++    // installs the aishell command itself).
++    expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(['About AI Shell', 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit'])
+     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
+   })
+ 
+

@@ -1,5 +1,4 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index c21cdd6d80..eabdf1a41b 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -50,7 +50,7 @@ import { OperationJournal } from './operation-journal.ts'
@@ -11,26 +10,45 @@ index c21cdd6d80..eabdf1a41b 100644
  import { DesktopUpdateJournal } from './update-journal.ts'
  import { DesktopUpdatePreparationError } from './update-error.ts'
  import { DesktopUpdateSchedule, resolveDesktopUpdateScheduleConfig } from './update-schedule.ts'
-@@ -668,8 +668,15 @@ async function main(): Promise<void> {
+@@ -667,9 +667,22 @@ async function main(): Promise<void> {
+     return state
    }
  
-   const readWelcomeState = async () => {
+-  const readWelcomeState = async () => {
 -    if (backend.host === undefined || welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
 -    return welcomeBackend.read()
++  const readWelcomeState = async (): Promise<WelcomeState> => {
 +    // AI Shell distribution (D3 welcome retirement, 0.2.2): the boot's
-+    // unconditional welcome wire-read drags the whole desktop down when the
-+    // web listener rejects the request (0.2.2's openInitialWindow awaits
-+    // this before entering the workspace). The distribution has no welcome
-+    // flow - credentials are Huawei Cloud AK/SK configured in-app by the
-+    // preinstalled plugins - so the state is static and the wire is never
-+    // consulted. localePreference null walks resolveDesktopStartupLocale's
-+    // official system-language fallback.
-+    return { loggedIn: false, hasApiKey: false, writable: true, localePreference: null } satisfies WelcomeState
++    // welcome wire-read drags the whole desktop down when the web listener
++    // rejects the request (0.2.2's openInitialWindow awaits this before
++    // entering the workspace). The distribution has no welcome flow —
++    // credentials are Huawei Cloud AK/SK configured in-app by the
++    // preinstalled plugins — so the authentication fields are static and the
++    // heavy read (provider directory + credential metadata RPCs) never runs.
++    // 0.2.2-rc.3 made openInitialWindow consume the user's locale and THEME
++    // preferences from this state, so the LIGHT path remains: one
++    // settings.describe RPC feeds both (a failure falls back to the
++    // system locale and the system theme — the boot never dies on it).
++    const preferences = await welcomeBackend?.readPreferences()
++      .catch(() => ({ localePreference: null, themePreference: 'system' as const })) ??
++      { localePreference: null, themePreference: 'system' as const }
++    return { loggedIn: false, hasApiKey: false, writable: true, ...preferences }
    }
    stopForRecovery = async () => {
      const reports = stopOperationReports()
+@@ -945,7 +958,10 @@ async function main(): Promise<void> {
+   })
+   ipcMain.handle(DESKTOP_IPC.onboardingApiKey, async (event) => {
+     assertProductSender(event)
+-    return (await readWelcomeState()).hasApiKey
++    // AI Shell distribution (D3 welcome retirement): key discovery is static
++    // — no welcome wire read on this path (the light preferences read serves
++    // openInitialWindow only). Credentials live in the preinstalled plugins.
++    return false
+   })
+   ipcMain.on(DESKTOP_IPC.onboardingActive, (event, active: unknown) => {
+     const window = mainWindow
 diff --git a/apps/desktop/src/welcome-api.ts b/apps/desktop/src/welcome-api.ts
-index c693f385d6..13ab27e7a9 100644
 --- a/apps/desktop/src/welcome-api.ts
 +++ b/apps/desktop/src/welcome-api.ts
 @@ -70,6 +70,9 @@ export interface WelcomeAuthentication {
@@ -45,3 +63,50 @@ index c693f385d6..13ab27e7a9 100644
 +  // API-key flows, so the welcome entry is not needed on any route.
 +  return false
  }
+diff --git a/apps/desktop/src/welcome-backend.ts b/apps/desktop/src/welcome-backend.ts
+--- a/apps/desktop/src/welcome-backend.ts
++++ b/apps/desktop/src/welcome-backend.ts
+@@ -25,6 +25,8 @@ export interface DesktopWelcomeBackend {
+   read(): Promise<WelcomeState>
+   /** @returns The saved UI language without account or provider requests. */
+   readLocalePreference(): Promise<string | null>
++  /** Locale and theme preferences from one settings read; theme defaults to system. */
++  readPreferences(): Promise<{ localePreference: string | null; themePreference: WelcomeState['themePreference'] }>
+   /**
+    * @param apiKey - User-entered official provider key.
+    * @returns A safe write outcome without provider diagnostics.
+@@ -143,6 +145,14 @@ export function connectDesktopWelcome(
+       if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces')
+       return localePreference(settings.namespaces)
+     },
++    async readPreferences() {
++      const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} })
++      if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces')
++      return {
++        localePreference: localePreference(settings.namespaces),
++        themePreference: themePreference(settings.namespaces),
++      }
++    },
+     async save(apiKey) {
+       if (!/^[\x21-\x7e]+$/.test(apiKey)) return { ok: false }
+       try {
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index 17e16ce..34fd915 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -423,6 +423,15 @@ vi.mock('../src/welcome-backend.ts', () => ({
+       analyticsEnabled: async () => harness.analyticsEnabled,
+       report: harness.analytics,
+       readLocalePreference: async () => null,
++      readPreferences: async () => {
++        const state = (await harness.hosts.at(-1)!.fetch()).json() as Promise<unknown>
++        const value = await state
++        const record = (candidate: unknown): candidate is Record<string, unknown> =>
++          typeof candidate === 'object' && candidate !== null
++        const preference = record(value) && typeof value.themePreference === 'string' ? value.themePreference : 'system'
++        const locale = record(value) && typeof value.localePreference === 'string' ? value.localePreference : null
++        return { localePreference: locale, themePreference: preference as 'light' | 'dark' | 'system' }
++      },
+       read: async (): Promise<unknown> => (await harness.hosts.at(-1)!.fetch()).json() as Promise<unknown>,
+       save: async () => ({ ok: true }),
+       account: { watch: harness.watchAccount, state: async () => ({ status: 'signed-out', attempt: null }) },

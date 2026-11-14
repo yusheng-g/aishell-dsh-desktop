@@ -339,10 +339,25 @@ index 4e33853272..9188c0910e 100644
      encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
    }).trim()
 diff --git a/apps/desktop/scripts/retain-desktop-ci.ts b/apps/desktop/scripts/retain-desktop-ci.ts
-index e672274992..fb51882be5 100644
+index e672274..0dca410 100644
 --- a/apps/desktop/scripts/retain-desktop-ci.ts
 +++ b/apps/desktop/scripts/retain-desktop-ci.ts
-@@ -51,6 +51,14 @@ export function resolveDesktopRetentionRunner(env: NodeJS.ProcessEnv): string {
+@@ -34,6 +34,14 @@ export function desktopReleasesRoot(env: NodeJS.ProcessEnv): string {
+  */
+ export function resolveDesktopRetentionRunner(env: NodeJS.ProcessEnv): string {
+   const target = resolveDesktopBuildTarget(env)
++  // AI Shell distribution (linux-support): the resolver's type carries the
++  // linux targets this distribution builds; official CI retention only runs
++  // on the three provisioned mac/win runners, so narrow before the runner
++  // routing (linux artifacts ride the distribution's own channel, not the
++  // official retain store).
++  if (target !== 'mac-arm64' && target !== 'mac-x64' && target !== 'win-x64') {
++    throw new Error(`desktop retention: target ${target} has no provisioned CI runner`)
++  }
+   const routes = desktopPublishRunnersSchema.parse(JSON.parse(required(env, 'DESKTOP_PUBLISH_RUNNERS')))
+   const route = routes[required(env, 'RUNNER_NAME')]
+   if (!route || !route.target.includes(target)
+@@ -51,6 +59,14 @@ export function resolveDesktopRetentionRunner(env: NodeJS.ProcessEnv): string {
   */
  export async function retainDesktopCi(env: NodeJS.ProcessEnv, appRoot = resolve(import.meta.dirname, '..')): Promise<string> {
    const target = resolveDesktopBuildTarget(env)
