@@ -210,10 +210,29 @@ const internalFile = p => INTERNAL_FILE_SUFFIXES.some(re => re.test(p))
 // (`dsh: { … }`) and line-trailing keys opening a MULTI-LINE object
 // (`dsh: {` at end of line, closing brace lines later — the strip leaves
 // nothing else on that line, so removing the trailing token is safe).
-const OBJECT_KEY_STRIP = [/dsh: \{[^}]*\}/g, /dsh: \([^)]*\)/g, /dsh: \{$/, /dsh: z\.object\(\{$/]
+const OBJECT_KEY_STRIP = [/dsh: \{[^}]*\}/g, /dsh: \([^)]*\)/g, /dsh: \{$/, /dsh: z\.object\(\{$/,
+  // Single-VALUE object key (`dsh: <expr>` up to the , or } that closes
+  // it) — the multi-line twin of the engines/manifest key: a spread line
+  // like `... { engines: { dsh: version.engines.dsh } }` carries the key
+  // with a scalar value; the block patterns above only match dsh
+  // followed by an object literal, so without this strip the span-aware
+  // re-test flags the key's own value as marker copy.
+  /\bdsh: [^,{}]+(?=[,}])/g]
 // The 0.2.2 creation-recommendations schema keys its Zod object as
 // `dsh: z.object({` — a protocol namespace key (wire contract, not user
 // copy), same class as `dsh: {` but through the Zod builder call.
+// internalLine is SPAN-AWARE (the api-remotes lesson, 2026-11-15): a
+// minified single-line bundle can carry an exempt key (engines.dsh,
+// dsh.bundle) AND user copy on the SAME physical line — an OR-ing whole-
+// line exemption swallowed the file's marker copy whole. Instead of
+// skipping the line, strip each matched key's own span and re-test the
+// residue, exactly the shape-aware contract OBJECT_KEY_STRIP already
+// implements. The env/header patterns match narrow tokens; their spans
+// leave the rest of the line in play.
+const internalLineSpans = l => INTERNAL_LINE_PATTERNS.map(([re]) => re)
+const stripInternalSpans = l => INTERNAL_LINE_PATTERNS.reduce((acc, [re]) => acc.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g'), ' '), l)
+// Kept for callers that need the OR answer (none after this change; the
+// sweep loop consults the span strip only).
 const internalLine = l => INTERNAL_LINE_PATTERNS.some(([re]) => re.test(l))
 const stripObjectKeys = l => OBJECT_KEY_STRIP.reduce((acc, re) => acc.replace(re, ' '), l)
 const isLibJs = p => /\/lib\/[^/]+\.js$/.test(p)
@@ -230,10 +249,12 @@ for (const p of files) {
     const line = lines[i]
     const t = line.trim()
     if (t.startsWith('*') || t.startsWith('//') || t.startsWith('/*') || t.startsWith('#')) continue
-    if (internalLine(line)) continue
     // Re-test the key-stripped remainder: a line whose ONLY dsh tokens are
     // object keys stays clean; a line mixing keys with marker copy hits.
-    const residue = stripObjectKeys(line)
+    // Internal-line spans strip the same way (engines.dsh, dsh.bundle, the
+    // env/header token families) so a single-line minified file cannot
+    // exempt its whole self by mentioning one manifest key.
+    const residue = stripObjectKeys(stripInternalSpans(line))
     for (const m of MARKERS) {
       if (m.test(residue)) {
         hits.push(`${p}:${i + 1}: ${t.slice(0, 140)}`)

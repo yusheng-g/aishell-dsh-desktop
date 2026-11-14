@@ -1178,6 +1178,9 @@ function swapAsarBrand(args, appDir) {
     // halves, one occurrence each.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-market/lib/typert.host.js', find: 'the running DSH accepts it', replace: 'the running AI Shell accepts it', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-plugin-market/lib/typert.remote-client.js', find: 'the running DSH accepts it', replace: 'the running AI Shell accepts it', expect: 1, hard: true },
+    // rc.3's api-remotes bundles the same update-eligibility describe into
+    // its minified single-line client (the commit-pin compatibility text).
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'the running DSH accepts it', replace: 'the running AI Shell accepts it', expect: 1, hard: true },
   ]
   // Anchor-INSERT rules (brand-sweep task, 2026-10-29): content ADDITION,
   // not replacement — the launcher help's Examples block has no acp row and
