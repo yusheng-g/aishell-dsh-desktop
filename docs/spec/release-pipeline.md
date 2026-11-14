@@ -172,6 +172,18 @@ Manual gate matrix (no CI in this task's scope — non-goal C1):
 - Battery: verify.sh 45/45 incl. the update scenario (x64 only), under
   `xvfb-run -a` (virtual display — the V-close WM_DELETE_WINDOW delivery
   rides python-xlib, window-manager-free, and works on xvfb).
+- **Plugin-line swap law (2026-11-14, the 0.0.23 integration): a payload
+  re-pin to a new plugin line is NOT done until the battery's activation
+  leg imports every installed plugin entry clean.** Rationale: a plugin
+  release may change its PACKAGING shape (the 0.0.22 tsdown externalization
+  turned bundled-in schemastery into a bare import) — hidden @deepseek-ai
+  imports that the author's own workspace resolves fine (so their tests
+  stay green) die in the product profile layout where the official-tree
+  materialization is not an ancestor of the importer. Only verify.sh's
+  per-plugin import sweep catches this class; boot success does NOT
+  (non-required plugins fail activation without killing the Host). The
+  closure generator's counterpart: its peer collection must include the
+  compiled libs' domain import surface, not only declared deps/peers.
 
 ## 7. Wrong vs Correct
 

@@ -76,6 +76,22 @@ const TARGET = args.includes('--target') ? args[args.indexOf('--target') + 1] : 
 /** Package domain resolved against the official install tree, never shipped. */
 const PEER_DOMAIN = /^@deepseek-ai\//
 
+/**
+ * @deepseek-ai/* packages the OFFICIAL TREE DOES NOT CARRY but a product
+ * plugin declares as a runtime dependency (the 0.0.23 line: credentials'
+ * Page half requires dsh-client-store for its snapshot stores; the official
+ * 0.2.2-rc.1 tree ships no such package, so materializeOfficialTree cannot
+ * link it and the offline profile install died ERR_PNPM_NO_OFFLINE_META).
+ * The peer law exists to keep plugin and Host on ONE shared instance; it is
+ * meaningless for a package the Host itself never loads — no competing
+ * instance can exist. These ship through the normal closure lane: tgz in
+ * the payload, file: override in the profile manifest, NOT a peer.
+ * Trimmed to exactly the packages with a verified consumer that read them
+ * as plain dependencies; every other @deepseek-ai name keeps the peer path.
+ */
+const SHIPPED_DOMAIN_PACKAGES = new Set(['@deepseek-ai/dsh-client-store'])
+const isShippedDomainPackage = (name) => SHIPPED_DOMAIN_PACKAGES.has(name)
+
 /** Optional platform binaries trimmed to the build target (plan §2.2: 冷门平台子包可裁剪). */
 const PLATFORM_PACKAGES = /^@napi-rs\/keyring-(.+)$/
 const PLATFORM_FOR_TARGET = {
@@ -95,7 +111,14 @@ function buildStoreIndex(repo) {
     const entryPath = join(storeDir, entry)
     if (entry === 'node_modules' || !statSync(entryPath).isDirectory()) continue
     let name, version
-    if (entry.includes('+')) {
+    // Scoped or not is decided by the LEADING '@' of the entry name, never by
+    // '+' anywhere in the string: peer-suffixed unscoped entries carry '+' too
+    // (`zustand@4.5.7_@types+react@18.3.31_immer@10.1.3_react@18.3.1` — the
+    // peer suffix embeds `@scope+pkg` shapes), and testing includes('+') sent
+    // such entries down the scoped parser, which produced a garbage name and
+    // silently dropped the package from the index (the 0.0.23 share closure
+    // walk hit this on zustand: "closure package not in store").
+    if (entry.startsWith('@')) {
       // Scoped entry `@scope+name@version[_peer@ver...]`: the version block is
       // the segment between the first '@' (after the scope) and the '_'
       // peer-suffix, so `lastIndexOf('@')` is wrong the moment pnpm appends a
@@ -152,9 +175,16 @@ function resolveInStore(index, name, spec) {
   throw new Error(`no store version of ${name} satisfies ${spec ?? '(no spec)'} (have ${list}) — run pnpm install in the plugins repo`)
 }
 
-/** Minimal semver satisfaction for the shapes our manifests use: exact, ^range, ~range. */
+/** Minimal semver satisfaction for the shapes our manifests use: exact, ^range, ~range, and `||` alternations of those. */
 function satisfiesSpec(spec, version) {
   if (spec === undefined) return false
+  // Alternation (the dsh peer enumeration shape: "0.2.0-rc.1 || 0.2.1-rc.1 || …").
+  // Each alternative must carry a full x.y.z; prerelease tails compare
+  // literally within the exact alternative (0.2.2-rc.1 satisfies the
+  // alternative "0.2.2-rc.1", never "0.2.2-rc.2" — exactness is the point).
+  if (spec.includes('||')) {
+    return spec.split('||').map(s => s.trim()).some(alt => satisfiesSpec(alt, version))
+  }
   if (spec === version) return true
   const caret = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(spec)
   if (caret !== null) {
@@ -195,7 +225,9 @@ function computeClosure(index, pluginManifests) {
       // @deepseek-ai/* deps (e.g. dsh-mcp-client declared as a plain dependency)
       // still resolve against the official install tree — record them as peers
       // so the profile manifest never ships a competing version (plan §2.2).
-      if (PEER_DOMAIN.test(name)) continue
+      // SHIPPED_DOMAIN_PACKAGES are the exception: the official tree does not
+      // carry them, so they take the closure lane instead (see the set's doc).
+      if (PEER_DOMAIN.test(name) && !isShippedDomainPackage(name)) continue
       direct.set(name, spec)
     }
   }
@@ -213,13 +245,42 @@ function computeClosure(index, pluginManifests) {
   const peerDomainNames = new Set()
   for (const manifest of pluginManifests) {
     for (const name of Object.keys(manifest.dependencies ?? {})) {
-      if (PEER_DOMAIN.test(name)) peerDomainNames.add(name)
+      if (PEER_DOMAIN.test(name) && !isShippedDomainPackage(name)) peerDomainNames.add(name)
+    }
+  }
+  // Host-half import sweep (found live on the 0.0.23 line): a plugin's
+  // compiled lib may import @deepseek-ai/* packages it never declares —
+  // llm imports schemastery with no declaration at all, share imports
+  // dsh-session/dsh-session-persistence that sit only in devDependencies
+  // (compile-time typing), and 0.0.22's tsdown externalization turned the
+  // previously-bundled schemastery into a bare import. Declarations are
+  // how pnpm resolves; the import surface is what the RUNTIME resolves
+  // against — trust the bytes, not the manifest. Scan each tgz's compiled
+  // lib for domain imports and add them to the peer set (official-tree
+  // source): materializeOfficialTree then copies them and linkManifestPeers
+  // links them into the profile, exactly like a declared peer.
+  // Page-half modules (lib/client.js) are EXCLUDED: they run in the
+  // browser under ModuleLoader, whose require() is served by the web module
+  // registry, never by the profile's node_modules — dsh-client-ui-primitives
+  // (imported by share/client-credentials client halves, absent from the
+  // official tree) resolves there and must NOT become a peer.
+  for (const plugin of pluginEntries) {
+    const libFiles = execSync('tar', ['-tzf', join(OUT_DIR, plugin.file)], { maxBuffer: 32 << 20 })
+      .toString().split('\n')
+      .filter(f => /^package\/lib\/[^/]+\.js$/.test(f) && !f.endsWith('client.js'))
+    for (const lib of libFiles) {
+      const src = execSync('tar', ['-xzf', join(OUT_DIR, plugin.file), '-O', lib], { maxBuffer: 32 << 20 }).toString()
+      for (const m of src.matchAll(/(?:from|require\()\s*["'](@deepseek-ai\/[a-z-]+)["']/g)) {
+        const name = m[1]
+        if (isShippedDomainPackage(name)) continue
+        peerDomainNames.add(name)
+      }
     }
   }
   while (queue.length > 0) {
     const [name, spec] = queue.pop()
     if (closure.has(name) || peers.has(name)) continue
-    if (PEER_DOMAIN.test(name)) { peerDomainNames.add(name); continue }
+    if (PEER_DOMAIN.test(name) && !isShippedDomainPackage(name)) { peerDomainNames.add(name); continue }
     const platformMatch = PLATFORM_PACKAGES.exec(name)
     if (platformMatch !== null && !keepPlatforms.includes(platformMatch[1])) {
       trimmed.push(name)
@@ -233,12 +294,12 @@ function computeClosure(index, pluginManifests) {
     closure.set(name, { version: resolved.version, dir: resolved.dir, spec: direct.get(name) })
     for (const [child, childSpec] of Object.entries(manifest.dependencies ?? {})) {
       if (child.startsWith('@huaweidevtools/') || child.startsWith('@types/')) continue
-      if (PEER_DOMAIN.test(child)) { peerDomainNames.add(child); continue }
+      if (PEER_DOMAIN.test(child) && !isShippedDomainPackage(child)) { peerDomainNames.add(child); continue }
       queue.push([child, childSpec])
     }
     for (const [child, childSpec] of Object.entries(manifest.optionalDependencies ?? {})) {
       if (child.startsWith('@huaweidevtools/') || child.startsWith('@types/')) continue
-      if (PEER_DOMAIN.test(child)) { peerDomainNames.add(child); continue }
+      if (PEER_DOMAIN.test(child) && !isShippedDomainPackage(child)) { peerDomainNames.add(child); continue }
       queue.push([child, childSpec])
     }
   }
@@ -379,13 +440,15 @@ for (const [name, info] of [...closure].sort(([a], [b]) => a.localeCompare(b))) 
  * to a payload tgz via workspace overrides. @deepseek-ai/* specs stay
  * unpinned: the profile's install anchor resolves them against the official
  * tree (the peer law), and unsatisfied peers do not block --offline.
+ * SHIPPED_DOMAIN_PACKAGES excepted: their file: override is the ONLY thing
+ * that makes them resolvable offline (no official-tree copy exists).
  */
 const overrides = {}
 for (const [name, file] of tgzFiles) {
   const manifest = JSON.parse(execSync('tar', ['-xOf', join(OUT_DIR, file), 'package/package.json'], { maxBuffer: 32 << 20 }))
   for (const section of ['dependencies', 'optionalDependencies']) {
     for (const [child, spec] of Object.entries(manifest[section] ?? {})) {
-      if (PEER_DOMAIN.test(child)) continue
+      if (PEER_DOMAIN.test(child) && !isShippedDomainPackage(child)) continue
       if (spec.startsWith('file:') || spec.startsWith('workspace:') || spec.startsWith('link:')) continue
       const target = tgzFiles.get(child)
       if (target === undefined) {

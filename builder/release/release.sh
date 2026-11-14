@@ -525,7 +525,16 @@ cmd_check() {
         # team/main declares for that package. The version lives in the tgz
         # filename (the dist convention) AND inside package/package.json;
         # read it from the archive (the bytes actually shipped).
-        local pin_bad=0 pin pkg_dir pkg_name declared pinned
+        #
+        # npm fallback (the 0.0.23 line): a release may exist on the
+        # registry BEFORE its source lands on team/main — the author packs
+        # locally and publishes straight to npm, and the tarball is the
+        # authority anyway (tgz provenance law). When team/main has no
+        # package dir (or the whole line skipped the repo), resolve the
+        # declaration from `npm view <name> version` instead; the gate's
+        # stale-pin property is unchanged, only the declaration source
+        # moves. The registry is reached through the configured mirror.
+        local pin_bad=0 pin pkg_dir pkg_name declared pinned npm_name
         for pin in "$DIST_REPO"/builder/payload/in/huaweidevtools-*.tgz; do
           [ -e "$pin" ] || continue
           pinned="$(basename "$pin" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-a-z0-9.]*\.tgz' | sed 's/\.tgz$//')"
@@ -534,26 +543,37 @@ cmd_check() {
           # server from the plugin set entirely — in-process cloud tools
           # replaced it, plugins-main 4311c2d.)
           case "$(basename "$pin")" in
-            *aishell-dsh-base-*)                     pkg_dir=aishell-base ;;
-            *aishell-dsh-brand-*)                    pkg_dir=aishell-brand ;;
-            *aishell-dsh-client-credentials-*)       pkg_dir=aishell-credentials ;;
-            *aishell-dsh-credentials-store-*)        pkg_dir=credentials-store ;;
-            *aishell-dsh-huaweicloud-docs-*)         pkg_dir=aishell-huaweicloud-docs ;;
-            *aishell-dsh-llm-*)                      pkg_dir=aishell-llm ;;
-            *aishell-dsh-deploy-*)                   pkg_dir=aishell-deploy ;;
-            *aishell-dsh-e2b-*)                      pkg_dir=aishell-e2b ;;
-            *) continue ;;
+            *aishell-dsh-base-*)                     pkg_dir=aishell-base;      npm_name=aishell-dsh-base ;;
+            *aishell-dsh-brand-*)                    pkg_dir=aishell-brand;     npm_name=aishell-dsh-brand ;;
+            *aishell-dsh-client-credentials-*)       pkg_dir=aishell-credentials; npm_name=aishell-dsh-client-credentials ;;
+            *aishell-dsh-credentials-store-*)        pkg_dir=credentials-store; npm_name=aishell-dsh-credentials-store ;;
+            *aishell-dsh-huaweicloud-docs-*)         pkg_dir=aishell-huaweicloud-docs; npm_name=aishell-dsh-huaweicloud-docs ;;
+            *aishell-dsh-llm-*)                      pkg_dir=aishell-llm;       npm_name=aishell-dsh-llm ;;
+            *aishell-dsh-deploy-*)                   pkg_dir=aishell-deploy;    npm_name=aishell-dsh-deploy ;;
+            *aishell-dsh-e2b-*)                      pkg_dir=aishell-e2b;       npm_name=aishell-dsh-e2b ;;
+            *aishell-dsh-handbook-*)                 pkg_dir=aishell-handbook;  npm_name=aishell-dsh-handbook ;;
+            *aishell-dsh-deeplink-*)                 pkg_dir=aishell-deeplink;  npm_name=aishell-dsh-deeplink ;;
+            *aishell-dsh-share-*)                    pkg_dir=aishell-share;     npm_name=aishell-dsh-share ;;
+            *) fail "10. plugins pin: $(basename "$pin") matches no name-map entry — update this gate's case list (a pin the map cannot check is a pin nothing checks)"; pin_bad=1; continue ;;
           esac
           declared="$(git -C "$plugins_repo" show team/main:packages/$pkg_dir/package.json 2>/dev/null | grep -m1 '"version"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-.a-z0-9]*' | tr -d '"')"
           if [ -z "$declared" ]; then
-            fail "10. plugins pin: $(basename "$pin") — package packages/$pkg_dir not found on team/main (repo layout changed? update this gate's name map)"
-            pin_bad=1
+            declared="$(npm view "@huaweidevtools/$npm_name" version 2>/dev/null | tail -1)"
+            if [ -z "$declared" ]; then
+              fail "10. plugins pin: $(basename "$pin") — package packages/$pkg_dir not on team/main and @huaweidevtools/$npm_name not on the registry (repo layout changed? update this gate's name map)"
+              pin_bad=1
+              continue
+            fi
+            if [ "$pinned" != "$declared" ]; then
+              fail "10. plugins pin STALE: $(basename "$pin") but npm latest is $declared for @huaweidevtools/$npm_name (source not on team/main yet; the registry is the declaration for this line) — re-pin per PAYLOAD-IN.md refresh procedure"
+              pin_bad=1
+            fi
           elif [ "$pinned" != "$declared" ]; then
             fail "10. plugins pin STALE: $(basename "$pin") but team/main declares $declared for packages/$pkg_dir — re-pack from the plugins repo and re-pin per PAYLOAD-IN.md refresh procedure"
             pin_bad=1
           fi
         done
-        [ "$pin_bad" = 0 ] && pass "10. plugins pins: every in/ tgz version == team/main declaration (MCP server follows npm, not the repo line)"
+        [ "$pin_bad" = 0 ] && pass "10. plugins pins: every in/ tgz version == team/main declaration (npm registry as fallback when the repo line has not landed; MCP server follows npm, not the repo line)"
       fi
     fi
   fi

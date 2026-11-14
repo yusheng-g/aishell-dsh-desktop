@@ -30,21 +30,48 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.21 line PLUS one local test package
-(2026-11-12): the nine 0.0.21 tgz files unchanged (provenance of the
-0.0.21 line in the paragraph below), plus one ADDED local package
-not from the main branch: huaweidevtools-aishell-deeplink-verify
-0.0.1 (20476 bytes, sha256 d83622ac…e9666e) — the deep-link
-verification plugin built from the aishell-dsh-plugins LOCAL working
-tree (packages/aishell-deeplink-verify, uncommitted, test-tier
-0.0.1). Role: the plugin half of the deep-link contract
-(docs/deeplink.md in this repo) — deepLinks service + SSE route +
-aishellDeepLinks claim registry + dev-gated demo claim. Ships for VM
-acceptance of the deep-link host delivery; swapping to the official
-aishell-dsh-deeplink package is a product decision once that package
-has a released version. The plugins-side tree adds an
-@deepseek-ai/dsh-host-webserver devDep for this package; the closure
-walk covers its external dependencies.
+Current pin — the 0.0.23 line (npm-published 2026-11-13, ALL eleven packages
+downloaded from the registry and sha1-verified against `npm view
+dist.shasum` per package — the tgz provenance law: the npm tarball is the
+authority, never a locally re-cut copy). Two new packages join the set, both
+by the colleague: `aishell-dsh-deeplink` (sha1 424f39bd…) and
+`aishell-dsh-share` (sha1 deff4c65…). Provenance note: the 0.0.23 line is
+currently npm-first — at pack time team/main still sat at 0.0.21 (00c622b)
+with NO source directory for either new package; the colleague packed
+locally and published straight to the registry (0.0.22 at 09:00 UTC,
+0.0.23 at 10:33 UTC — the 0.0.23 delta over 0.0.22 is a message-level
+share: the Turn action-row share button whose package is cut at that
+message's turn end; the deeplink package is version-bump-only over
+0.0.22). The source landed on team/main later the same day (df1a665,
+2026-11-13 evening — both package dirs present, versions matching), so
+the line is now git-verifiable end to end; the npm-fallback lane in
+release.sh check item 10 remains for future npm-first releases. The 0.0.22 line was audited first, superseded within 1.5h, never
+shipped by the dist. What 0.0.22→0.0.23 changed in share: message-level
+share (slot `conversation.chat.assistant-actions`, cut-for-message host
+logic refusing message-not-found/turn-not-complete), `@deepseek-ai/dsh-llm`
+and `@deepseek-ai/dsh-client-ui-chat` peer rows, schemastery 3.18.4 →
+3.19.0. Decision recorded 2026-11-13 (owner): the deep-link VERIFY plugin
+(huaweidevtools-aishell-deeplink-verify 0.0.1, the previous local-test pin)
+is RETIRED from the product — the colleague's aishell-dsh-deeplink is the
+sole `deepLinks` provider (Cordis double-provision throws at load; his
+npm aishell-dsh-base aggregate already carries both new packages in
+patchFrom + deps, so the swap is pin-only on this side). The verify plugin
+package directory survives in the plugins repo as test tier.
+
+Previous pin — the 0.0.21 line PLUS one local test package (2026-11-12):
+the nine 0.0.21 tgz files (provenance of the 0.0.21 line in the paragraph
+below), plus one ADDED local package not from the main branch:
+huaweidevtools-aishell-deeplink-verify 0.0.1 (20476 bytes, sha256
+d83622ac…e9666e) — the deep-link verification plugin built from the
+aishell-dsh-plugins LOCAL working tree (packages/aishell-deeplink-verify,
+uncommitted, test-tier 0.0.1). Role: the plugin half of the deep-link
+contract (docs/deeplink.md in this repo) — deepLinks service + SSE route +
+aishellDeepLinks claim registry + dev-gated demo claim. Shipped for VM
+acceptance of the deep-link host delivery; RETIRED from the product pin by
+the 0.0.23 line above (the official aishell-dsh-deeplink package became
+the provider; double-provision made coexistence impossible). The
+plugins-side tree added an @deepseek-ai/dsh-host-webserver devDep for this
+package; the closure walk covers its external dependencies.
 
 Current pin — the 0.0.21 line (yusheng-g/aishell-dsh-plugins main
 @ 00c622b, 2026-11-10): two commits over the 0.0.20 line — 5aa633a
@@ -413,14 +440,17 @@ to the OBS channel.
 
 | Package | Version | File |
 |---|---|---|
-| @huaweidevtools/aishell-dsh-base | 0.0.13 | huaweidevtools-aishell-dsh-base-0.0.13.tgz |
-| @huaweidevtools/aishell-dsh-brand | 0.0.13 | huaweidevtools-aishell-dsh-brand-0.0.13.tgz |
-| @huaweidevtools/aishell-dsh-client-credentials | 0.0.13 | huaweidevtools-aishell-dsh-client-credentials-0.0.13.tgz |
-| @huaweidevtools/aishell-dsh-credentials-store | 0.0.13 | huaweidevtools-aishell-dsh-credentials-store-0.0.13.tgz |
-| @huaweidevtools/aishell-dsh-deploy | 0.0.13 | huaweidevtools-aishell-dsh-deploy-0.0.13.tgz |
-| @huaweidevtools/aishell-dsh-e2b | 0.0.13 | huaweidevtools-aishell-dsh-e2b-0.0.13.tgz |
-| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.13 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.13.tgz |
-| @huaweidevtools/aishell-dsh-llm | 0.0.13 | huaweidevtools-aishell-dsh-llm-0.0.13.tgz |
+| @huaweidevtools/aishell-dsh-base | 0.0.23 | huaweidevtools-aishell-dsh-base-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-brand | 0.0.23 | huaweidevtools-aishell-dsh-brand-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-client-credentials | 0.0.23 | huaweidevtools-aishell-dsh-client-credentials-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-credentials-store | 0.0.23 | huaweidevtools-aishell-dsh-credentials-store-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-deeplink | 0.0.23 | huaweidevtools-aishell-dsh-deeplink-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-deploy | 0.0.23 | huaweidevtools-aishell-dsh-deploy-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-e2b | 0.0.23 | huaweidevtools-aishell-dsh-e2b-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-handbook | 0.0.23 | huaweidevtools-aishell-dsh-handbook-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.23 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-llm | 0.0.23 | huaweidevtools-aishell-dsh-llm-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-share | 0.0.23 | huaweidevtools-aishell-dsh-share-0.0.23.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
 directory and update the table above. The server tgz comes from
