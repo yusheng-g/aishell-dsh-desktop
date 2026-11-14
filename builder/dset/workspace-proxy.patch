@@ -1,8 +1,8 @@
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index d751fcc462..7ddb03ec0b 100644
+index e842d8e3e1..54e36c586e 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
-@@ -235,6 +235,9 @@
+@@ -243,6 +243,9 @@
          # deployment values, for example: ['app.internal', ...ctx.webStartup.trustedHosts].
          # The listener's bind IP is accepted separately from this list.
          trustedHosts: !!js ctx.webStartup.trustedHosts

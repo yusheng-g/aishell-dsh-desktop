@@ -1,25 +1,38 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 6c87d70948..1fe4262068 100644
+index 29fec81db9..8d992a7dfb 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1,6 +1,6 @@
- import { installFileActions } from './file-actions.ts'
+@@ -6,7 +6,9 @@ import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-
+ import { DesktopUpdateSettings } from './update-settings.ts'
+ import { isDesktopUpdateChannel } from './settings-file.ts'
  import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 -import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 +import { WINDOWS_TITLEBAR_HEIGHT, selfDrawnChrome } from './windows-layout.ts'
- /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
- 
++/** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
++
  import { access, readFile, writeFile } from 'node:fs/promises'
-@@ -263,7 +263,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+ import { join } from 'node:path'
+ import { fileURLToPath } from 'node:url'
+@@ -268,8 +270,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
      minWidth: 520,
      minHeight: 600,
      show,
 -    ...(process.platform === 'win32' && primary ? {
+-      backgroundColor: chromeFallbackFill(),
 +    ...(selfDrawnChrome() && primary ? {
        titleBarStyle: 'hidden' as const,
        titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
          symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
-@@ -1090,7 +1090,7 @@ async function main(): Promise<void> {
+@@ -310,7 +311,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+     // current state so a fullscreen reload does not fall back to windowed CSS.
+     window.webContents.on('did-finish-load', sendFullscreen)
+   }
+-  if (process.platform === 'win32' && primary) {
++  if (selfDrawnChrome() && primary) {
+     const updateBackground = (): void => {
+       if (!window.isDestroyed()) window.setBackgroundColor(chromeFallbackFill())
+     }
+@@ -1241,7 +1242,7 @@ async function main(): Promise<void> {
      devToolsF12Shortcut,
    ]
    const refreshApplicationMenu = (): void => {
@@ -28,7 +41,7 @@ index 6c87d70948..1fe4262068 100644
        ? windowsDevToolsShortcuts : [{
          label: darwin ? app.name : currentDesktopLocale().messages.application,
          submenu: [...applicationItems(), devToolsF12Shortcut],
-@@ -1123,7 +1123,7 @@ async function main(): Promise<void> {
+@@ -1274,7 +1275,7 @@ async function main(): Promise<void> {
      ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
    })
  
@@ -81,9 +94,10 @@ index 0ba4ad5c7e..f46dbfd23f 100644
 +  return process.platform === 'win32' || process.platform === 'linux'
 +}
 diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/tests/preload-windows.client.spec.ts
+index e59b7ebbeb..fa413560ee 100644
 --- a/apps/desktop/tests/preload-windows.client.spec.ts
 +++ b/apps/desktop/tests/preload-windows.client.spec.ts
-@@ -17,11 +17,23 @@
+@@ -17,13 +17,25 @@ afterEach(() => {
    send.mockClear()
  })
  
@@ -94,8 +108,8 @@ diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/te
    syncWindowsAppearance()
    expect(document.documentElement.hasAttribute('data-windows-titlebar')).toBe(false)
    expect(send).not.toHaveBeenCalled()
-+})
-+
+ })
+ 
 +// AI Shell distribution (Linux chrome theme): Linux draws its own caption
 +// like win32, so the controls install there too — observed at call time.
 +// The install itself stays deferred (loading document) so the case asserts
@@ -106,6 +120,8 @@ diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/te
 +  syncWindowsAppearance()
 +  expect(document.documentElement.hasAttribute('data-windows-titlebar')).toBe(true)
 +  window.dispatchEvent(new Event('DOMContentLoaded'))
- })
- 
++})
++
  it('synchronizes live language and palette changes and stops observing a closed document', async () => {
+   vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+   vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')

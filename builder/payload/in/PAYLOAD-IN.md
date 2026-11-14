@@ -30,10 +30,16 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.23 line (npm-published 2026-11-13, ALL eleven packages
-downloaded from the registry and sha1-verified against `npm view
-dist.shasum` per package — the tgz provenance law: the npm tarball is the
-authority, never a locally re-cut copy). Two new packages join the set, both
+Current pin — the 0.0.24 line (team/main @ fdce912, 2026-11-14). NINE of the
+eleven packages are registry tarballs (sha1-verified against `npm view
+dist.shasum`); aishell-dsh-brand and aishell-dsh-huaweicloud-docs are
+LOCALLY re-cut because their 0.0.24 publish was MISSED upstream (registry
+latest: 0.0.23) — their 0.0.23→0.0.24 delta is version field + peer
+enumeration only, zero code bytes. This is a TEST-BUILD exception to the
+tgz provenance law: before any formal release re-pin, those two must be
+published to the registry and replaced with the authoritative tarballs.
+Previous pin (0.0.23, npm-published 2026-11-13, all eleven packages
+registry-verified per the tgz provenance law): Two new packages join the set, both
 by the colleague: `aishell-dsh-deeplink` (sha1 424f39bd…) and
 `aishell-dsh-share` (sha1 deff4c65…). Provenance note: the 0.0.23 line is
 currently npm-first — at pack time team/main still sat at 0.0.21 (00c622b)

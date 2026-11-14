@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 6e9096a2c3..6c87d70948 100644
+index 4012908777..29fec81db9 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -347,7 +347,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -360,7 +360,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        const messages = currentDesktopLocale().messages
        Menu.buildFromTemplate(items.map(item => ({
          ...item,
@@ -13,7 +13,7 @@ index 6e9096a2c3..6c87d70948 100644
            ? { label: messages[item.role as keyof typeof messages] } : {}),
          accelerator: '',
        }))).popup({ window })
-@@ -1080,7 +1082,7 @@ async function main(): Promise<void> {
+@@ -1231,7 +1233,7 @@ async function main(): Promise<void> {
      { type: 'separator' },
      ...hideCommands,
      { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }

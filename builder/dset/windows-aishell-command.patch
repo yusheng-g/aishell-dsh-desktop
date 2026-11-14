@@ -214,10 +214,10 @@ index 0000000000..e0598d6407
 +
 +!endif ; AISHELL_PATH_NSH
 diff --git a/apps/desktop/installer/window-frame.cpp b/apps/desktop/installer/window-frame.cpp
-index 9c9a9e4f81..b554b61893 100644
+index 67ec64ce40..e5d1a68a43 100644
 --- a/apps/desktop/installer/window-frame.cpp
 +++ b/apps/desktop/installer/window-frame.cpp
-@@ -75,6 +75,41 @@ extern "C" __declspec(dllexport) DWORD __cdecl UninstallRemoveEmptyParents(LPCWS
+@@ -93,6 +93,41 @@ extern "C" __declspec(dllexport) DWORD __cdecl UninstallRemoveEmptyParents(LPCWS
      return uninstall_data::RemoveEmptyParents(path, stop);
  }
  
@@ -292,10 +292,10 @@ index e189f787f8..3ddeea3ae2 100644
      FileOpen $2 "$PLUGINSDIR\directory-operations.log" a
      ${IfNot} ${Errors}
 diff --git a/apps/desktop/scripts/installer.nsh b/apps/desktop/scripts/installer.nsh
-index 43c6a4c7d7..2a87769e0d 100644
+index 219522f1ee..ed8430d424 100644
 --- a/apps/desktop/scripts/installer.nsh
 +++ b/apps/desktop/scripts/installer.nsh
-@@ -2,6 +2,8 @@
+@@ -3,6 +3,8 @@
  !include "FileFunc.nsh"
  !define INSTALLER_SOURCE_DIR "${__FILEDIR__}\..\installer"
  !define /ifndef INSTALLER_BUILD_DIR "${__FILEDIR__}\..\.desktop-build\targets\win-x64\installer-ui"
@@ -304,7 +304,7 @@ index 43c6a4c7d7..2a87769e0d 100644
  
  ManifestDPIAware true
  !ifndef BUILD_UNINSTALLER
-@@ -88,6 +90,7 @@ ManifestDPIAware true
+@@ -94,6 +96,7 @@ ManifestDPIAware true
  !macroend
  
  !macro customUnInstall
@@ -312,7 +312,7 @@ index 43c6a4c7d7..2a87769e0d 100644
    Call un.CleanData
  !macroend
  
-@@ -170,6 +173,26 @@ ManifestDPIAware true
+@@ -176,6 +179,26 @@ ManifestDPIAware true
      File "/oname=$PLUGINSDIR\window-frame.dll" "${INSTALLER_BUILD_DIR}\window-frame.dll"
    !endif
    System::Call '$PLUGINSDIR\window-frame.dll::InstallerFindProcess(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.R0 ?c'
@@ -339,7 +339,7 @@ index 43c6a4c7d7..2a87769e0d 100644
    ${If} $R0 == 0
      ${If} ${isUpdated}
        StrCpy $R1 0
-@@ -193,6 +216,37 @@ ManifestDPIAware true
+@@ -199,6 +222,37 @@ ManifestDPIAware true
      SetErrorLevel 2
      Quit
    ${EndIf}
@@ -377,8 +377,8 @@ index 43c6a4c7d7..2a87769e0d 100644
  !macroend
  
  !macro customInstallerDirectoryFailed
-@@ -240,6 +294,8 @@ ManifestDPIAware true
-   !insertmacro dshFinishDirectories
+@@ -251,6 +305,8 @@ ManifestDPIAware true
+   ${EndIf}
    ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
 +  ; AI Shell (D12): register the aishell command on the user PATH.
@@ -400,10 +400,10 @@ index ad60996b4a..7cf16d9a01 100644
    mkdirSync(join(destination, 'bin'), { recursive: true })
    copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 1fe4262068..449b8199c6 100644
+index 8d992a7dfb..d121843c8f 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1067,8 +1067,6 @@ async function main(): Promise<void> {
+@@ -1219,8 +1219,6 @@ async function main(): Promise<void> {
        : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
      { type: 'separator' },
      { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },

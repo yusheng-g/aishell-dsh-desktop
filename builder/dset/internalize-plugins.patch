@@ -1,8 +1,8 @@
 diff --git a/apps/cli/src/plugin.ts b/apps/cli/src/plugin.ts
-index 86d0cc7525..906b9a6cd9 100644
+index baad6e32f5..80e5b4fc6e 100644
 --- a/apps/cli/src/plugin.ts
 +++ b/apps/cli/src/plugin.ts
-@@ -13,6 +13,42 @@ function requireDesktopProfile(dir: string): void {
+@@ -14,6 +14,42 @@ function requireDesktopProfile(dir: string): void {
    }
  }
  
@@ -45,7 +45,7 @@ index 86d0cc7525..906b9a6cd9 100644
  /** Parse only DSH-owned commands; all other arguments remain pnpm's responsibility. */
  async function versionCommand(profile: string, args: readonly string[]): Promise<number | undefined> {
    const [command, ...rest] = args
-@@ -65,9 +101,14 @@ async function versionCommand(profile: string, args: readonly string[]): Promise
+@@ -66,9 +102,14 @@ async function versionCommand(profile: string, args: readonly string[]): Promise
   * @param profile Profile name; Desktop's reserved profile must already be initialized by the application.
   * @param args DSH exemption command or pnpm arguments relative to the invoking directory.
   * @param packageManager Installation-owned executable and environment for pnpm operations.
@@ -178,7 +178,7 @@ index 0000000000..916c4d0182
 +  expect(stdout).not.toHaveBeenCalled()
 +})
 diff --git a/packages/boot/plugin-manager/src/index.ts b/packages/boot/plugin-manager/src/index.ts
-index ceb82aac47..1652714a14 100644
+index a2cdc5e01a..acb4ea708a 100644
 --- a/packages/boot/plugin-manager/src/index.ts
 +++ b/packages/boot/plugin-manager/src/index.ts
 @@ -88,6 +88,9 @@ export interface Config {
@@ -191,7 +191,7 @@ index ceb82aac47..1652714a14 100644
  /** The Fetch route serving images beside bundle detail documents. */
  const DETAIL_FILE_PATH = '/api/plugin-manager/detail-file'
  
-@@ -533,7 +536,11 @@ export class PluginManager extends TypertRemoteService {
+@@ -546,7 +549,11 @@ export class PluginManager extends TypertRemoteService {
        const removable = owned || (enabled && !installed && !shipped)
        const sourceOf = (packageName?: string): { source?: string } =>
          owned ? { source: dependencySpec(name, recorded[name] as string, this.profile.dir, packageName) } : {}
@@ -204,7 +204,7 @@ index ceb82aac47..1652714a14 100644
        let availability: BundleInfo['availability'] = 'missing'
        let version: string | undefined
        let listing: Pick<BundleInfo, 'listedByDefault'> = {}
-@@ -834,6 +841,11 @@ export class PluginManager extends TypertRemoteService {
+@@ -930,6 +937,11 @@ export class PluginManager extends TypertRemoteService {
      return this.change(result => this.configure(async () => {
        const row = (await this.listPlugins()).find(item => item.entryId === id)
        if (row === undefined) throw new ManagementFailure('unknown-plugin')
@@ -216,7 +216,7 @@ index ceb82aac47..1652714a14 100644
        if (row.readOnlyReason !== undefined) throw new ManagementFailure(row.readOnlyReason)
        await writePluginEnabled(this.profile, row.patchId, row.moduleName, enabled)
        Object.assign(result, await this.reload(enabled ? [row.patchId] : []))
-@@ -1047,6 +1059,9 @@ export class PluginManager extends TypertRemoteService {
+@@ -1148,6 +1160,9 @@ export class PluginManager extends TypertRemoteService {
    removeBundle(name: string): Promise<ChangeResult> {
      return this.change(async (result) => {
        const installed = await this.configure(async () => {
@@ -226,7 +226,7 @@ index ceb82aac47..1652714a14 100644
          const bundle = (await this.listBundles()).find(item => item.name === name)
          if (bundle === undefined || !bundle.removable) throw new ManagementFailure('not-removable')
          if (this.ownerContext.get('hmr') === undefined && (this.profile.startedBundles.includes(name)
-@@ -1167,6 +1182,12 @@ export class PluginManager extends TypertRemoteService {
+@@ -1268,6 +1283,12 @@ export class PluginManager extends TypertRemoteService {
    }
  
    private async selectBundle(name: string, enabled: boolean): Promise<void> {
@@ -240,10 +240,10 @@ index ceb82aac47..1652714a14 100644
      const previous = bundleSelection(manifest)
      if (enabled || !previous.includes(name)) {
 diff --git a/packages/boot/plugin-manager/src/operations.ts b/packages/boot/plugin-manager/src/operations.ts
-index d0ab1dccab..ab8d3f350e 100644
+index 945c20d078..1d7c606916 100644
 --- a/packages/boot/plugin-manager/src/operations.ts
 +++ b/packages/boot/plugin-manager/src/operations.ts
-@@ -565,6 +565,28 @@ export async function runProfilePnpm(
+@@ -597,6 +597,28 @@ export async function runProfilePnpm(
  export async function runPluginCommand(
    context: PackageOperationContext, args: readonly string[], options: PackageOperationOptions,
  ): Promise<PackageResult> {
@@ -273,7 +273,7 @@ index d0ab1dccab..ab8d3f350e 100644
    await mkdir(dir, { recursive: true })
    return withFileLock(join(dir, 'package.json'), async () => {
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-index 19bd838984..296a3bf096 100644
+index 53f0b7d67b..8b2de90889 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 @@ -22,6 +22,9 @@ import {
@@ -286,7 +286,7 @@ index 19bd838984..296a3bf096 100644
  import type { createNavigationStore } from './navigation-store.ts'
  import type { PluginHeaderLayoutFace } from './header-scroll.ts'
  import { rowConfigKey, type OfficialItem } from './config-ledger.ts'
-@@ -1572,7 +1575,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+@@ -1595,7 +1598,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
  
    // The page omits profile bundles and persistent terminals. Other installed or offered bundles and
    // unreadable selections remain manageable; Settings' Plugin list inspects the full Host inventory.

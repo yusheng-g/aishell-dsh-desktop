@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 74c811bd85..f9021fa4c4 100644
+index c21cdd6d80..eabdf1a41b 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -46,7 +46,7 @@ import { OperationJournal } from './operation-journal.ts'
+@@ -50,7 +50,7 @@ import { OperationJournal } from './operation-journal.ts'
  import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
  import { openWelcomeWindow } from './welcome-window.ts'
  import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
@@ -11,7 +11,7 @@ index 74c811bd85..f9021fa4c4 100644
  import { DesktopUpdateJournal } from './update-journal.ts'
  import { DesktopUpdatePreparationError } from './update-error.ts'
  import { DesktopUpdateSchedule, resolveDesktopUpdateScheduleConfig } from './update-schedule.ts'
-@@ -649,8 +649,15 @@ async function main(): Promise<void> {
+@@ -668,8 +668,15 @@ async function main(): Promise<void> {
    }
  
    const readWelcomeState = async () => {

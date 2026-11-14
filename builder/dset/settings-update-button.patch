@@ -1,3 +1,27 @@
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index d01e8bb802..c4a19eb00b 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -45,6 +45,7 @@ import type { DesktopMessages } from './locale.ts'
+ import { claimDesktopSingleInstance } from './single-instance.ts'
+ import { desktopUpdateChannel } from './update-channel.ts'
+ import { DesktopUpdateCoordinator } from './update-coordinator.ts'
++import { AishellUpdateBridge, aishellPlatform } from './aishell-update-bridge.ts'
+ import { prepareDesktopUpdateWindow } from './update-window.ts'
+ import { DesktopCommandManager } from './command-management.ts'
+ import { serveWebDocument, authenticateWebHost, forwardWebRequest, removeLegacyHostCookies } from './web-document.ts'
+@@ -1345,7 +1346,10 @@ async function main(): Promise<void> {
+   })
+   ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
+     assertProductSender(event)
+-    return updatePresentation(updates.state)
++    // AI Shell distribution (D19 settings-update-button): the bridge owns
++    // the state on Linux packaged runs — the web indicator queries THIS,
++    // not the inert electron-updater coordinator (no app-update.yml here).
++    return updatePresentation(updateBridge !== undefined ? updateBridge.status : updates.state)
+   })
+   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
+     assertProductSender(event)
 diff --git a/apps/desktop/src/aishell-update-bridge.ts b/apps/desktop/src/aishell-update-bridge.ts
 new file mode 100644
 index 0000000000..ec5e6b64de
@@ -383,18 +407,10 @@ index 0000000000..ec5e6b64de
 +  }
 +}
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index f2a8dec4d7..fb1553ff79 100644
+index d265c84201..d01e8bb802 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -39,6 +39,7 @@ import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLoc
- import { claimDesktopSingleInstance } from './single-instance.ts'
- import { desktopUpdateChannel } from './update-channel.ts'
- import { DesktopUpdateCoordinator } from './update-coordinator.ts'
-+import { AishellUpdateBridge, aishellPlatform } from './aishell-update-bridge.ts'
- import { prepareDesktopUpdateWindow } from './update-window.ts'
- import { DesktopCommandManager } from './command-management.ts'
- import { serveWebDocument, authenticateWebHost, forwardWebRequest } from './web-document.ts'
-@@ -979,6 +980,75 @@ async function main(): Promise<void> {
+@@ -999,6 +999,75 @@ async function main(): Promise<void> {
      return state
    }
  
@@ -470,19 +486,7 @@ index f2a8dec4d7..fb1553ff79 100644
    const readWelcomeState = async () => {
      // AI Shell distribution (D3 welcome retirement, 0.2.2): the boot's
      // unconditional welcome wire-read drags the whole desktop down when the
-@@ -1207,7 +1277,10 @@ async function main(): Promise<void> {
-   })
-   ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
-     assertProductSender(event)
--    return presentDesktopUpdate(updates.state)
-+    // AI Shell distribution (D19 settings-update-button): the bridge owns
-+    // the state on Linux packaged runs — the web indicator queries THIS,
-+    // not the inert electron-updater coordinator (no app-update.yml here).
-+    return presentDesktopUpdate(updateBridge !== undefined ? updateBridge.status : updates.state)
-   })
-   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
-     assertProductSender(event)
-@@ -1230,6 +1303,14 @@ async function main(): Promise<void> {
+@@ -1299,6 +1368,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -497,7 +501,7 @@ index f2a8dec4d7..fb1553ff79 100644
      await openUpdatePrompt()
    })
  
-@@ -1356,10 +1437,16 @@ async function main(): Promise<void> {
+@@ -1485,10 +1562,16 @@ async function main(): Promise<void> {
  
    const automaticCheck = (): void => {
      if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
@@ -515,7 +519,7 @@ index f2a8dec4d7..fb1553ff79 100644
      updateSchedule.dispose()
      powerMonitor.off('resume', automaticCheck)
      updates.dispose()
-@@ -1802,6 +1889,10 @@ async function main(): Promise<void> {
+@@ -1959,6 +2042,10 @@ async function main(): Promise<void> {
    if (window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
      window.webContents.openDevTools({ mode: 'detach' })
    }

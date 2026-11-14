@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/update-dialog.ts b/apps/desktop/src/update-dialog.ts
-index e7a7916028..2171162132 100644
+index 65efdd80cd..257550538e 100644
 --- a/apps/desktop/src/update-dialog.ts
 +++ b/apps/desktop/src/update-dialog.ts
-@@ -120,7 +120,12 @@ export class DesktopUpdateDialog {
+@@ -159,7 +159,12 @@ export class DesktopUpdateDialog {
        surface.webContents.on('will-navigate', (event, url) => { if (url !== page) event.preventDefault() })
        surface.webContents.on('will-redirect', (event) => { event.preventDefault() })
        surface.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
