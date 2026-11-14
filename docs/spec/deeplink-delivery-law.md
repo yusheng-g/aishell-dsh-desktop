@@ -58,6 +58,17 @@ flushed once on Host readiness. The single-instance loser exits with
 `exit(0)` — never `quit()` (quit hooks would block a delivery-only
 process on a confirmation dialog).
 
+**Focus is force-summon on the deep-link paths.** `focusPrimaryWindow()`
+carries an upstream no-peek guard (`!enteredWorkspace` → silent return —
+startup/sign-out privacy), correct for navigation callers (menu, tray,
+second-instance without a URL). A deep link is the user's explicit
+summon of content they already chose, so the socket and open-url
+delivery paths call `focusPrimaryWindow(true)` and bypass the guard; a
+visible-but-unentered window (fresh install, credential state) is
+exactly the case where skipping focus made the preview land behind the
+dispatching browser. Any NEW delivery path must pass `true` too; the
+guard stays for everyone else.
+
 ## 5. Plugin-side law (contract reference)
 
 See `docs/deeplink.md` §5–§8: the `deepLinks` service, SSE stream with the
