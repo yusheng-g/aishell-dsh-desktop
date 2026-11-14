@@ -514,7 +514,7 @@ index 338f93bda4..c017506380 100644
     * @param address - Session-scoped file reference.
     * @param signal - preparation cancellation.
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 372965955e..98c6e86f11 100644
+index 372965955e..aa74645c05 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -38,6 +38,9 @@ import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } fro
@@ -527,8 +527,12 @@ index 372965955e..98c6e86f11 100644
  import { desktopUpdateChannel } from './update-channel.ts'
  import { DesktopUpdateCoordinator } from './update-coordinator.ts'
  import { AishellUpdateBridge, aishellPlatform } from './aishell-update-bridge.ts'
-@@ -75,6 +78,33 @@ import { DesktopBackgroundNotice } from './background-notice.ts'
- let focusPrimaryWindow = (): void => {}
+@@ -72,9 +75,36 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
+ import { DesktopTray } from './tray.ts'
+ import { DesktopBackgroundNotice } from './background-notice.ts'
+ 
+-let focusPrimaryWindow = (): void => {}
++let focusPrimaryWindow: (force?: boolean) => void = () => {}
  let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
  let shuttingDown = false
 +/**
@@ -605,7 +609,33 @@ index 372965955e..98c6e86f11 100644
    })
  
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
-@@ -1819,11 +1867,45 @@ async function main(): Promise<void> {
+@@ -1798,7 +1846,14 @@ async function main(): Promise<void> {
+       await enterWorkspace()
+     }
+   }
+-  focusPrimaryWindow = () => {
++  // The `force` parameter is the deep-link summon semantics: a link click is
++  // an explicit user action on content the user already chose to see, so the
++  // no-peek guard below must not apply. The found case: a fresh install whose
++  // credential state left `enteredWorkspace` false while the window is fully
++  // visible — every warm deep link silently skipped focus (the field report
++  // behind the t023test.3 round). Callers reflecting the user's own
++  // navigation (menu, tray, second-instance without a URL) keep the guard.
++  focusPrimaryWindow = (force = false) => {
+     if (quitting) return
+     if (isMandatory()) { mandatoryUI?.focus(); return }
+     const window = welcomeWindow ?? mainWindow
+@@ -1808,7 +1863,8 @@ async function main(): Promise<void> {
+       return
+     }
+     // Startup and sign-out select the visible window before activation may reveal the workspace.
+-    if (window === mainWindow && !enteredWorkspace) return
++    // A deep-link delivery is the user's own summon (force): raise regardless.
++    if (!force && window === mainWindow && !enteredWorkspace) return
+     if (window.isMinimized()) window.restore()
+     window.show()
+     window.focus()
+@@ -1819,11 +1875,45 @@ async function main(): Promise<void> {
    // HKCR\dsh). Sharing "dsh://" caused last-installed-wins overwrite and
    // cross-app open-url races when the official DSH desktop and AI Shell
    // coexist on one machine.
@@ -646,7 +676,7 @@ index 372965955e..98c6e86f11 100644
 +    // (VM field finding: delivered but buried). The spawn fallback (the
 +    // second-instance path) already focuses; this is the fast path's own
 +    // hop, so the focus lives here.
-+    const socket = new DeepLinkSocketListener((url) => { focusPrimaryWindow(); deliverDeepLink(url) }, realSocketPlatform())
++    const socket = new DeepLinkSocketListener((url) => { focusPrimaryWindow(true); deliverDeepLink(url) }, realSocketPlatform())
 +    void socket.listen().catch((error: unknown) => {
 +      console.warn(`aishell deeplink socket: listener failed (${error instanceof Error ? error.message : String(error)}) — skipping (argv fallback still delivers)`)
 +    })
@@ -656,7 +686,7 @@ index 372965955e..98c6e86f11 100644
  
    app.on('activate', (_event, hasVisibleWindows) => {
      if (!hasVisibleWindows) focusPrimaryWindow()
-@@ -1945,7 +2027,39 @@ async function main(): Promise<void> {
+@@ -1945,7 +2035,39 @@ async function main(): Promise<void> {
  // main() runs too late (after whenReady). Mirrors the upstream dev build's
  // per-bundle CFBundleIdentifier (development-app.ts) for the same reason.
  app.setName('AI Shell')
@@ -675,7 +705,7 @@ index 372965955e..98c6e86f11 100644
 +  app.on('open-url', (event, url) => {
 +    event.preventDefault()
 +    if (isOpenLiteral(url)) focusPrimaryWindow()
-+    else if (url.startsWith(`${AISHELL_DEEPLINK_SCHEME}://`)) { focusPrimaryWindow(); deliverDeepLink(url) }
++    else if (url.startsWith(`${AISHELL_DEEPLINK_SCHEME}://`)) { focusPrimaryWindow(true); deliverDeepLink(url) }
 +  })
 +})
 +// Cold start: the URL is in this process's own argv (every platform).
