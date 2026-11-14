@@ -736,31 +736,34 @@ function swapAsarBrand(args, appDir) {
     // dsh-headless/lib/startup.js — `aishell headless -h` surface (the outer
     // help example documents the command, so it is reachable in this dist).
     { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js', find: 'dsh --profile headless', replace: 'aishell headless', expect: 8, hard: true },
-    // dsh/lib/bin.js — outer `aishell --help` + Usage + error prefixes.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'program.name("dsh")', replace: 'program.name("aishell")', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh plugin --profile <name> <pnpm-args...', replace: 'aishell plugin --profile <name> <pnpm-args...', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'description("dsh: boot a DeepSeek Harness profile', replace: 'description("aishell: boot an AI Shell profile', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '(see: dsh --profile <name> --help)', replace: '(see: aishell --profile <name> --help)', expect: 1, soft: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'throw new Error("dsh: no invocation resolved")', replace: 'throw new Error("aishell: no invocation resolved")', expect: 1, soft: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '\\ndsh: warning: could not write startup diagnostics', replace: '\\naishell: warning: could not write startup diagnostics', expect: 1, soft: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'throw new Error(`dsh: unhandled invocation mode', replace: 'throw new Error(`aishell: unhandled invocation mode', expect: 1, soft: true },
+    // dsh/lib/bin-*.js (the compiled CLI chunk; rc.3 split bin.js into a
+    // loader shim + content-addressed chunk) — outer `aishell --help` + Usage
+    // + error prefixes. Glob-anchored: the chunk hash changes per official
+    // release, the single-file requirement stays enforced by resolveRulePath.
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'program.name("dsh")', replace: 'program.name("aishell")', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'dsh plugin --profile <name> <pnpm-args...', replace: 'aishell plugin --profile <name> <pnpm-args...', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'description("dsh: boot a DeepSeek Harness profile', replace: 'description("aishell: boot an AI Shell profile', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: '(see: dsh --profile <name> --help)', replace: '(see: aishell --profile <name> --help)', expect: 1, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'throw new Error("dsh: no invocation resolved")', replace: 'throw new Error("aishell: no invocation resolved")', expect: 1, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: '\\ndsh: warning: could not write startup diagnostics', replace: '\\naishell: warning: could not write startup diagnostics', expect: 1, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'throw new Error(`dsh: unhandled invocation mode', replace: 'throw new Error(`aishell: unhandled invocation mode', expect: 1, soft: true },
     // HELP_EXAMPLES command prefixes (help "after" text, user-visible).
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh web ', replace: 'aishell web ', expect: 2, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'dsh web ', replace: 'aishell web ', expect: 2, hard: true },
     // L41's parenthetical second reference: 'boot the web profile (same as:
     // dsh --profile web)' — the chain above consumed the leading command.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '(same as: dsh --profile web)', replace: '(same as: aishell web)', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh rescue ', replace: 'aishell rescue ', expect: 1, soft: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh headless ', replace: 'aishell headless ', expect: 1, soft: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh tui ', replace: 'aishell tui ', expect: 2, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: '(same as: dsh --profile web)', replace: '(same as: aishell web)', expect: 1, hard: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'dsh rescue ', replace: 'aishell rescue ', expect: 1, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'dsh headless ', replace: 'aishell headless ', expect: 1, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'dsh tui ', replace: 'aishell tui ', expect: 2, soft: true },
     // Count 1, not 2: the Usage template's 'dsh plugin --profile <name>…' is
     // consumed by the earlier longer rule, so by chain position only the
     // HELP_EXAMPLES line matches here.
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: 'dsh plugin ', replace: 'aishell plugin ', expect: 1, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: 'dsh plugin ', replace: 'aishell plugin ', expect: 1, soft: true },
     // bin.js doc comments that quote the command line (kept in step with the
     // strings they describe so future edits don't copy dsh back into user copy).
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh --profile tui --resume abc`', replace: '`aishell --profile tui --resume abc`', expect: 1, soft: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh --profile web -h`', replace: '`aishell --profile web -h`', expect: 1, soft: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js', find: '`dsh <name>` abbreviates `dsh --profile <name>`', replace: '`aishell <name>` abbreviates `aishell --profile <name>`', expect: 1, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: '`dsh --profile tui --resume abc`', replace: '`aishell --profile tui --resume abc`', expect: 1, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: '`dsh --profile web -h`', replace: '`aishell --profile web -h`', expect: 1, soft: true },
+    { glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js', find: '`dsh <name>` abbreviates `dsh --profile <name>`', replace: '`aishell <name>` abbreviates `aishell --profile <name>`', expect: 1, soft: true },
     // ---- brand-sweep extension (2026-10-29): the full-sweep surfaces ----
     // Every count below was measured against the rc.2 compiled asar
     // (the 2026-10-29 pre-surgery artifact; re-derive with
@@ -919,7 +922,7 @@ function swapAsarBrand(args, appDir) {
     // 0.2.2 plugin-manager UI locale rows mention 'dsh plugin add' and
     // 'running DSH' beyond the scoped rules - whole-file counts.
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin add', replace: 'aishell plugin add', expect: 6, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'running DSH', replace: 'running AI Shell', expect: 4, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'running DSH', replace: 'running AI Shell', expect: 2, hard: true },
     // The ja locale row's stop-profile advice says 'dsh plugin' (no add):
     { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin でパッケージ', replace: 'aishell plugin でパッケージ', expect: 1, hard: true },
     // 0.2.2 liveshare surface: the share-service name in UI dialogs.
@@ -934,14 +937,14 @@ function swapAsarBrand(args, appDir) {
     // the index.html title. Without these, the shipped app calls itself
     // "DSH 本地构建 / DSH Local Build" in the user's face (the 0.0.3 VM
     // field report).
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "DSH 本地构建"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "DSH Local Build"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "DSHローカルビルド"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Compilación local de DSH"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Version locale de DSH"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Lokaler DSH-Build"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Локальная сборка DSH"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild": "Versão local do DSH"', replace: '"brand.localBuild": "AI Shell"', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild":`DSH 本地构建`', replace: '"brand.localBuild":`AI Shell`', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild":`DSH Local Build`', replace: '"brand.localBuild":`AI Shell`', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild":`DSHローカルビルド`', replace: '"brand.localBuild":`AI Shell`', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild":`Compilación local de DSH`', replace: '"brand.localBuild":`AI Shell`', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild":`Version locale de DSH`', replace: '"brand.localBuild":`AI Shell`', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild":`Lokaler DSH-Build`', replace: '"brand.localBuild":`AI Shell`', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild":`Локальная сборка DSH`', replace: '"brand.localBuild":`AI Shell`', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-client-locale/lib/client.js', find: '"brand.localBuild":`Versão local do DSH`', replace: '"brand.localBuild":`AI Shell`', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist/index.html', find: '<title>DSH Local Build</title>', replace: '<title>AI Shell</title>', expect: 1, hard: true },
     { path: 'dsh/node_modules/@deepseek-ai/dsh-web-frontend/dist/manifest.webmanifest', find: '"name": "DeepSeek Harness"', replace: '"name": "AI Shell"', expect: 1, hard: true },
     // 0.2.2 creation-recommendations: the schema key is a wire protocol
@@ -1160,7 +1163,7 @@ function swapAsarBrand(args, appDir) {
     // restore reads the persistence directory, not user zip files), so
     // the template is pure presentation. Existing old-named zips on
     // user disks keep working forever (nothing parses their name).
-    { path: 'dsh/node_modules/@deepseek-ai/dsh-session-log-export/lib/client.js', find: 'dsh-session-${String(sessionId).replace(/[^A-Za-z0-9_-]/g, "_")}.zip', replace: 'aishell-session-${String(sessionId).replace(/[^A-Za-z0-9_-]/g, "_")}.zip', expect: 1, hard: true },
+    { path: 'dsh/node_modules/@deepseek-ai/dsh-session-log-export/lib/client.js', find: 'dsh-session-${String(sessionId).replace(/[^A-Za-z0-9_-]/g,`_`)}.zip', replace: 'aishell-session-${String(sessionId).replace(/[^A-Za-z0-9_-]/g,`_`)}.zip', expect: 1, hard: true },
     // Host-side twin of the same download template (the bundle compiles
     // the filename helper into both client.js and index.js — the
     // filename-marker's first run surfaced this second site).
@@ -1181,7 +1184,7 @@ function swapAsarBrand(args, appDir) {
       // Column alignment matches the neighboring example rows' command
       // column (aishell + verb phrases pad to the same 45-char column as
       // the compiled HELP_EXAMPLES block).
-      path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js',
+      glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js',
       anchor: 'aishell headless "run the tests"              answer one task, print the result, and exit\n',
       insert: '  aishell acp                                   serve automation clients over ACP stdio until the client disconnects\n',
     },
@@ -1194,7 +1197,7 @@ function swapAsarBrand(args, appDir) {
       // `--profile sdk` spelling matches the sdk-app's own branded help
       // name (`Usage: aishell --profile sdk`), keeping the launcher and
       // the app help in agreement.
-      path: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js',
+      glob: 'dsh/node_modules/@deepseek-ai/dsh/lib/bin-*.js',
       anchor: 'aishell acp                                   serve automation clients over ACP stdio until the client disconnects\n',
       insert: '  aishell --profile sdk                         serve one SDK runtime until its client disconnects\n',
     },
