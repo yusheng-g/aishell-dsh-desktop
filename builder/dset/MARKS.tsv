@@ -28,7 +28,7 @@ linux-chrome-theme	all	apps/desktop/src/windows-layout.ts	Linux chrome theme
 windows-aishell-command	all	apps/desktop/installer/aishell-path.nsh	register the `aishell` command on the user PATH
 workspace-proxy	all	packages/bundle/web-app/cordis.patch.yml	--proxy-auth short-circuits cookie auth
 mandatory-policy-off	all	apps/desktop/scripts/desktop-policy-environment.mjs	D13 mandatory-policy-off
-first-party-update-menu	all	apps/desktop/src/locale.ts	mac first-release fallback
+first-party-update-menu	all	apps/desktop/src/locale.ts	Download the update manually
 dialog-lifecycle	all	apps/desktop/src/update-dialog.ts	D16 visibility deadline
 linux-close-quits	all	apps/desktop/src/main.ts	D17): on Linux, closing the window exits
 mac-cross-build	all	apps/desktop/scripts/package-target.ts	D18 cross-build gate
