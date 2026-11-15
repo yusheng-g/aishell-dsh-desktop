@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index eabdf1a41b..4012908777 100644
+index 4bfa100..42c4448 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1492,10 +1492,15 @@ async function main(): Promise<void> {
+@@ -1501,10 +1501,15 @@ async function main(): Promise<void> {
      window.focus()
    }
  
@@ -20,7 +20,7 @@ index eabdf1a41b..4012908777 100644
    })
  
    app.on('activate', (_event, hasVisibleWindows) => {
-@@ -1608,6 +1613,15 @@ async function main(): Promise<void> {
+@@ -1617,6 +1622,16 @@ async function main(): Promise<void> {
    publishUpdate(updateState)
  }
  
@@ -33,6 +33,7 @@ index eabdf1a41b..4012908777 100644
 +// main() runs too late (after whenReady). Mirrors the upstream dev build's
 +// per-bundle CFBundleIdentifier (development-app.ts) for the same reason.
 +app.setName('AI Shell')
- const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
- 
- if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
++
+ // AI Shell distribution (linux-support): pin the display backend to X11.
+ // The 0.2.2-rc.3 base's Chromium auto-selects native Wayland whenever
+ // WAYLAND_DISPLAY is set, and under GNOME Wayland mutter rejects an

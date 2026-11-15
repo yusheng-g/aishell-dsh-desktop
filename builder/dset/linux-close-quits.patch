@@ -20,7 +20,7 @@ index 615ebeceac..d265c84201 100644
        if (updateDialog.isOpen) { updateDialog.focus(); return }
        const hide = (): void => {
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 6158fe889b..479249176f 100644
+index a94919f..0245b5b 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -5,7 +5,7 @@ import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
@@ -43,17 +43,21 @@ index 6158fe889b..479249176f 100644
  }))
  vi.mock('../src/file-drag.ts', () => ({ installDesktopFileDrag: () => { fileDrag.install(); return fileDrag.dispose } }))
  
-@@ -188,6 +188,9 @@ const harness = await vi.hoisted(async () => {
+@@ -188,6 +188,13 @@ const harness = await vi.hoisted(async () => {
      getLocale: (): string => 'en-US',
      getPreferredSystemLanguages: () => ['en-US'],
      getVersion: () => '1.0.0',
 +    // AI Shell distribution (D8 identity-isolation) calls app.setName at module
 +    // top level; the upstream harness predates it.
 +    setName: vi.fn(),
++    // AI Shell distribution (linux-support) pins the Linux display backend to
++    // X11 at module top level (Chromium 152's auto-Wayland breaks window
++    // activation under GNOME Wayland); the upstream harness predates it.
++    commandLine: { appendSwitch: vi.fn() },
      getAppPath: (): string => 'desktop-test-app',
      setAppLogsPath: vi.fn(),
      getPath: vi.fn<(name: string) => string>(),
-@@ -316,7 +319,7 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
+@@ -316,7 +323,7 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
    readonly request: typeof fetch = (input, init) => fetch(input, init)
  } }))
  
@@ -62,7 +66,7 @@ index 6158fe889b..479249176f 100644
    const actual = await importOriginal<typeof import('node:child_process')>()
    const { EventEmitter } = await import('node:events')
    const { writeFileSync } = await import('node:fs')
-@@ -345,12 +348,12 @@ vi.mock('node:child_process', async importOriginal => {
+@@ -345,12 +352,12 @@ vi.mock('node:child_process', async importOriginal => {
      return child
    }) }
  })
@@ -81,7 +85,7 @@ index 6158fe889b..479249176f 100644
  
  
  
-@@ -874,7 +877,10 @@ describe('desktop main startup', () => {
+@@ -883,7 +890,10 @@ describe('desktop main startup', () => {
      expect(visible.filter(item => item.role === 'toggleDevTools')).toEqual([
        { role: 'toggleDevTools', label: messages.toggleDevToolsMenu },
      ])
@@ -93,7 +97,7 @@ index 6158fe889b..479249176f 100644
        expect(harness.menu.mock.calls[0]![0]).toEqual([
          { role: 'toggleDevTools', visible: false },
          { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
-@@ -890,8 +896,9 @@ describe('desktop main startup', () => {
+@@ -899,8 +909,9 @@ describe('desktop main startup', () => {
      harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.localeChanged)![1](
        { sender, senderFrame: sender.mainFrame }, nextLocale,
      )
@@ -105,7 +109,7 @@ index 6158fe889b..479249176f 100644
      expect(refreshed.filter(item => item.role === 'toggleDevTools' && item.visible !== false)).toEqual([
        { role: 'toggleDevTools', label: nextLocale === 'en' ? en.toggleDevToolsMenu : zh.toggleDevToolsMenu },
      ])
-@@ -1001,14 +1008,15 @@ describe('desktop main startup', () => {
+@@ -1010,14 +1021,15 @@ describe('desktop main startup', () => {
      checkUpdates()
    }
  
@@ -123,7 +127,7 @@ index 6158fe889b..479249176f 100644
      aishellSpawn.handler = (file, args) => {
        if (args.includes('darwin-install')) { handedOff(args); return {} }
        if (args.includes('check')) return { stdout: feed }
-@@ -1058,15 +1066,16 @@ describe('desktop main startup', () => {
+@@ -1067,15 +1079,16 @@ describe('desktop main startup', () => {
      expect(harness.app.quit).not.toHaveBeenCalled()
    })
  
@@ -143,7 +147,7 @@ index 6158fe889b..479249176f 100644
        if (options.type === 'warning') failed(options.technicalDetails)
        return Promise.resolve({ response: 0 })
      })
-@@ -1086,12 +1095,13 @@ describe('desktop main startup', () => {
+@@ -1095,12 +1108,13 @@ describe('desktop main startup', () => {
      expect(harness.app.quit).not.toHaveBeenCalled()
    })
  
@@ -159,7 +163,7 @@ index 6158fe889b..479249176f 100644
      harness.dialog.showMessageBox.mockImplementation((options: { message?: string }) => {
        if (options.message === en.updateManualDownloadTitle) shown()
        return Promise.resolve({ response: 0 })
-@@ -1122,9 +1132,9 @@ describe('desktop main startup', () => {
+@@ -1131,9 +1145,9 @@ describe('desktop main startup', () => {
        getLanguages.mockRestore()
      }
      let captured!: () => void
@@ -171,7 +175,7 @@ index 6158fe889b..479249176f 100644
        detail = options.detail
        captured()
        return Promise.resolve({ response: 1 })
-@@ -1135,14 +1145,16 @@ describe('desktop main startup', () => {
+@@ -1144,14 +1158,16 @@ describe('desktop main startup', () => {
      return detail
    }
  
@@ -190,7 +194,7 @@ index 6158fe889b..479249176f 100644
      const detail = await changelogDialog({ version: '0.0.1-alpha.9', url: 'ai-shell-win-x64.tar.gz',
        artifactUrl: 'http://standin.example/pkg/latest/ai-shell-win-x64.tar.gz', sha256: 'a'.repeat(64),
        changelog: { en: '- New: see what changed', zh: '- 新增:更新内容' } }, ['zh-CN'])
-@@ -1152,14 +1164,16 @@ describe('desktop main startup', () => {
+@@ -1161,14 +1177,16 @@ describe('desktop main startup', () => {
      expect(detail).not.toContain('- New: see what changed')
    })
  
@@ -209,7 +213,7 @@ index 6158fe889b..479249176f 100644
      const detail = await changelogDialog({ version: '0.0.1-alpha.9', url: 'ai-shell-win-x64.tar.gz',
        artifactUrl: 'http://standin.example/pkg/latest/ai-shell-win-x64.tar.gz', sha256: 'a'.repeat(64) })
      expect(detail).toBe(en.updateDownloadedDetail)
-@@ -1393,6 +1407,38 @@ describe('desktop main startup', () => {
+@@ -1401,6 +1419,38 @@ describe('desktop main startup', () => {
      expect(harness.hosts).toHaveLength(0)
    })
  
@@ -248,7 +252,7 @@ index 6158fe889b..479249176f 100644
    it.each([[false, '#f9fafb'], [true, '#1b1b1c']] as const)('paints the Windows workspace in its startup palette (dark=%s)', async (dark, color) => {
      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
      harness.nativeTheme.shouldUseDarkColors = dark
-@@ -1635,7 +1681,10 @@ describe('desktop main startup', () => {
+@@ -1643,7 +1693,10 @@ describe('desktop main startup', () => {
      await edit
    })
  
@@ -260,7 +264,7 @@ index 6158fe889b..479249176f 100644
      vi.spyOn(process, 'platform', 'get').mockReturnValue(platform)
      await import('../src/main.ts')
      await harness.preparing.promise
-@@ -1731,9 +1780,11 @@ describe('desktop main startup', () => {
+@@ -1740,9 +1793,11 @@ describe('desktop main startup', () => {
      const window = harness.windows[0]!
      const handler = harness.handlers.get(DESKTOP_IPC.onboardingApiKey)!
      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
@@ -274,7 +278,7 @@ index 6158fe889b..479249176f 100644
      await expect(handler({ ...event, sender: {} })).rejects.toThrow()
    })
  
-@@ -3275,7 +3326,10 @@ describe('desktop main startup', () => {
+@@ -3284,7 +3339,10 @@ describe('desktop main startup', () => {
      expect(harness.hosts).toHaveLength(1)
    })
  

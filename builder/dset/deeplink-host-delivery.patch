@@ -514,7 +514,7 @@ index 8e26fb8d47..a84fdbbc77 100644
     * @param address - Session-scoped file reference.
     * @param signal - preparation cancellation.
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index c4a19eb00b..1c2daf6e1d 100644
+index 45cec20..f349980 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -43,6 +43,9 @@ import { readDeviceInfo } from './device-info.ts'
@@ -565,7 +565,7 @@ index c4a19eb00b..1c2daf6e1d 100644
  /**
   * Set by quit entries that must not ask: crash recovery exit and restart, and the
   * development restart command. The installer handoff has its own before-quit branch.
-@@ -864,6 +894,11 @@ async function main(): Promise<void> {
+@@ -865,6 +895,11 @@ async function main(): Promise<void> {
    const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
      () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin',
      owner => isMandatory() || updateOverlays.input(owner).blocked)
@@ -577,7 +577,7 @@ index c4a19eb00b..1c2daf6e1d 100644
    const backend = new DesktopBackendController((onFailure) => {
      const hostInspectPort = developmentHostInspectPort(development)
      const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
-@@ -940,11 +975,20 @@ async function main(): Promise<void> {
+@@ -941,11 +976,20 @@ async function main(): Promise<void> {
        updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
        inspectQuit: () => host.inspectQuit(),
        resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
@@ -598,7 +598,7 @@ index c4a19eb00b..1c2daf6e1d 100644
  
    const updateErrors = new WeakMap<DesktopUpdateState, Promise<void>>()
    const showUpdateFailure = (state: DesktopUpdateState): Promise<void> => {
-@@ -1579,6 +1623,10 @@ async function main(): Promise<void> {
+@@ -1589,6 +1633,10 @@ async function main(): Promise<void> {
      updateSchedule.dispose()
      powerMonitor.off('resume', automaticCheck)
      updates.dispose()
@@ -609,7 +609,7 @@ index c4a19eb00b..1c2daf6e1d 100644
    })
  
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
-@@ -1912,7 +1960,14 @@ async function main(): Promise<void> {
+@@ -1922,7 +1970,14 @@ async function main(): Promise<void> {
        await enterWorkspace()
      }
    }
@@ -625,7 +625,7 @@ index c4a19eb00b..1c2daf6e1d 100644
      if (quitting) return
      if (isMandatory()) { mandatoryUI?.focus(); return }
      const window = welcomeWindow ?? mainWindow
-@@ -1922,7 +1977,8 @@ async function main(): Promise<void> {
+@@ -1932,7 +1987,8 @@ async function main(): Promise<void> {
        return
      }
      // Startup and sign-out select the visible window before activation may reveal the workspace.
@@ -635,7 +635,7 @@ index c4a19eb00b..1c2daf6e1d 100644
      if (window.isMinimized()) window.restore()
      window.show()
      window.focus()
-@@ -1933,11 +1989,45 @@ async function main(): Promise<void> {
+@@ -1943,11 +1999,45 @@ async function main(): Promise<void> {
    // HKCR\dsh). Sharing "dsh://" caused last-installed-wins overwrite and
    // cross-app open-url races when the official DSH desktop and AI Shell
    // coexist on one machine.
@@ -686,12 +686,11 @@ index c4a19eb00b..1c2daf6e1d 100644
  
    app.on('activate', (_event, hasVisibleWindows) => {
      if (!hasVisibleWindows) focusPrimaryWindow()
-@@ -2062,7 +2152,39 @@ async function main(): Promise<void> {
- // main() runs too late (after whenReady). Mirrors the upstream dev build's
- // per-bundle CFBundleIdentifier (development-app.ts) for the same reason.
- app.setName('AI Shell')
+@@ -2087,7 +2177,38 @@ app.setName('AI Shell')
+ // with a real focus audit).
+ if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11')
+ 
 -const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
-+
 +// AI Shell distribution (deeplink host delivery, contract §5.3): macOS
 +// delivers URLs as `open-url` events that may fire BEFORE ready — the
 +// listener must exist during launch, not inside main() (which runs after

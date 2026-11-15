@@ -396,7 +396,7 @@ index 6c3c12c857..88d772fc7e 100644
    resolveDesktopPackageTarget(target))
  if (windows && !values.unsigned) await verifyWindowsCode(application)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 8f9cd823a5..c21cdd6d80 100644
+index 8f9cd82..486f73b 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -529,7 +529,7 @@ async function main(): Promise<void> {
@@ -430,6 +430,27 @@ index 8f9cd823a5..c21cdd6d80 100644
        get channel() { return updates.selectedChannel },
        bundledDshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion(),
      }, (state) => {
+@@ -1601,6 +1601,20 @@ async function main(): Promise<void> {
+   publishUpdate(updateState)
+ }
+ 
++// AI Shell distribution (linux-support): pin the display backend to X11.
++// The 0.2.2-rc.3 base's Chromium auto-selects native Wayland whenever
++// WAYLAND_DISPLAY is set, and under GNOME Wayland mutter rejects an
++// application's own window-activation requests (window.show()/focus() are
++// silently ignored — no xdg-activation token is honored by this Electron
++// for the deep-link summon, the menu raise, or the update dialogs), so a
++// link click delivered the preview behind the browser with the app never
++// coming forward (VM field finding on 0.0.3-test.2: healthy process +
++// socket + Host, zero focus). XWayland is the display mode every released
++// build and the whole verify battery run under — pin it back. Revisit when
++// Electron honors xdg-activation for focus (then native Wayland may return
++// with a real focus audit).
++if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11')
++
+ const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
+ 
+ if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
 diff --git a/apps/desktop/src/mandatory-update-policy.ts b/apps/desktop/src/mandatory-update-policy.ts
 index 44777281ab..4ae99006ca 100644
 --- a/apps/desktop/src/mandatory-update-policy.ts

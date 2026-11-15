@@ -15,12 +15,15 @@ updatePresentation rename (regenerated from the byte-final worktree), and
 D1's retention-runner routing needed the same narrow as its retainDesktopCi
 sibling after rc.3 tightened the publish-runners schema type; the welcome
 spec's readPreferences mock and D11's palette line joined their patches —
-73 files / 3480 insertions / 305 deletions with `git add -N`, measured on
+73 files / 3498 insertions / 305 deletions with `git add -N`, measured on
 the 19/19 clean fresh replay, byte-identical to the keep worktree across
 every patch-domain file — the count moved 72→73 on 2026-11-15 when the
 boot preferences read gained its 1s deadline and the hung-Host regression
-test joined D3's file set):
-73 files changed, 3480 insertions(+), 305 deletions(-) — release.sh check
+test joined D3's file set; later the same day the Linux display backend
+pin joined D1 — Chromium 152's auto-Wayland selection broke window
+activation under GNOME Wayland (VM-proven), the pin restores the
+XWayland mode every prior build and the battery run under):
+73 files changed, 3498 insertions(+), 305 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW
