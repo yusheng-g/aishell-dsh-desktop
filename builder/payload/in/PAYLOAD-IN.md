@@ -445,17 +445,18 @@ to the OBS channel.
 
 | Package | Version | File |
 |---|---|---|
-| @huaweidevtools/aishell-dsh-base | 0.0.23 | huaweidevtools-aishell-dsh-base-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-brand | 0.0.23 | huaweidevtools-aishell-dsh-brand-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-client-credentials | 0.0.23 | huaweidevtools-aishell-dsh-client-credentials-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-credentials-store | 0.0.23 | huaweidevtools-aishell-dsh-credentials-store-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-deeplink | 0.0.23 | huaweidevtools-aishell-dsh-deeplink-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-deploy | 0.0.23 | huaweidevtools-aishell-dsh-deploy-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-e2b | 0.0.23 | huaweidevtools-aishell-dsh-e2b-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-handbook | 0.0.23 | huaweidevtools-aishell-dsh-handbook-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.23 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-llm | 0.0.23 | huaweidevtools-aishell-dsh-llm-0.0.23.tgz |
-| @huaweidevtools/aishell-dsh-share | 0.0.23 | huaweidevtools-aishell-dsh-share-0.0.23.tgz |
+| @huaweidevtools/aishell-dsh-base | 0.0.27 | huaweidevtools-aishell-dsh-base-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-brand | 0.0.27 | huaweidevtools-aishell-dsh-brand-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-client-credentials | 0.0.27 | huaweidevtools-aishell-dsh-client-credentials-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-credentials-store | 0.0.27 | huaweidevtools-aishell-dsh-credentials-store-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-deeplink | 0.0.27 | huaweidevtools-aishell-dsh-deeplink-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-deploy | 0.0.27 | huaweidevtools-aishell-dsh-deploy-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-e2b | 0.0.27 | huaweidevtools-aishell-dsh-e2b-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-handbook | 0.0.27 | huaweidevtools-aishell-dsh-handbook-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.27 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-llm | 0.0.27 | huaweidevtools-aishell-dsh-llm-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-share | 0.0.27 | huaweidevtools-aishell-dsh-share-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-qr | 0.0.27 | huaweidevtools-aishell-dsh-qr-0.0.27.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
 directory and update the table above. The server tgz comes from

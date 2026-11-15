@@ -554,6 +554,7 @@ cmd_check() {
             *aishell-dsh-handbook-*)                 pkg_dir=aishell-handbook;  npm_name=aishell-dsh-handbook ;;
             *aishell-dsh-deeplink-*)                 pkg_dir=aishell-deeplink;  npm_name=aishell-dsh-deeplink ;;
             *aishell-dsh-share-*)                    pkg_dir=aishell-share;     npm_name=aishell-dsh-share ;;
+            *aishell-dsh-qr-*)                       pkg_dir=aishell-qr;       npm_name=aishell-dsh-qr ;;
             *) fail "10. plugins pin: $(basename "$pin") matches no name-map entry — update this gate's case list (a pin the map cannot check is a pin nothing checks)"; pin_bad=1; continue ;;
           esac
           declared="$(git -C "$plugins_repo" show team/main:packages/$pkg_dir/package.json 2>/dev/null | grep -m1 '"version"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[-.a-z0-9]*' | tr -d '"')"
