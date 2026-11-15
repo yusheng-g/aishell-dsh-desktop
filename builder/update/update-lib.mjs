@@ -301,8 +301,12 @@ export function isCacheFresh(fetchedAtWallMs, nowWallMs, ttlHours, cachedFeedVer
  * THIS module (state dir, dest dir, relaunch off, dialog locale) and would
  * misdirect a real app's own update state if leaked into it.
  */
+// WAYLAND_DISPLAY joins the strip list (display backend floor): Chromium
+// 152's ozone probe can select native Wayland from the relaunch env even
+// with the in-process x11 pin — no X window, GPU crash loop (the same law
+// as the launcher and the deep-link helper).
 const RELAUNCH_ENV_STRIP = ['ELECTRON_RUN_AS_NODE', 'AISHELL_UPGRADE_LOCALE',
-  'AISHELL_MAC_RELAUNCH', 'AISHELL_MAC_DEST_DIR', 'AISHELL_STATE_DIR']
+  'AISHELL_MAC_RELAUNCH', 'AISHELL_MAC_DEST_DIR', 'AISHELL_STATE_DIR', 'WAYLAND_DISPLAY']
 
 /**
  * Copy `env` without the updater-injected keys (see RELAUNCH_ENV_STRIP).

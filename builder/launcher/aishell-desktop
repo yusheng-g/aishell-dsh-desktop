@@ -34,6 +34,16 @@ set -e
 # chain must not spawn a second one.
 export AISHELL_FROM_WRAPPER=1
 
+# Display backend floor (the ozone x11 pin's env half): Chromium 152 also
+# probes WAYLAND_DISPLAY when choosing its ozone platform, and a desktop-
+# session launch (gnome-shell scope) can hand it a Wayland socket the
+# in-process --ozone-platform=x11 pin alone does not always override —
+# observed as a Wayland shell surface with no X window (taskbar icon, no
+# window) followed by a GPU-process crash loop and exit. Removing the
+# variable at the launcher leaves X11/XWayland as the only selectable
+# backend on every launch path (menu, browser deep link, upgrade chain).
+unset WAYLAND_DISPLAY
+
 launcher_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 # This wrapper ships at <install-root>/linux-unpacked/resources/
 # aishell-launcher/aishell-desktop (Linux tarball layout only — Windows

@@ -86,6 +86,13 @@ export const handlerPlatform = {
   spawnApp: (binary, args) => {
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
+    // Display backend floor (the ozone x11 pin's env half, same law as the
+    // desktop wrapper): a desktop-session dispatch carries WAYLAND_DISPLAY,
+    // and Chromium 152's platform probe can select native Wayland even with
+    // the in-process --ozone-platform=x11 pin — a Wayland shell surface with
+    // no X window and a GPU crash loop follow. The app has one selectable
+    // backend: X11/XWayland.
+    delete env.WAYLAND_DISPLAY
     backfillSessionGraphics(env)
     return spawn(binary, args, { detached: true, stdio: 'ignore', env })
   },
