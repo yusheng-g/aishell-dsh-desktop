@@ -606,6 +606,28 @@ Categories=Development;
 StartupWMClass=deepseek-ai-dsh-desktop
 DESKTOP_ENTRY
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
+    # Deep-link URL-handler entry — the same block install.sh writes (kept
+    # in step by hand): an upgrade MUST leave the scheme registered too,
+    # not just the menu. Field incident (2026-11-16): a 0.0.3 to 0.0.4
+    # upgrade left x-scheme-handler/aishell unregistered because the 0.0.3
+    # installer predated the registration block and this embedded core
+    # never wrote it — the browser answered "no application found" while
+    # fresh installs worked. Upgrades heal registration, they never assume
+    # a prior install wrote it.
+    DEEPLINK_HELPER="$DIR/linux-unpacked/resources/aishell-launcher/aishell-deeplink-helper"
+    if [ -f "$DEEPLINK_HELPER" ]; then
+      cat > "$DESKTOP_DIR/aishell-url-handler.desktop" <<DEEPLINK_ENTRY
+[Desktop Entry]
+Type=Application
+Name=AI Shell - URL Handler
+Exec=$DEEPLINK_HELPER -- %U
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/aishell;
+DEEPLINK_ENTRY
+      command -v xdg-mime >/dev/null 2>&1 && xdg-mime default aishell-url-handler.desktop x-scheme-handler/aishell 2>/dev/null || true
+    fi
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
     echo "installed: $CHANNEL"
   ' >"$UPGRADE_LOG" 2>&1 || UPGRADE_RC=$?
   else
@@ -726,6 +748,23 @@ Terminal=false
 Categories=Development;
 StartupWMClass=deepseek-ai-dsh-desktop
 DESKTOP_ENTRY
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
+    # Deep-link URL-handler entry — the install.sh-parity block (see the
+    # staged branch above for the field incident): upgrades heal the
+    # scheme registration, never assume a prior install wrote it.
+    DEEPLINK_HELPER="$DIR/linux-unpacked/resources/aishell-launcher/aishell-deeplink-helper"
+    if [ -f "$DEEPLINK_HELPER" ]; then
+      cat > "$DESKTOP_DIR/aishell-url-handler.desktop" <<DEEPLINK_ENTRY
+[Desktop Entry]
+Type=Application
+Name=AI Shell - URL Handler
+Exec=$DEEPLINK_HELPER -- %U
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/aishell;
+DEEPLINK_ENTRY
+      command -v xdg-mime >/dev/null 2>&1 && xdg-mime default aishell-url-handler.desktop x-scheme-handler/aishell 2>/dev/null || true
+    fi
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
     echo "installed: $CHANNEL"
   ' || UPGRADE_RC=$?
