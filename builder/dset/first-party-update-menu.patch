@@ -2,56 +2,6 @@ diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
 index 4ea5b94fb8..f4f513e2dc 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
-@@ -152,7 +152,7 @@ export const en = {
-   updateFullscreenTimeout: 'Could not exit fullscreen. Exit fullscreen, then retry the update.',
-   updateStopFailed: 'Could not safely stop the tasks. The update has not been installed. Please try again later.',
-   updateTechnicalDetails: 'View technical details',
--  updateTitle: 'AI Shell Update',
-+  updateTitle: 'DeepSeek Harness Update',
-   updateAvailable: 'New version available: {version}',
-   updateDetail: 'Once the download is complete, you can install the update and restart the app.',
-   installAndRestart: 'Install and Restart',
-@@ -347,7 +347,7 @@ export const zh = {
-   updateFullscreenTimeout: '无法退出全屏，请退出全屏后重试更新',
-   updateStopFailed: '未能安全停止任务，更新尚未安装，请稍后重试。',
-   updateTechnicalDetails: '查看技术详情',
--  updateTitle: 'AI Shell 更新',
-+  updateTitle: 'DeepSeek Harness 更新',
-   updateAvailable: '发现新版本 {version}',
-   updateDetail: '下载完成后，可安装并重启应用。',
-   installAndRestart: '安装并重启',
-@@ -446,7 +446,7 @@ export const ja = {
-   copy: 'コピー',
-   paste: '貼り付け',
-   selectAll: 'すべて選択',
--  startupFailed: 'AI Shell を利用できません',
-+  startupFailed: 'DeepSeek Harness を利用できません',
-   fatalSummary: 'アプリケーションを起動できなかったか、予期せず停止しました。',
-   startupAddressInUse: '別の DSH インスタンス (dsh web やデスクトップアプリなど) が実行中です。同時に起動することはできません。実行中の他の DSH インスタンスを終了してから再起動してください。',
-   diagnosticTruncated: '… エラー詳細は省略されています。',
-@@ -461,10 +461,10 @@ export const ja = {
-   restartApplication: '再起動',
-   recoveryOperationFailed: '復旧操作に失敗しました',
-   disableThirdPartyPlugins: 'サードパーティのプラグインを無効化し、プロファイルパッチをバックアップして再起動',
--  welcomeTitle: 'AI Shell',
--  welcomeBrand: 'AI Shell',
-+  welcomeTitle: 'DeepSeek Harness',
-+  welcomeBrand: 'DeepSeek Harness',
-   welcomeTaglineBefore: 'ようこそ ',
--  welcomeTaglineBrand: 'AI Shell',
-+  welcomeTaglineBrand: 'DeepSeek Harness',
-   welcomeTaglineAfter: '',
-   welcomeDescription: '可能性を築く。知能を探求する。',
-   welcomeAuthStarting: 'ログインを開いています…',
-@@ -540,7 +540,7 @@ export const ja = {
-   updateFullscreenTimeout: 'フルスクリーンを終了できませんでした。フルスクリーンを終了してからアップデートを再試行してください。',
-   updateStopFailed: 'タスクを安全に停止できませんでした。アップデートはインストールされていません。後でもう一度お試しください。',
-   updateTechnicalDetails: '技術的な詳細を表示',
--  updateTitle: 'AI Shell アップデート',
-+  updateTitle: 'DeepSeek Harness アップデート',
-   updateAvailable: '新しいバージョンがあります: {version}',
-   updateDetail: 'ダウンロードが完了したら、アップデートをインストールしてアプリを再起動できます。',
-   installAndRestart: 'インストールして再起動',
 @@ -578,6 +578,10 @@ export const ja = {
    mandatoryCopyFailed: 'リンクをコピーできませんでした。以下から選択してコピーしてください。',
    mandatoryAddress: 'ダウンロードリンク',
@@ -63,38 +13,6 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies Record<keyof typeof en, string>
  
  /** Spanish dictionary, checked against the English keys. */
-@@ -639,7 +643,7 @@ export const es = {
-   copy: 'Copiar',
-   paste: 'Pegar',
-   selectAll: 'Seleccionar todo',
--  startupFailed: 'AI Shell no está disponible',
-+  startupFailed: 'DeepSeek Harness no está disponible',
-   fatalSummary: 'La aplicación no pudo iniciarse o se detuvo inesperadamente.',
-   startupAddressInUse: 'Se está ejecutando otra instancia de DSH (como la web de dsh o la aplicación de escritorio). No pueden empezar al mismo tiempo. Salga de la otra instancia DSH en ejecución y luego reinicie.',
-   diagnosticTruncated: '… Detalles del error acortados.',
-@@ -654,10 +658,10 @@ export const es = {
-   restartApplication: 'Reiniciar',
-   recoveryOperationFailed: 'La operación de recuperación falló',
-   disableThirdPartyPlugins: 'Deshabilite los complementos de terceros, haga una copia de seguridad del parche del perfil y reinicie',
--  welcomeTitle: 'AI Shell',
--  welcomeBrand: 'AI Shell',
-+  welcomeTitle: 'DeepSeek Harness',
-+  welcomeBrand: 'DeepSeek Harness',
-   welcomeTaglineBefore: 'Bienvenido a ',
--  welcomeTaglineBrand: 'AI Shell',
-+  welcomeTaglineBrand: 'DeepSeek Harness',
-   welcomeTaglineAfter: '',
-   welcomeDescription: 'Desarrollar potencial. Explora la inteligencia.',
-   welcomeAuthStarting: 'Abriendo inicio de sesión…',
-@@ -733,7 +737,7 @@ export const es = {
-   updateFullscreenTimeout: 'No se pudo salir de la pantalla completa. Salga de la pantalla completa y luego vuelva a intentar la actualización.',
-   updateStopFailed: 'No se pudieron detener las tareas de forma segura. La actualización no se ha instalado. Inténtelo de nuevo más tarde.',
-   updateTechnicalDetails: 'Ver detalles técnicos',
--  updateTitle: 'Actualización AI Shell',
-+  updateTitle: 'Actualización DeepSeek Harness',
-   updateAvailable: 'Nueva versión disponible: {version}',
-   updateDetail: 'Una vez que se completa la descarga, puede instalar la actualización y reiniciar la aplicación.',
-   installAndRestart: 'Instalar y reiniciar',
 @@ -771,6 +775,10 @@ export const es = {
    mandatoryCopyFailed: 'No se pudo copiar el enlace. Selecciónelo y cópielo a continuación.',
    mandatoryAddress: 'Enlace de descarga',
@@ -106,38 +24,6 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies DesktopMessages
  
  /** French dictionary, checked against the English keys. */
-@@ -832,7 +840,7 @@ export const fr = {
-   copy: 'Copier',
-   paste: 'Coller',
-   selectAll: 'Sélectionner tout',
--  startupFailed: "AI Shell n'est pas disponible",
-+  startupFailed: "DeepSeek Harness n'est pas disponible",
-   fatalSummary: "L'application n'a pas pu démarrer ou s'est arrêtée de manière inattendue.",
-   startupAddressInUse: "Une autre instance DSH (telle que le Web dsh ou l'application de bureau) est en cours d'exécution. Ils ne peuvent pas démarrer en même temps. Quittez l'autre instance DSH en cours d'exécution, puis redémarrez.",
-   diagnosticTruncated: '… Détails de l’erreur raccourcis.',
-@@ -847,10 +855,10 @@ export const fr = {
-   restartApplication: 'Redémarrer',
-   recoveryOperationFailed: "L'opération de récupération a échoué",
-   disableThirdPartyPlugins: 'Désactivez les plugins tiers, sauvegardez le correctif de profil et redémarrez',
--  welcomeTitle: 'AI Shell',
--  welcomeBrand: 'AI Shell',
-+  welcomeTitle: 'DeepSeek Harness',
-+  welcomeBrand: 'DeepSeek Harness',
-   welcomeTaglineBefore: 'Bienvenue à ',
--  welcomeTaglineBrand: 'AI Shell',
-+  welcomeTaglineBrand: 'DeepSeek Harness',
-   welcomeTaglineAfter: '',
-   welcomeDescription: "Développer le potentiel. Explorez l'intelligence.",
-   welcomeAuthStarting: 'Ouverture de la connexion…',
-@@ -926,7 +934,7 @@ export const fr = {
-   updateFullscreenTimeout: 'Impossible de quitter le mode plein écran. Quittez le mode plein écran, puis réessayez la mise à jour.',
-   updateStopFailed: "Impossible d'arrêter les tâches en toute sécurité. La mise à jour n'a pas été installée. Veuillez réessayer plus tard.",
-   updateTechnicalDetails: 'Voir les détails techniques',
--  updateTitle: 'Mise à jour AI Shell',
-+  updateTitle: 'Mise à jour DeepSeek Harness',
-   updateAvailable: 'Nouvelle version disponible : {version}',
-   updateDetail: "Une fois le téléchargement terminé, vous pouvez installer la mise à jour et redémarrer l'application.",
-   installAndRestart: 'Installer et redémarrer',
 @@ -964,6 +972,10 @@ export const fr = {
    mandatoryCopyFailed: 'Impossible de copier le lien. Sélectionnez-le et copiez-le ci-dessous.',
    mandatoryAddress: 'Lien de téléchargement',
@@ -149,38 +35,6 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies DesktopMessages
  
  /** German dictionary, checked against the English keys. */
-@@ -1025,7 +1037,7 @@ export const de = {
-   copy: 'Kopieren',
-   paste: 'Einfügen',
-   selectAll: 'Alles auswählen',
--  startupFailed: 'AI Shell ist nicht verfügbar',
-+  startupFailed: 'DeepSeek Harness ist nicht verfügbar',
-   fatalSummary: 'Die Anwendung konnte nicht gestartet werden oder wurde unerwartet gestoppt.',
-   startupAddressInUse: 'Eine andere DSH-Instanz (z. B. dsh Web oder die Desktop-App) wird ausgeführt. Sie können nicht gleichzeitig starten. Beenden Sie die andere laufende DSH-Instanz und starten Sie sie neu.',
-   diagnosticTruncated: '… Fehlerdetails gekürzt.',
-@@ -1040,10 +1052,10 @@ export const de = {
-   restartApplication: 'Neustart',
-   recoveryOperationFailed: 'Der Wiederherstellungsvorgang ist fehlgeschlagen',
-   disableThirdPartyPlugins: 'Deaktivieren Sie Plugins von Drittanbietern, sichern Sie den Profil-Patch und starten Sie neu',
--  welcomeTitle: 'AI Shell',
--  welcomeBrand: 'AI Shell',
-+  welcomeTitle: 'DeepSeek Harness',
-+  welcomeBrand: 'DeepSeek Harness',
-   welcomeTaglineBefore: 'Willkommen bei ',
--  welcomeTaglineBrand: 'AI Shell',
-+  welcomeTaglineBrand: 'DeepSeek Harness',
-   welcomeTaglineAfter: '',
-   welcomeDescription: 'Potenzial aufbauen. Entdecken Sie Intelligenz.',
-   welcomeAuthStarting: 'Anmeldung wird geöffnet…',
-@@ -1119,7 +1131,7 @@ export const de = {
-   updateFullscreenTimeout: 'Der Vollbildmodus konnte nicht beendet werden. Beenden Sie den Vollbildmodus und versuchen Sie dann erneut, das Update durchzuführen.',
-   updateStopFailed: 'Die Aufgaben konnten nicht sicher gestoppt werden. Das Update wurde nicht installiert. Bitte versuchen Sie es später noch einmal.',
-   updateTechnicalDetails: 'Technische Details anzeigen',
--  updateTitle: 'AI Shell-Update',
-+  updateTitle: 'DeepSeek Harness-Update',
-   updateAvailable: 'Neue Version verfügbar: {version}',
-   updateDetail: 'Sobald der Download abgeschlossen ist, können Sie das Update installieren und die App neu starten.',
-   installAndRestart: 'Installieren und neu starten',
 @@ -1157,6 +1169,10 @@ export const de = {
    mandatoryCopyFailed: 'Der Link konnte nicht kopiert werden. Wählen Sie es aus und kopieren Sie es unten.',
    mandatoryAddress: 'Download-Link',
@@ -192,38 +46,6 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies DesktopMessages
  
  /** Russian dictionary, checked against the English keys. */
-@@ -1218,7 +1234,7 @@ export const ru = {
-   copy: 'Копировать',
-   paste: 'Вставить',
-   selectAll: 'Выбрать все',
--  startupFailed: 'AI Shell недоступен.',
-+  startupFailed: 'DeepSeek Harness недоступен.',
-   fatalSummary: 'Приложение не могло запуститься или неожиданно остановилось.',
-   startupAddressInUse: 'Другой экземпляр DSH (например, веб-приложение dsh или настольное приложение) запущен. Они не могут начаться одновременно. Закройте другой работающий экземпляр DSH, а затем перезапустите.',
-   diagnosticTruncated: '… Подробности об ошибках сокращены.',
-@@ -1233,10 +1249,10 @@ export const ru = {
-   restartApplication: 'Перезапустить',
-   recoveryOperationFailed: 'Операция восстановления не удалась',
-   disableThirdPartyPlugins: 'Отключите сторонние плагины, создайте резервную копию патча профиля и перезапустите.',
--  welcomeTitle: 'AI Shell',
--  welcomeBrand: 'AI Shell',
-+  welcomeTitle: 'DeepSeek Harness',
-+  welcomeBrand: 'DeepSeek Harness',
-   welcomeTaglineBefore: 'Добро пожаловать в ',
--  welcomeTaglineBrand: 'AI Shell',
-+  welcomeTaglineBrand: 'DeepSeek Harness',
-   welcomeTaglineAfter: '',
-   welcomeDescription: 'Развивайте потенциал. Исследуйте интеллект.',
-   welcomeAuthStarting: 'Открытие входа в систему…',
-@@ -1312,7 +1328,7 @@ export const ru = {
-   updateFullscreenTimeout: 'Не удалось выйти из полноэкранного режима. Выйдите из полноэкранного режима и повторите попытку обновления.',
-   updateStopFailed: 'Не удалось безопасно остановить задачи. Обновление не установлено. Пожалуйста, повторите попытку позже.',
-   updateTechnicalDetails: 'Посмотреть технические подробности',
--  updateTitle: 'AI Shell Обновление',
-+  updateTitle: 'DeepSeek Harness Обновление',
-   updateAvailable: 'Доступна новая версия: {version}.',
-   updateDetail: 'После завершения загрузки вы можете установить обновление и перезапустить приложение.',
-   installAndRestart: 'Установить и перезапустить',
 @@ -1350,6 +1366,10 @@ export const ru = {
    mandatoryCopyFailed: 'Не удалось скопировать ссылку. Выделите и скопируйте его ниже.',
    mandatoryAddress: 'Ссылка для скачивания',
@@ -235,38 +57,6 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies DesktopMessages
  
  /** Portuguese dictionary, checked against the English keys. */
-@@ -1411,7 +1431,7 @@ export const pt = {
-   copy: 'Copiar',
-   paste: 'Colar',
-   selectAll: 'Selecionar tudo',
--  startupFailed: 'AI Shell não está disponível',
-+  startupFailed: 'DeepSeek Harness não está disponível',
-   fatalSummary: 'O aplicativo não pôde ser iniciado ou parou inesperadamente.',
-   startupAddressInUse: 'Outra instância DSH (como dsh web ou aplicativo de desktop) está em execução. Eles não podem começar ao mesmo tempo. Saia da outra instância DSH em execução e reinicie.',
-   diagnosticTruncated: '… Detalhes do erro reduzidos.',
-@@ -1426,10 +1446,10 @@ export const pt = {
-   restartApplication: 'Reiniciar',
-   recoveryOperationFailed: 'A operação de recuperação falhou',
-   disableThirdPartyPlugins: 'Desative plug-ins de terceiros, faça backup do patch do perfil e reinicie',
--  welcomeTitle: 'AI Shell',
--  welcomeBrand: 'AI Shell',
-+  welcomeTitle: 'DeepSeek Harness',
-+  welcomeBrand: 'DeepSeek Harness',
-   welcomeTaglineBefore: 'Bem-vindo ao ',
--  welcomeTaglineBrand: 'AI Shell',
-+  welcomeTaglineBrand: 'DeepSeek Harness',
-   welcomeTaglineAfter: '',
-   welcomeDescription: 'Construir potencial. Explore a inteligência.',
-   welcomeAuthStarting: 'Abrindo login…',
-@@ -1505,7 +1525,7 @@ export const pt = {
-   updateFullscreenTimeout: 'Não foi possível sair da tela cheia. Saia da tela inteira e tente atualizar novamente.',
-   updateStopFailed: 'Não foi possível interromper as tarefas com segurança. A atualização não foi instalada. Por favor, tente novamente mais tarde.',
-   updateTechnicalDetails: 'Ver detalhes técnicos',
--  updateTitle: 'AI Shell Atualização',
-+  updateTitle: 'DeepSeek Harness Atualização',
-   updateAvailable: 'Nova versão disponível: {version}',
-   updateDetail: 'Assim que o download for concluído, você pode instalar a atualização e reiniciar o aplicativo.',
-   installAndRestart: 'Instalar e reiniciar',
 @@ -1543,6 +1563,10 @@ export const pt = {
    mandatoryCopyFailed: 'Não foi possível copiar o link. Selecione e copie abaixo.',
    mandatoryAddress: 'Link de download',
