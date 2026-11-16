@@ -27,8 +27,15 @@ XWayland mode every prior build and the battery run under); 73 files /
 2026-11-16 after the EPIPE-proof log sinks landed in
 deeplink-host-delivery.patch (259a716: +8 files — the log sink modules
 and their EPIPE guards — +1676 insertions over the 65/1844 record,
-19/19 clean fresh replay):
-73 files changed, 3520 insertions(+), 305 deletions(-) — release.sh check
+19/19 clean fresh replay); re-measured the same day after d760664
+stripped the 20 brand-reverting hunks first-party-update-menu.patch
+had carried over windows-brand's replacements (the win battery's brand
+gate went red on the packaged lib/main.js; locale.ts now carries zero
+official identity strings) — the exposed AI Shell lines read as fresh
+replacements against the tag, moving the record to
+74 files / 3571 insertions / 337 deletions with `git add -N`, 19/19
+clean fresh replay:
+74 files changed, 3571 insertions(+), 337 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW
