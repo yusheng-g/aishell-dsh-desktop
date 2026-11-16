@@ -24,6 +24,7 @@ import { writeCompliancePatch } from './aishell-preinstall.mjs'
 const PRODUCT_ROW = '- id: desktop-product-telemetry\n  disabled: true\n'
 const ANALYTICS_ROW = '- id: product-analytics\n  disabled: true\n'
 const ACCOUNT_ROW = '- id: ui-settings-account\n  disabled: true\n'
+const NOTIFICATIONS_ROW = '- id: ui-account-notifications\n  disabled: true\n'
 const STALE_SESSION_ROW = '- id: session-telemetry-otel\n  disabled: true\n'
 const USER_MODEL_ROW = '- id: agent-default-model\n  config:\n    provider: aishell\n    model: deepseek-v4-flash\n'
 
@@ -65,7 +66,7 @@ function run(name, input) {
   check('stale disable: product telemetry rows still disabled',
     out.includes(PRODUCT_ROW) && out.includes(ANALYTICS_ROW), out)
   check('stale disable: account-entry closure rows still disabled',
-    out.includes(ACCOUNT_ROW), out)
+    out.includes(ACCOUNT_ROW) && out.includes(NOTIFICATIONS_ROW), out)
 }
 
 // 2. fresh install (the official '[]' template): no session row ever
@@ -77,7 +78,7 @@ function run(name, input) {
   check('fresh: no bare [] line survives',
     !/^\[\]\s*$/m.test(out), out)
   check('fresh: product telemetry + account rows present',
-    out.includes(PRODUCT_ROW) && out.includes(ANALYTICS_ROW) && out.includes(ACCOUNT_ROW), out)
+    out.includes(PRODUCT_ROW) && out.includes(ANALYTICS_ROW) && out.includes(ACCOUNT_ROW) && out.includes(NOTIFICATIONS_ROW), out)
 }
 
 // 3. distribution ownership: a user-authored session row (custom collector
@@ -96,6 +97,29 @@ function run(name, input) {
   const twice = run('idem-2', once)
   check('idempotence: second application is a no-op', once === twice,
     `once:\n${once}\ntwice:\n${twice}`)
+}
+
+// 5. the 0.0.4 upgrade path (2026-11-16): an install whose layer carries the
+//    pre-rc.3 account closure (three rows, no notifications row — the
+//    rc.3 base shipped a new plugin the closure predated) gets the missing
+//    row APPENDED on the preinstall re-run; existing rows and user config
+//    survive byte-for-byte.
+{
+  const OLD_LAYER = ACCOUNT_ROW
+    + '- id: account-controller\n  disabled: true\n'
+    + '- id: deepseek-account\n  disabled: true\n'
+    + USER_MODEL_ROW
+  const out = run('upgrade-0.0.4', OLD_LAYER)
+  check('upgrade: notifications disable appended (activation wait cleared)',
+    out.includes(NOTIFICATIONS_ROW), out)
+  check('upgrade: prior account rows preserved byte-for-byte',
+    out.includes(ACCOUNT_ROW)
+      && out.includes('- id: account-controller\n  disabled: true\n')
+      && out.includes('- id: deepseek-account\n  disabled: true\n'), out)
+  check('upgrade: user model row preserved byte-for-byte',
+    out.includes(USER_MODEL_ROW), out)
+  const rerun = run('upgrade-rerun', out)
+  check('upgrade: rerun is a no-op', out === rerun, `first:\n${out}\nrerun:\n${rerun}`)
 }
 
 if (failures > 0) {
