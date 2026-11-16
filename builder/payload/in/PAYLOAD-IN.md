@@ -33,10 +33,11 @@ devDependency in lockstep with every server version bump.
 Current pin — the 0.0.32 line (team/main @ cd2c728, 2026-11-16): ALL twelve
 packages are registry tarballs, sha1-verified against `npm view dist.shasum`
 per package on registry.npmjs.org (the tgz provenance law). One line over
-0.0.31, one functional change: 5e8f806 (share) carries the surface head so an
-imported conversation can be continued — the plugin-side counterpart of the
-share UX line. cd2c728 is the bump itself. The MCP server pin stays 0.0.6
-(npm latest formal unchanged).
+0.0.31: 5e8f806 (share) carries the surface head so an imported shared
+conversation can be continued, cd2c728 is the bump itself. All twelve
+tarballs were fetched from registry.npmjs.org directly at pin time (no
+mirror dependence). The MCP server pin stays 0.0.6 (npm latest formal
+unchanged).
 
 Previous pin — the 0.0.31 line (team/main @ 120ab96, 2026-11-16): ALL twelve
 packages are registry tarballs, sha1-verified against `npm view dist.shasum`
