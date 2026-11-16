@@ -103,6 +103,45 @@ const PLATFORM_FOR_TARGET = {
 }
 
 // ---------- pnpm store index ----------
+/**
+ * Find the real package directory inside a pnpm virtual-store entry whose
+ * directory name cannot be parsed back to a name. pnpm shortens over-budget
+ * names to `<name-prefix>_<hash>` (live 2026-11-16: this checkout's path left
+ * ~60 chars, so `@deepseek-ai+dsh-client-sto_1bd692…` stood in for
+ * `@deepseek-ai/dsh-client-store` and the 0.0.27 closure walk reported the
+ * package missing from the store). The entry's own node_modules still carries
+ * the package under its true name; match it by the entry's name prefix.
+ */
+function discoverTruncatedEntry(nmDir, entry, parsedName) {
+  if (!existsSync(nmDir)) return undefined
+  const candidates = []
+  for (const child of readdirSync(nmDir)) {
+    const childPath = join(nmDir, child)
+    if (!statSync(childPath).isDirectory()) continue
+    if (child.startsWith('@')) {
+      if (parsedName !== undefined && !parsedName.startsWith(`${child}/`)) continue
+      for (const pkg of readdirSync(childPath)) {
+        const dir = join(nmDir, child, pkg)
+        if (existsSync(join(dir, 'package.json'))) candidates.push(dir)
+      }
+    } else if (existsSync(join(childPath, 'package.json'))) {
+      candidates.push(childPath)
+    }
+  }
+  const prefix = parsedName !== undefined
+    ? parsedName.slice(parsedName.lastIndexOf('/') + 1)
+    : entry.replace(/^@[^+]*\+/, '')
+  // The hash suffix (and any peer suffix) starts at the first '_'; the
+  // segment before it is always a prefix of the real package name.
+  const stem = prefix.replace(/_.*$/, '')
+  const match = candidates.find((dir) => {
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    return manifest.name.slice(manifest.name.lastIndexOf('/') + 1).startsWith(stem)
+  })
+  if (match !== undefined) return match
+  return candidates.length === 1 ? candidates[0] : undefined
+}
+
 function buildStoreIndex(repo) {
   const storeDir = join(repo, 'node_modules', '.pnpm')
   if (!existsSync(storeDir)) throw new Error(`no pnpm store at ${storeDir} — run pnpm install in the plugins repo`)
@@ -125,23 +164,30 @@ function buildStoreIndex(repo) {
       // peer suffix (`@jsep-plugin+regex@1.0.4_jsep@1.4.0` would parse as
       // name `regex@1.0.4_jsep`, version `1.4.0` — found via the MCP server's
       // jsonpath-plus edge; the six-plugin closure never hit a peer-suffixed
-      // scoped package).
+      // scoped package). No '@' after the scope means the name was shortened
+      // (`@scope+name-prefix_hash`) — leave it to the entry scan below.
       const [scope, rest] = entry.split('+')
-      const first = rest.indexOf('@') + 1
-      const suffix = rest.indexOf('_', first)
-      name = `${scope}/${rest.slice(0, first - 1)}`
-      version = suffix === -1 ? rest.slice(first) : rest.slice(first, suffix)
+      const at = rest.indexOf('@')
+      if (at !== -1) {
+        const first = at + 1
+        const suffix = rest.indexOf('_', first)
+        name = `${scope}/${rest.slice(0, first - 1)}`
+        version = suffix === -1 ? rest.slice(first) : rest.slice(first, suffix)
+      }
     } else if (entry.includes('@')) {
       // Unscoped `name@version[_peer@ver...]`: same first-@ rule.
       const first = entry.indexOf('@') + 1
       const suffix = entry.indexOf('_', first)
       name = entry.slice(0, first - 1)
       version = suffix === -1 ? entry.slice(first) : entry.slice(first, suffix)
-    } else {
-      continue
     }
-    const packageDir = join(entryPath, 'node_modules', name)
-    if (!existsSync(join(packageDir, 'package.json'))) continue
+    const nmDir = join(entryPath, 'node_modules')
+    let packageDir = name === undefined ? undefined : join(nmDir, name)
+    if (packageDir === undefined || !existsSync(join(packageDir, 'package.json'))) {
+      packageDir = discoverTruncatedEntry(nmDir, entry, name)
+      if (packageDir === undefined) continue
+      name = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).name
+    }
     // The directory-name version is NOT authoritative. pnpm strips a trailing
     // `.0` from the version in the .pnpm dir name (2.2.0 -> 2.2, 1.0.0 -> 1.0),
     // and peer-pinned instances carry no inline version at all (the segment
