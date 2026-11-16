@@ -27,19 +27,21 @@ XWayland mode every prior build and the battery run under); 73 files /
 2026-11-16 after the EPIPE-proof log sinks landed in
 deeplink-host-delivery.patch (259a716: +8 files — the log sink modules
 and their EPIPE guards — +1676 insertions over the 65/1844 record,
-19/19 clean fresh replay):
-73 files / 3562 insertions / 337 deletions, re-measured on 2026-11-16
-after the ozone advisory comment joined D1 (Electron 44 selects its
-ozone backend before JS runs — the appendSwitch is intent, the launcher
-argv is the selector; +10 comment lines) and D15's brand-reversion strip
-(d760664e: the re-export had carried 32 official 'DeepSeek Harness'
-strings back over the AI Shell brand on 20 locale.ts hunks, +32/+32;
-the keep worktree must be re-prepared from apply.sh to pick both up —
-its locale.ts still shows the residue, fresh replay is the authority),
-measured on the 19/19 clean fresh replay with `git add -N`, the
-.aishell-patch-stamp excluded (apply.sh's own fingerprint file, not
-chain content):
-73 files changed, 3562 insertions(+), 337 deletions(-) — release.sh check
+19/19 clean fresh replay); re-measured the same day twice. First after
+d760664 stripped the 20 brand-reverting hunks first-party-update-menu.patch
+had carried over windows-brand's replacements (the win battery's brand
+gate went red on the packaged lib/main.js; locale.ts now carries zero
+official identity strings) — the exposed AI Shell lines read as fresh
+replacements against the tag, moving the record to
+74 files / 3571 insertions / 337 deletions with `git add -N`. Then after
+the ozone advisory comment joined D1 (Electron 44 selects its ozone
+backend before JS runs — the appendSwitch is intent, the launcher argv
+is the selector; +10 comment lines) with D22's main.ts hunk absorbing
+the block, re-measured on the 19/19 clean fresh replay with `git add -N`
+(the count includes apply.sh's own .aishell-patch-stamp fingerprint
+file, 19 lines, as measured; the chain's file set is the 73 tracked
+modifications — the stamp joins through add -N):
+74 files changed, 3581 insertions(+), 337 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW

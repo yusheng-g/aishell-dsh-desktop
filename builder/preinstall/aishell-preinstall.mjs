@@ -726,14 +726,19 @@ export function writeCompliancePatch(profileDir) {
   // 3 inventory): the official account flow (Settings → account page →
   // DeepSeek web sign-in → official-API models) ships mounted but serves
   // no route this distribution offers — the aishell gateway is the model
-  // path. Closing the ENTRY, not the plumbing: the three rows below are
-  // the user-facing surfaces (account settings page, its API controller,
+  // path. Closing the ENTRY, not the plumbing: the rows below are the
+  // user-facing surfaces (account settings page, its API controller,
   // the sign-in platform binding). deepseek-llm-api-extensions is
   // DELIBERATELY kept — it is a request-layer extension on the LLM seam,
   // not an entry surface, and disabling it would touch the model-request
   // path the aishell route composes with; its own UI is unreachable once
-  // the account page is gone.
-  const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account'])
+  // the account page is gone. ui-account-notifications (new in the
+  // 0.2.2-rc.3 base) is the account page's notification satellite: its
+  // client half waits on the accountUi service ui-settings-account
+  // provides, so with the entry closed it stays PENDING forever and the
+  // built-in plugin page reports "waiting for activation" — dead code,
+  // disabled with the rest.
+  const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account', 'ui-account-notifications'])
   let text = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
   // The official template's empty layer is a bare '[]' line; appending rows
   // after it is invalid YAML ("a document separator is expected"). Drop it —
