@@ -3,7 +3,7 @@
 Base tag: `dsh-v0.2.2-rc.3` (38a6a5c965aa99ab525161efb7cc5cf1fe62fced)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-Chain audit (fresh-replay measured on the 0.2.2-rc.3 base, 2026-11-15,
+Chain audit (fresh-replay measured on the 0.2.2-rc.3 base, 2026-11-16,
 19 patches — D20 retired 2026-11-14 (the rc.3 base absorbed the whole
 desktop cookie-header capability); the rc.3 rebase re-cut every patch's
 hunks via chain-checkpoint generation and the close-out sweep found three
@@ -22,8 +22,13 @@ boot preferences read gained its 1s deadline and the hung-Host regression
 test joined D3's file set; later the same day the Linux display backend
 pin joined D1 — Chromium 152's auto-Wayland selection broke window
 activation under GNOME Wayland (VM-proven), the pin restores the
-XWayland mode every prior build and the battery run under):
-65 files changed, 1844 insertions(+), 305 deletions(-) — release.sh check
+XWayland mode every prior build and the battery run under); 73 files /
+3520 insertions / 305 deletions with `git add -N`, re-measured on
+2026-11-16 after the EPIPE-proof log sinks landed in
+deeplink-host-delivery.patch (259a716: +8 files — the log sink modules
+and their EPIPE guards — +1676 insertions over the 65/1844 record,
+19/19 clean fresh replay):
+73 files changed, 3520 insertions(+), 305 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW
