@@ -86,15 +86,22 @@ export const handlerPlatform = {
   spawnApp: (binary, args) => {
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
-    // Display backend floor (the ozone x11 pin's env half, same law as the
-    // desktop wrapper): a desktop-session dispatch carries WAYLAND_DISPLAY,
-    // and Chromium 152's platform probe can select native Wayland even with
-    // the in-process --ozone-platform=x11 pin — a Wayland shell surface with
-    // no X window and a GPU crash loop follow. The app has one selectable
-    // backend: X11/XWayland.
+    // Display backend floor, BOTH halves (same law as the desktop
+    // wrapper; VM-proven the env half alone was not enough):
+    //   env — a desktop-session dispatch carries WAYLAND_DISPLAY, and
+    //   Chromium 152's platform probe can select native Wayland even with
+    //   the in-process --ozone-platform=x11 pin — a Wayland shell surface
+    //   with no X window follows;
+    //   argv — Electron 44 chooses its ozone backend BEFORE JS runs, so
+    //   the appendSwitch('ozone-platform') in main.ts is advisory only
+    //   (measured: getSwitchValue says x11 while the logs show
+    //   wayland_surface.cc). The cold-start spawn threads the real
+    //   --ozone-platform=x11 argument — the only form Electron 44
+    //   honors.
     delete env.WAYLAND_DISPLAY
     backfillSessionGraphics(env)
-    return spawn(binary, args, { detached: true, stdio: 'ignore', env })
+    const ozoneArgs = process.platform === 'linux' ? ['--ozone-platform=x11'] : []
+    return spawn(binary, [...ozoneArgs, ...args], { detached: true, stdio: 'ignore', env })
   },
   ensureDir: (path) => {
     mkdirSync(path, { recursive: true, mode: 0o700 })

@@ -708,8 +708,18 @@ index 45cec20019..596df5a6f0 100644
  
    app.on('activate', (_event, hasVisibleWindows) => {
      if (!hasVisibleWindows) focusPrimaryWindow()
-@@ -2087,7 +2199,38 @@ app.setName('AI Shell')
+@@ -2087,17 +2199,48 @@ app.setName('AI Shell')
  // with a real focus audit).
+ //
+ // ADVISORY ONLY (2026-11-16, the menu-launch incident): Electron 44
+ // chooses its ozone backend BEFORE any JS runs, so this appendSwitch is
+ // a statement of intent, not a selector — measured on the VM:
+ // getSwitchValue('ozone-platform') says x11 while the logs show
+ // wayland_surface.cc. The SELECTOR is the launcher argv
+ // (--ozone-platform=x11 threaded by aishell-desktop's exec and by the
+ // deep-link helper's spawnApp, both in the dist repo). Keep this line:
+ // it makes the intent grep-able in the asar and becomes the real pin
+ // again the day Electron reads the switch in time.
  if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11')
  
 -const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })

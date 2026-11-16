@@ -28,7 +28,18 @@ XWayland mode every prior build and the battery run under); 73 files /
 deeplink-host-delivery.patch (259a716: +8 files — the log sink modules
 and their EPIPE guards — +1676 insertions over the 65/1844 record,
 19/19 clean fresh replay):
-73 files changed, 3520 insertions(+), 305 deletions(-) — release.sh check
+73 files / 3562 insertions / 337 deletions, re-measured on 2026-11-16
+after the ozone advisory comment joined D1 (Electron 44 selects its
+ozone backend before JS runs — the appendSwitch is intent, the launcher
+argv is the selector; +10 comment lines) and D15's brand-reversion strip
+(d760664e: the re-export had carried 32 official 'DeepSeek Harness'
+strings back over the AI Shell brand on 20 locale.ts hunks, +32/+32;
+the keep worktree must be re-prepared from apply.sh to pick both up —
+its locale.ts still shows the residue, fresh replay is the authority),
+measured on the 19/19 clean fresh replay with `git add -N`, the
+.aishell-patch-stamp excluded (apply.sh's own fingerprint file, not
+chain content):
+73 files changed, 3562 insertions(+), 337 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW
@@ -150,7 +161,7 @@ no stable anchor to rebind across base bumps (full rationale: A1 design.md §3
 
 | # | Patch | Files touched | Change |
 |---|---|---|---|
-| D1 | `linux-support.patch` | 22 files (packaging chain) | Linux platform support: runtime platform gates, electron-builder targets, platform types; mac widening (2026-10-20): the three unsigned guards (electron-builder-config, package-target `--unsigned`, smoke) admit darwin unsigned internal builds, `localMacOSPackageEnvironment` pins `com.huaweicloud.aishell`, and the smoke mac path reads `AI Shell.app` (productName is this patch's own) |
+| D1 | `linux-support.patch` | 22 files (packaging chain) | Linux platform support: runtime platform gates, electron-builder targets, platform types; mac widening (2026-10-20): the three unsigned guards (electron-builder-config, package-target `--unsigned`, smoke) admit darwin unsigned internal builds, `localMacOSPackageEnvironment` pins `com.huaweicloud.aishell`, and the smoke mac path reads `AI Shell.app` (productName is this patch's own); display-backend advisory (2026-11-16): the ozone x11 pin's comment block now carries the ADVISORY finding — Electron 44 chooses its ozone backend BEFORE JS runs, so `appendSwitch('ozone-platform','x11')` is intent, not selector (VM-measured: getSwitchValue says x11 while logs show wayland_surface.cc); the SELECTOR is the launcher argv `--ozone-platform=x11`, threaded by the dist repo's `aishell-desktop` exec and the deep-link helper's spawnApp |
 | D2 | `home-dir.patch` | `packages/util/home-paths/src/index.ts` | `DSH_HOME_DIR_NAME` `'.dsh'` → `'.aishell'` (user data isolation) |
 | D3 | `welcome.patch` | `apps/desktop/src/welcome-api.ts` + `apps/desktop/src/main.ts` (readWelcomeState) + `apps/desktop/src/welcome-backend.ts` + spec hunks (main-startup mock + welcome-host regression) | `needsWelcome` hardcoded `false` (auth comes from the preinstalled plugin set); the rc.3 rework keeps the boot's light preference read — one settings.describe RPC feeds locale+theme with a 1s deadline (the hung-Host floor: a silent Host used to hang the boot's only window-creation path — process/socket healthy, zero windows, the 2026-11-15 VM cold-start finding), the caller falls back to system locale/theme on failure |
 | RETIRED | ~~D4~~ `telemetry.patch` (deleted 2026-11-04) | `apps/desktop/src/main.ts` | Was `process.env.DSH_TELEMETRY_DISABLED = '1'` at `main()` start. Retired by product decision: session feedback (Like/Dislike + `/feedback`) now ships ON, uploaded via the base plugin's OTLP config to the AI Shell collector `https://public.aishell.openbuildlab.com/feedback` (FEEDBACK_ONLY mode — the official feedback dialog discloses what a submission carries). The account-entry and product-analytics rows stay disabled in the preinstall compliance layer, which also deletes any stale session-telemetry-otel disable row from old installs. The row number is not reused. Follow-up (2026-11-05): the retirement left the residue burned into the persistent keep worktree — main.ts was last touched 2026-10-29, so the 0.0.3 builds still shipped the switch and feedback never uploaded (toast shows, database empty). The worktree was healed by reversing the hunk (0 applied / 20 skipped replay, 57-file chain audit restored), and both verify batteries now fail any packaged lib/main.js carrying the string. Retired-patch law: retiring a D-set patch requires reversing its hunks in the keep worktree and proving it — the replay diff stat is the evidence, not a commit message. |

@@ -34,15 +34,30 @@ set -e
 # chain must not spawn a second one.
 export AISHELL_FROM_WRAPPER=1
 
-# Display backend floor (the ozone x11 pin's env half): Chromium 152 also
-# probes WAYLAND_DISPLAY when choosing its ozone platform, and a desktop-
-# session launch (gnome-shell scope) can hand it a Wayland socket the
-# in-process --ozone-platform=x11 pin alone does not always override —
-# observed as a Wayland shell surface with no X window (taskbar icon, no
-# window) followed by a GPU-process crash loop and exit. Removing the
-# variable at the launcher leaves X11/XWayland as the only selectable
-# backend on every launch path (menu, browser deep link, upgrade chain).
+# Display backend floor (two halves). Chromium 152 auto-selects native
+# Wayland whenever WAYLAND_DISPLAY exists, and under GNOME Wayland (a VM
+# with no 3D accel) the Wayland compose path maps no window surface —
+# the process tree stays alive, Electron reports the window shown, the
+# desktop never draws it (taskbar icon, no window). The in-process
+# appendSwitch('ozone-platform','x11') from main.ts is TOO LATE in
+# Electron 44: the ozone backend is chosen before JS runs, so the menu
+# path kept dying while terminal launches (which happen to pick X11 by
+# context) looked fine. The fix is the launcher's two halves:
+#   1. argv: --ozone-platform=x11 handed to the binary at exec — the
+#      only form Electron 44 honors (ELECTRON_OZONE_PLATFORM_HINT is
+#      ignored; measured on the VM: getSwitchValue says x11 while the
+#      logs show wayland_surface.cc — the appendSwitch lies).
+#   2. env: WAYLAND_DISPLAY removed — leaves XWayland the only
+#      selectable backend on every launch path (menu, deep link,
+#      upgrade chain).
 unset WAYLAND_DISPLAY
+# The argv half, injected once here and threaded into every exec below
+# (Linux-only: the macOS and Windows lanes never see this wrapper — their
+# .desktop/NSIS entries point elsewhere).
+AISHELL_OZONE_ARGS=""
+if [ "$(uname -s)" = "Linux" ]; then
+  AISHELL_OZONE_ARGS="--ozone-platform=x11"
+fi
 
 launcher_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 # This wrapper ships at <install-root>/linux-unpacked/resources/
@@ -71,6 +86,15 @@ declined_file="$state_dir/declined.json"
 # The pattern anchors on this install root so unrelated processes never
 # match; pgrep -f sees full command lines.
 if pgrep -f "aishell-launcher/aishell-desktop( |$)" | grep -vw $$ >/dev/null 2>&1; then
+  # The running instance owns the window — but the click still deserves a
+  # response: forward the activation so the app raises (VM field finding:
+  # a silent exit 0 left a second icon click doing nothing, and during the
+  # Wayland-invisible-window class the only recovery was killing the app
+  # by hand). Best-effort over the deep-link socket: an empty aishell://open
+  # line is the legacy focus literal the main process honors.
+  if command -v nc >/dev/null 2>&1 && [ -S "$XDG_RUNTIME_DIR/aishell-deeplink.sock" ]; then
+    printf 'aishell://open\n' | timeout 1 nc -U "$XDG_RUNTIME_DIR/aishell-deeplink.sock" >/dev/null 2>&1 || true
+  fi
   exit 0
 fi
 
@@ -261,6 +285,6 @@ fi
 #    wrapper on a non-zero app exit: the code is captured and propagates
 #    at the final exit.
 app_exit=0
-"$binary" --no-sandbox "$@" || app_exit=$?
+"$binary" --no-sandbox $AISHELL_OZONE_ARGS "$@" || app_exit=$?
 
 exit $app_exit

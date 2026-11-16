@@ -339,7 +339,7 @@ index 4e33853272..9188c0910e 100644
      encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
    }).trim()
 diff --git a/apps/desktop/scripts/retain-desktop-ci.ts b/apps/desktop/scripts/retain-desktop-ci.ts
-index e672274..0dca410 100644
+index e672274992..0dca410818 100644
 --- a/apps/desktop/scripts/retain-desktop-ci.ts
 +++ b/apps/desktop/scripts/retain-desktop-ci.ts
 @@ -34,6 +34,14 @@ export function desktopReleasesRoot(env: NodeJS.ProcessEnv): string {
@@ -396,7 +396,7 @@ index 6c3c12c857..88d772fc7e 100644
    resolveDesktopPackageTarget(target))
  if (windows && !values.unsigned) await verifyWindowsCode(application)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 8f9cd82..486f73b 100644
+index 8f9cd823a5..62c06e2ea7 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -529,7 +529,7 @@ async function main(): Promise<void> {
@@ -430,7 +430,7 @@ index 8f9cd82..486f73b 100644
        get channel() { return updates.selectedChannel },
        bundledDshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion(),
      }, (state) => {
-@@ -1601,6 +1601,20 @@ async function main(): Promise<void> {
+@@ -1601,6 +1601,30 @@ async function main(): Promise<void> {
    publishUpdate(updateState)
  }
  
@@ -446,6 +446,16 @@ index 8f9cd82..486f73b 100644
 +// build and the whole verify battery run under — pin it back. Revisit when
 +// Electron honors xdg-activation for focus (then native Wayland may return
 +// with a real focus audit).
++//
++// ADVISORY ONLY (2026-11-16, the menu-launch incident): Electron 44
++// chooses its ozone backend BEFORE any JS runs, so this appendSwitch is
++// a statement of intent, not a selector — measured on the VM:
++// getSwitchValue('ozone-platform') says x11 while the logs show
++// wayland_surface.cc. The SELECTOR is the launcher argv
++// (--ozone-platform=x11 threaded by aishell-desktop's exec and by the
++// deep-link helper's spawnApp, both in the dist repo). Keep this line:
++// it makes the intent grep-able in the asar and becomes the real pin
++// again the day Electron reads the switch in time.
 +if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11')
 +
  const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
