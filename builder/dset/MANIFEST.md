@@ -23,7 +23,7 @@ test joined D3's file set; later the same day the Linux display backend
 pin joined D1 — Chromium 152's auto-Wayland selection broke window
 activation under GNOME Wayland (VM-proven), the pin restores the
 XWayland mode every prior build and the battery run under):
-73 files changed, 3498 insertions(+), 305 deletions(-) — release.sh check
+65 files changed, 1844 insertions(+), 305 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW

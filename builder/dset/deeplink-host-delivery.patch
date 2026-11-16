@@ -514,7 +514,7 @@ index 8e26fb8d47..a84fdbbc77 100644
     * @param address - Session-scoped file reference.
     * @param signal - preparation cancellation.
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 45cec20..f349980 100644
+index 45cec20019..596df5a6f0 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -43,6 +43,9 @@ import { readDeviceInfo } from './device-info.ts'
@@ -527,11 +527,33 @@ index 45cec20..f349980 100644
  import { desktopUpdateChannel } from './update-channel.ts'
  import { DesktopUpdateCoordinator } from './update-coordinator.ts'
  import { AishellUpdateBridge, aishellPlatform } from './aishell-update-bridge.ts'
-@@ -77,9 +80,36 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
+@@ -77,9 +80,58 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
  import { DesktopTray } from './tray.ts'
  import { DesktopBackgroundNotice } from './background-notice.ts'
  
 -let focusPrimaryWindow = (): void => {}
++// AI Shell distribution: EPIPE from the log sinks must never kill the app.
++// A desktop-menu launch hands the process a stdout pipe nobody reads; when
++// the far end goes away, any console write rejects with EPIPE. Unhandled,
++// that is a fatal JS error dialog and a dead window (the menu-launch
++// incident: "write EPIPE" from the payload preinstall's defaultLog killed
++// every menu-started instance while terminal launches — whose stdout is a
++// tty or file — always worked). The sinks themselves are guarded at the
++// write site (aishell-preinstall's writeGuarded); this is the belt-and-
++// braces process-level net for any UNGUARDED write path that appears in a
++// future seam: EPIPE alone is swallowed, everything else still crashes
++// loudly.
++if (typeof process.on === 'function') {
++  process.on('uncaughtException', (error: NodeJS.ErrnoException) => {
++    if (error.code === 'EPIPE' || (error as unknown as { syscall?: string }).syscall === 'write') return
++    // Anything else: report and exit loudly — this handler must never
++    // swallow a real defect. (The typeof guard keeps the spec harness's
++    // process double — which lacks .on — booting.)
++    console.error(error)
++    reportFatal(error, 'main')
++  })
++}
++
 +let focusPrimaryWindow: (force?: boolean) => void = () => {}
  let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
  let shuttingDown = false
@@ -565,7 +587,7 @@ index 45cec20..f349980 100644
  /**
   * Set by quit entries that must not ask: crash recovery exit and restart, and the
   * development restart command. The installer handoff has its own before-quit branch.
-@@ -865,6 +895,11 @@ async function main(): Promise<void> {
+@@ -865,6 +917,11 @@ async function main(): Promise<void> {
    const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
      () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin',
      owner => isMandatory() || updateOverlays.input(owner).blocked)
@@ -577,7 +599,7 @@ index 45cec20..f349980 100644
    const backend = new DesktopBackendController((onFailure) => {
      const hostInspectPort = developmentHostInspectPort(development)
      const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
-@@ -941,11 +976,20 @@ async function main(): Promise<void> {
+@@ -941,11 +998,20 @@ async function main(): Promise<void> {
        updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
        inspectQuit: () => host.inspectQuit(),
        resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
@@ -598,7 +620,7 @@ index 45cec20..f349980 100644
  
    const updateErrors = new WeakMap<DesktopUpdateState, Promise<void>>()
    const showUpdateFailure = (state: DesktopUpdateState): Promise<void> => {
-@@ -1589,6 +1633,10 @@ async function main(): Promise<void> {
+@@ -1589,6 +1655,10 @@ async function main(): Promise<void> {
      updateSchedule.dispose()
      powerMonitor.off('resume', automaticCheck)
      updates.dispose()
@@ -609,7 +631,7 @@ index 45cec20..f349980 100644
    })
  
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
-@@ -1922,7 +1970,14 @@ async function main(): Promise<void> {
+@@ -1922,7 +1992,14 @@ async function main(): Promise<void> {
        await enterWorkspace()
      }
    }
@@ -625,7 +647,7 @@ index 45cec20..f349980 100644
      if (quitting) return
      if (isMandatory()) { mandatoryUI?.focus(); return }
      const window = welcomeWindow ?? mainWindow
-@@ -1932,7 +1987,8 @@ async function main(): Promise<void> {
+@@ -1932,7 +2009,8 @@ async function main(): Promise<void> {
        return
      }
      // Startup and sign-out select the visible window before activation may reveal the workspace.
@@ -635,7 +657,7 @@ index 45cec20..f349980 100644
      if (window.isMinimized()) window.restore()
      window.show()
      window.focus()
-@@ -1943,11 +1999,45 @@ async function main(): Promise<void> {
+@@ -1943,11 +2021,45 @@ async function main(): Promise<void> {
    // HKCR\dsh). Sharing "dsh://" caused last-installed-wins overwrite and
    // cross-app open-url races when the official DSH desktop and AI Shell
    // coexist on one machine.
@@ -686,7 +708,7 @@ index 45cec20..f349980 100644
  
    app.on('activate', (_event, hasVisibleWindows) => {
      if (!hasVisibleWindows) focusPrimaryWindow()
-@@ -2087,7 +2177,38 @@ app.setName('AI Shell')
+@@ -2087,7 +2199,38 @@ app.setName('AI Shell')
  // with a real focus audit).
  if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11')
  

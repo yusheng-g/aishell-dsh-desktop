@@ -118,9 +118,27 @@ export async function preinstall(options) {
   // stdio), so the guard's progress lines go to stderr when guarding those
   // profiles; every other target keeps stdout (the web/desktop surfaces
   // observe it).
+  // EPIPE-proofing (the menu-launch incident, 2026-11-16): a desktop-menu
+  // launch hands the app a stdout pipe nobody reads; the first console.log
+  // after the reader is gone rejects with EPIPE and — as an uncaught
+  // exception in the Electron main process — kills the app with a JS Error
+  // dialog (no window, "write EPIPE" at defaultLog). The launcher's
+  // redirect paths never see this (their stdout is a file), which is why
+  // ssh/terminal launches always worked and menu launches died
+  // intermittently (a race between the preinstall write and whatever held
+  // the pipe end). Writing through a guarded sink makes progress logging
+  // fire-and-forget: a dead pipe drops the line instead of killing the app.
+  const writeGuarded = (write) => (line) => {
+    try {
+      write(`${line}\n`)
+    } catch {
+      // EPIPE and friends: the log sink is best-effort by contract —
+      // a dropped progress line never kills the app.
+    }
+  }
   const defaultLog = isStdioProtocolProfile(profileDir)
-    ? (line) => console.error(line)
-    : (line) => console.log(line)
+    ? writeGuarded((line) => console.error(line))
+    : writeGuarded((line) => console.log(line))
   const { log = defaultLog } = options
   const dir = payloadDir()
   const manifestPath = join(dir, 'aishell-payload-manifest.json')

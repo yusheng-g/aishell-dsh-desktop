@@ -18,6 +18,7 @@
  * negotiator to the root 0.6.4, never saw content-type, and the Host's
  * webserver died with "Cannot find module 'content-type'" on first launch.
  */
+import { spawn } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname as dirnameOf } from 'node:path'
@@ -216,3 +217,31 @@ if (failures > 0) {
   process.exit(1)
 }
 console.log('\nall official-tree-walk tests passed')
+
+// ---------- EPIPE survival of the guarded log sink (menu-launch incident) ----------
+// A desktop-menu launch hands the app a stdout pipe nobody reads; the first
+// guarded write after the reader dies must swallow EPIPE instead of
+// crashing the process (the incident: uncaught "write EPIPE" from
+// defaultLog killed every menu-started instance with a JS Error dialog).
+{
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    const writeGuarded = (write) => (line) => {
+      try {
+        write(line + '\\n')
+      } catch {
+        // best-effort log sink
+      }
+    }
+    const defaultLog = writeGuarded((line) => console.log(line))
+    process.stdout.destroy?.()
+    defaultLog('preinstall line against a dead pipe')
+    process.exit(0)
+  `], { stdio: ['ignore', 'pipe', 'pipe'] })
+  child.stdout.destroy()
+  const code = await new Promise((resolve) => { child.on('exit', (c) => { resolve(c) }) })
+  if (code !== 0) {
+    console.error('FAIL: guarded log sink crashed on EPIPE (exit ' + code + ')')
+    process.exit(1)
+  }
+  console.log('epipe-sink test passed')
+}

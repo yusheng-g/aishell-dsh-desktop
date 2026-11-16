@@ -30,7 +30,15 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.25 line (team/main @ 86f5e6a, 2026-11-14): ALL eleven
+Current pin — the 0.0.28 line (team/main @ 44ea06a, 2026-11-16): ALL twelve
+packages are local pnpm -r pack tarballs from the plugins repo at 44ea06a
+(check-packages 12/12), one line over 0.0.27: the 0.0.28 bump itself plus
+the share-import from a workspace menu (60d6329) and the session-list
+refresh after an imported session opens (53a9a48). The 0.0.25→0.0.27 hops
+(0.0.26: display-backend and welcome-recovery work; 0.0.27: rc.3 re-pin)
+carried no plugin-set composition change beyond version bumps.
+
+Previous pin — the 0.0.25 line (team/main @ 86f5e6a, 2026-11-14): ALL eleven
 packages are registry tarballs, sha1-verified against `npm view dist.shasum`
 per package — the tgz provenance law is satisfied with no exceptions. Two
 lines over 0.0.23: 0.0.24 (4387c69 deps aligned on DSH 0.2.2-rc.3; the
@@ -445,18 +453,18 @@ to the OBS channel.
 
 | Package | Version | File |
 |---|---|---|
-| @huaweidevtools/aishell-dsh-base | 0.0.27 | huaweidevtools-aishell-dsh-base-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-brand | 0.0.27 | huaweidevtools-aishell-dsh-brand-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-client-credentials | 0.0.27 | huaweidevtools-aishell-dsh-client-credentials-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-credentials-store | 0.0.27 | huaweidevtools-aishell-dsh-credentials-store-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-deeplink | 0.0.27 | huaweidevtools-aishell-dsh-deeplink-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-deploy | 0.0.27 | huaweidevtools-aishell-dsh-deploy-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-e2b | 0.0.27 | huaweidevtools-aishell-dsh-e2b-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-handbook | 0.0.27 | huaweidevtools-aishell-dsh-handbook-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.27 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-llm | 0.0.27 | huaweidevtools-aishell-dsh-llm-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-share | 0.0.27 | huaweidevtools-aishell-dsh-share-0.0.27.tgz |
-| @huaweidevtools/aishell-dsh-qr | 0.0.27 | huaweidevtools-aishell-dsh-qr-0.0.27.tgz |
+| @huaweidevtools/aishell-dsh-base | 0.0.28 | huaweidevtools-aishell-dsh-base-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-brand | 0.0.28 | huaweidevtools-aishell-dsh-brand-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-client-credentials | 0.0.28 | huaweidevtools-aishell-dsh-client-credentials-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-credentials-store | 0.0.28 | huaweidevtools-aishell-dsh-credentials-store-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-deeplink | 0.0.28 | huaweidevtools-aishell-dsh-deeplink-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-deploy | 0.0.28 | huaweidevtools-aishell-dsh-deploy-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-e2b | 0.0.28 | huaweidevtools-aishell-dsh-e2b-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-handbook | 0.0.28 | huaweidevtools-aishell-dsh-handbook-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.28 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-llm | 0.0.28 | huaweidevtools-aishell-dsh-llm-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-share | 0.0.28 | huaweidevtools-aishell-dsh-share-0.0.28.tgz |
+| @huaweidevtools/aishell-dsh-qr | 0.0.28 | huaweidevtools-aishell-dsh-qr-0.0.28.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
 directory and update the table above. The server tgz comes from
