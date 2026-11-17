@@ -546,9 +546,17 @@ You'll find AI Shell in your applications menu — you can also use it from the 
 Usage:
   aishell web           start the web form (full UI opens in the browser)
   aishell acp           serve the ACP stdio API (for editor/IDE agent integrations; Linux)
-  aishell credentials    manage the stored Huawei Cloud credentials (set/status/clear)
   aishell upgrade       check version and upgrade
   aishell --version     print the version
+
+Configure Huawei Cloud credentials (needed once before the first use):
+  aishell credentials set       prompts for the Access Key / Secret Key (never echoed);
+                                verifies against Huawei Cloud IAM, stores only on success
+  aishell credentials status    shows the configured account (never prints the keys)
+  aishell credentials clear     removes the stored credentials
+  Keys are only accepted via stdin prompts or a pipe — never as command
+  arguments. For scripts/CI: printf '%s\n%s' "$ACCESS_KEY" "$SECRET_KEY" |
+  aishell credentials set  (see the README's headless section for details)
 
 On a headless server (no desktop), serve the web UI for your browser:
   hostname -I                                   find this machine's LAN address (e.g. 192.168.0.151)
