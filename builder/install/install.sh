@@ -546,6 +546,7 @@ You'll find AI Shell in your applications menu — you can also use it from the 
 Usage:
   aishell web           start the web form (full UI opens in the browser)
   aishell acp           serve the ACP stdio API (for editor/IDE agent integrations; Linux)
+  aishell credentials    manage the stored Huawei Cloud credentials (set/status/clear)
   aishell upgrade       check version and upgrade
   aishell --version     print the version
 

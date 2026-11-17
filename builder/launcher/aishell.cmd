@@ -37,6 +37,15 @@ rem           chain, A3). Business logic lives in .mjs, not batch (decision one)
 rem      The upgrade chain's task protection (host.updateTasks inspect/lock +
 rem      backend.stop) is the D14 menu hunk's job when spawned from the app;
 rem      the CLI path handles the interactive close-ask itself.
+rem   6. `credentials` forwards to aishell-credentials-cli.mjs (the formless-
+rem      profile credential entry, mirroring the Linux launcher's branch):
+rem      the official CLI has no such surface, and its credential form is
+rem      browser code that cannot exist in acp/sdk/CI profiles. The forward
+rem      sits AFTER the preinstall guard below - the script imports the
+rem      store/verify modules from the guarded web profile's node_modules.
+rem      Secrets travel only via stdin; argv beyond the subcommand is a usage
+rem      error inside the script, so a --ak=... attempt never reaches any
+rem      consumer.
 rem
 rem Known limitation: the preinstall guard runs the same module the D5
 rem seam imports. It guards the profile the invocation boots: `aishell acp`
@@ -145,6 +154,16 @@ if exist "%PAYLOAD%" (
     echo aishell: preinstall guard failed - see messages above 1>&2
     exit /b 1
   )
+)
+
+rem === 4. credentials interception -> the first-party credential CLI ===
+rem Mirrors the Linux launcher's credentials branch. Sits AFTER the preinstall
+rem guard above (the script imports the store/verify modules from the guarded
+rem web profile). The exe already runs in Node mode (ELECTRON_RUN_AS_NODE=1
+rem at the top); exit code passes through.
+if /i "%~1"=="credentials" (
+  "%EXE%" --expose-internals "%~dp0..\..\..\aishell-cli\aishell-credentials-cli.mjs" %*
+  exit /b %errorlevel%
 )
 
 rem Port collision avoidance (aligns with Linux launcher 6b51410): inject

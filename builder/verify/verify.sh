@@ -1096,6 +1096,47 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
     bad "cli: desktop profile disturbed or missing"
   fi
 
+  # V-credentials (credentials CLI, formless-profile entry): the artifact
+  # must carry the CLI script (byte-presence, not just build-log claim) and
+  # the launcher branch must answer through the PATH symlink. Network-free
+  # legs only — the verify HOME has no real credentials and the battery
+  # never talks to IAM (a refused-pair leg would need egress; the store
+  # round-trip is proven without it):
+  #   (a) the staged script exists beside the launcher's expectations;
+  #   (b) `credentials status` answers unconfigured on a fresh home with
+  #       the plugin set present (the guard ran on earlier cli legs);
+  #   (c) `credentials` with no subcommand prints usage and exits 2;
+  #   (d) the usage output never mentions argv-shaped flags (the
+  #       secrets-only-via-stdin law is printed as guidance, not
+  #       accidentally suggested as a working shape).
+  CRED_CLI="$APP/resources/aishell-cli/aishell-credentials-cli.mjs"
+  if [ -f "$CRED_CLI" ]; then
+    ok "credentials: CLI script staged in the artifact (resources/aishell-cli/)"
+  else
+    bad "credentials: CLI script missing from artifact ($CRED_CLI)"
+  fi
+  CRED_STATUS_LOG="$(mktemp /tmp/aishell-verify-cred-XXXXXX)"
+  cli credentials status >"$CRED_STATUS_LOG" 2>&1 || true
+  if grep -q 'unconfigured' "$CRED_STATUS_LOG"; then
+    ok "credentials: status answers unconfigured on a fresh home"
+  else
+    bad "credentials: status did not answer (see $CRED_STATUS_LOG: $(tail -1 "$CRED_STATUS_LOG"))"
+  fi
+  CRED_USAGE_LOG="$(mktemp /tmp/aishell-verify-credu-XXXXXX)"
+  CRED_USAGE_RC=0
+  cli credentials >"$CRED_USAGE_LOG" 2>&1 || CRED_USAGE_RC=$?
+  if [ "$CRED_USAGE_RC" = 2 ] && grep -q 'usage: aishell credentials' "$CRED_USAGE_LOG"; then
+    ok "credentials: bare subcommand prints usage, exits 2"
+  else
+    bad "credentials: usage path wrong (rc=$CRED_USAGE_RC, see $CRED_USAGE_LOG)"
+  fi
+  if grep -qE -- '--(ak|access.key)=' "$CRED_USAGE_LOG"; then
+    bad "credentials: usage output suggests an argv flag shape (secrets law)"
+  else
+    ok "credentials: usage output suggests no argv flag entry"
+  fi
+  rm -f "$CRED_STATUS_LOG" "$CRED_USAGE_LOG"
+
   rm -rf "$FAKE_PATH"
 else
   bad "cli: launcher missing from artifact ($CLI_LAUNCHER) — was the artifact built with the A5 builder?"

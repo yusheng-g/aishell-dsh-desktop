@@ -35,6 +35,15 @@
 #      parses nothing.
 #   3. The command name is "aishell", never "dsh": coexistence with an
 #      official DSH install on the same machine (plan §1.5).
+#   4. The `credentials` subcommand dispatches to the first-party credential
+#      CLI (resources/aishell-cli/aishell-credentials-cli.mjs) instead of the
+#      official CLI entry: the official one has no such surface, and the
+#      credential form it relies on is browser code that cannot exist in
+#      formless profiles (acp, sdk, a CI pipe). The branch sits AFTER the
+#      preinstall guard — a fresh machine gets the web profile (and the
+#      store/verify modules the script imports from it) installed first —
+#      and exits with the script's own code; it never falls through to the
+#      official CLI.
 #
 # Compatibility when the official base later ships Linux CLI support: this
 # file is dist-owned and independent; an official "dsh" command would
@@ -159,7 +168,9 @@ esac
 # leak; the acp branch keeps the escape honored either way.
 if [ -z "${DSH_UPDATE_CHECK_OFF-}" ] && [ "${1-}" != "upgrade" ]; then
   # acp: the update check must never touch the protocol stream.
-  if [ "$is_acp_invocation" = 1 ]; then
+  # credentials: same silence — its stdout is the command's answer, and a
+  # late-landing notice line would corrupt a script's parse of it.
+  if [ "$is_acp_invocation" = 1 ] || [ "${1-}" = "credentials" ]; then
     (
       ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
         "$resources/aishell-update/aishell-update.mjs" check >/dev/null 2>&1
@@ -206,7 +217,27 @@ if [ -f "$resources/aishell-payload/aishell-payload-manifest.json" ]; then
   # it before writing); concurrent first-runs serialize here. The acp
   # branch keeps stdout protocol-clean (1>&2) — see header note 2. Both
   # invocation shapes (subcommand + --profile form) route here.
-  if [ "$is_acp_invocation" = 1 ]; then
+  #
+  # The credentials branch is SILENT on success, not just stream-split:
+  # its output is the command's ANSWER, and the one-line "stamp matches,
+  # skipping" every steady-state run prints is noise even on stderr for a
+  # person watching a terminal (streams merge at the glass). Progress is
+  # captured to a temp file and printed only when the guard FAILS, so the
+  # first-run install story stays observable exactly when it matters and
+  # invisible when it does not. CI/first-run behavior is unchanged: the
+  # capture still shows on failure, and exit codes ride through.
+  if [ "${1-}" = "credentials" ]; then
+    CRED_GUARD_LOG="$(mktemp /tmp/aishell-credcli-guard-XXXXXX)"
+    if ! ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
+        "$resources/aishell-payload/aishell-preinstall.mjs" "$guard_profile" \
+        >"$CRED_GUARD_LOG" 2>&1; then
+      cat "$CRED_GUARD_LOG" >&2
+      rm -f "$CRED_GUARD_LOG"
+      echo "aishell: preinstall guard failed — see messages above" >&2
+      exit 1
+    fi
+    rm -f "$CRED_GUARD_LOG"
+  elif [ "$is_acp_invocation" = 1 ]; then
     ELECTRON_RUN_AS_NODE=1 "$binary" --expose-internals \
       "$resources/aishell-payload/aishell-preinstall.mjs" "$guard_profile" 1>&2 \
       || { echo "aishell: preinstall guard failed — see messages above" >&2; exit 1; }
@@ -875,6 +906,21 @@ DEEPLINK_ENTRY
     done
   fi
   exit 0
+fi
+
+# Credentials CLI (formless-profile credential entry): the `credentials`
+# subcommand never reaches the official CLI below — the official one has no
+# such surface, and its credential form is browser code that structurally
+# cannot exist where this command matters (acp/sdk stdio profiles, CI
+# pipes). The script imports the store/verify implementation from the
+# guarded web profile's node_modules, so the guard above MUST have completed
+# first; it did (this branch sits after it). Secrets travel only through
+# this process's stdin — argv beyond the subcommand is a usage error inside
+# the script, so a `--ak=...` attempt never reaches any consumer. Exit
+# codes pass straight through (set: 0/2/3/4/6, status: 0, clear: 0/6).
+if [ "${1-}" = "credentials" ]; then
+  ELECTRON_RUN_AS_NODE=1 exec "$binary" --expose-internals \
+    "$resources/aishell-cli/aishell-credentials-cli.mjs" "$@"
 fi
 
 # Port collision avoidance (plan §8 coexistence, found on a real arm64

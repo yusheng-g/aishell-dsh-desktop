@@ -184,6 +184,25 @@ written):
   (e.g. D15's locale.ts 8006e14bca) — a mismatch is the fast tell that
   the shape is wrong before any apply run.
 
+### Hand-editing a patch file: recount the hunk headers or the edit silently becomes a false skip (2026-11-17)
+
+Appending lines to a hunk body by hand WITHOUT updating the
+`@@ -a,n +b,m @@` header counts makes `git apply` fail with "corrupt
+patch at line N" — and apply.sh's forward-check then reads that failure
+as "already applied" on an existing worktree, silently shipping the OLD
+hunks (the v39 false-skip class, hit live: a hand-appended 6-line
+extraResources entry kept its `+165,24` header while the body grew to 30
+new-side lines). The release check's patch-stamp item catches it only
+AFTER an apply, so the recount is an edit-time duty:
+
+- After ANY hand edit to `builder/dset/*.patch`, audit every hunk header:
+  old-side count = context + deleted lines; new-side count = context +
+  added lines. A ten-line counting script (per-hunk body walk vs header)
+  settles it; run before commit.
+- Fast tell in the field: "skipped <that-patch> (already applied)" on a
+  PRISTINE reset worktree means the patch is corrupt, not applied —
+  investigate the patch file, never trust the skip.
+
 ## 6. Tests required for any D-patch change
 
 - Fresh-apply audit (§3 row 2) + idempotent rerun.

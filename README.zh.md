@@ -187,6 +187,7 @@ Windows 经 NSIS 写入用户 PATH,macOS 经 install.sh 符号链(`/usr/local/bi
 ```bash
 aishell web                 # 启动 web profile:本地起网页 UI 服务
 aishell acp                 # 启动 ACP stdio 服务(供编辑器/IDE 智能体集成;Linux)
+aishell credentials status  # 查看已存的华为云凭据(另有 set/clear)
 aishell --version           # 打印发行版版本号
 aishell plugin --profile web add <包名>   # 官方 plugin 子命令(转发给 pnpm)
 ```
@@ -254,6 +255,33 @@ aishell web --no-open --host 10.0.0.7 --port 8080 \
 ```
 
 同样的这组参数也服务于下面描述的 proxy-auth 场景。
+
+### 服务器上的华为云凭据(无表单环境)
+
+凭据表单渲染在网页版输入区里——凡是浏览器页面不存在的地方
+(`aishell acp`、`aishell --profile sdk`、CI 流水线),结构上就没有表单
+可填。`aishell credentials` 命令就是这些"无表单环境"的凭据入口,写入
+的凭据库与表单完全同一个:
+
+```bash
+aishell credentials set       # 终端上交互式逐项输入
+aishell credentials status    # 查询已配置/未配置及所属账号
+aishell credentials clear     # 移除已存的华为云凭据
+```
+
+`set` 先把密钥对送华为云 IAM 验证,通过后才落盘——输错或密钥已被
+吊销会被直接拒绝,不会影响机器上已存的可用凭据。无法交互输入的
+环境(CI)用管道喂入:第 1 行 Access Key,第 2 行 Secret Key,
+第 3 行可选的 SecurityToken:
+
+```bash
+printf '%s\n%s' "$CI_ACCESS_KEY" "$CI_SECRET_KEY" | aishell credentials set
+```
+
+密钥**只经 stdin 进入**——绝不作为命令行参数(`ps` 和 `/proc` 会把
+命令行暴露给同机所有用户),输入不回显,`status` 也从不打印密钥。
+若 IAM 网络不可达,`set` 报告网络故障并什么也不写——绝不把可用凭据
+说成无效。
 
 ### 代理环境(可选)
 

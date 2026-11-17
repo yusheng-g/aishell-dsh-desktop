@@ -491,7 +491,32 @@ function injectPayload(args, appDir) {
   cpSync(payloadSrc, payloadDst, { recursive: true })
   record(`  payload: ${readdirSync(payloadDst).length} files -> resources/aishell-payload/`)
   injectCliLauncher(args, appDir)
+  injectCliTools(args, appDir)
   injectUpdateIdentity(args, appDir)
+}
+
+/**
+ * Ship the first-party CLI tools (resources/aishell-cli/) — currently the
+ * credential CLI (`aishell credentials set|status|clear`), the formless-
+ * profile entry to the credential store the browser form also writes. The
+ * script imports the store/verify modules from the guarded web profile's
+ * node_modules at RUNTIME, so the artifact only needs to carry the script
+ * itself; the launcher's credentials branch spawns it in Node mode beside
+ * the payload (the same invocation shape as the preinstaller/updater).
+ */
+function injectCliTools(args, appDir) {
+  // Sealed targets (win-x64, mac-*) had the script sealed pre-chain
+  // (injectUpdatePreChain + the D13 extraResources aishell-cli-src entry);
+  // Linux injects post-build because --dir leaves linux-unpacked/ writable.
+  if (isSealedTarget(args.target)) {
+    record(`[5/5] post-build: (${args.target} cli-tools sealed pre-chain — skipping post-inject)`)
+    return
+  }
+  const dstDir = join(appDir, 'resources', 'aishell-cli')
+  rmSync(dstDir, { recursive: true, force: true })
+  mkdirSync(dstDir, { recursive: true })
+  cpSync(join(HERE, 'cli-tools', 'aishell-credentials-cli.mjs'), join(dstDir, 'aishell-credentials-cli.mjs'))
+  record(`  cli-tools: resources/aishell-cli/aishell-credentials-cli.mjs (credentials CLI)`)
 }
 
 /**
@@ -593,6 +618,16 @@ function injectUpdatePreChain(args) {
   // beside aishell-update.mjs; aishell.cmd's %UPGRADE% path resolves to it.
   cpSync(join(HERE, 'update', 'aishell-upgrade.mjs'), join(updateDir, 'aishell-upgrade.mjs'))
   record(`  update (pre-chain): aishell-version + aishell-update-src staged for the seal`)
+  // Credentials CLI (formless-profile credential entry): rides the same
+  // pre-pack seal as the payload/updater — the D13 extraResources entry
+  // `from: aishell-cli-src, to: 'aishell-cli'` copies it into the sealed
+  // artifact (.exe NSIS / .dmg hdiutil). Linux keeps the post-build inject
+  // (the unpacked directory stays writable).
+  const cliDir = join(targetRoot, 'aishell-cli-src')
+  rmSync(cliDir, { recursive: true, force: true })
+  mkdirSync(cliDir, { recursive: true })
+  cpSync(join(HERE, 'cli-tools', 'aishell-credentials-cli.mjs'), join(cliDir, 'aishell-credentials-cli.mjs'))
+  record(`  cli-tools (pre-chain): aishell-cli-src staged for the seal (credentials CLI)`)
 }
 
 /**

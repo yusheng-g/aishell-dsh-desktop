@@ -212,6 +212,7 @@ menu chain performs the same download, verify, and replace).
 ```bash
 aishell web                 # boot the web profile: serves the web UI locally
 aishell acp                 # serve the ACP stdio API (for editor/IDE agent integrations; Linux)
+aishell credentials status  # check the stored Huawei Cloud credentials (set/clear too)
 aishell --version           # print the distribution version
 aishell plugin --profile web add <pkg>   # official plugin subcommand (forwarded to pnpm)
 ```
@@ -287,6 +288,35 @@ aishell web --no-open --host 10.0.0.7 --port 8080 \
 ```
 
 The same flags serve the proxy-auth scenario described next.
+
+### Huawei Cloud credentials on a server (no browser form)
+
+The credential form lives in the web UI's composer — wherever no browser
+page exists (`aishell acp`, `aishell --profile sdk`, a CI pipeline), there
+is structurally no form to fill. The `aishell credentials` command is the
+formless entry into the same credential store the form writes:
+
+```bash
+aishell credentials set       # interactive prompts on a terminal
+aishell credentials status    # configured/unconfigured + which account
+aishell credentials clear     # remove the stored Huawei Cloud credentials
+```
+
+`set` verifies the pair against Huawei Cloud IAM before storing it, so a
+typo or a revoked key is refused and never disturbs credentials already
+stored. On a machine where no terminal interaction is possible (CI), pipe
+the values in — line 1 Access Key, line 2 Secret Key, line 3 the optional
+SecurityToken:
+
+```bash
+printf '%s\n%s' "$CI_ACCESS_KEY" "$CI_SECRET_KEY" | aishell credentials set
+```
+
+Secrets are accepted **only via stdin** — never as command arguments
+(`ps` and `/proc` expose the command line to every user on the machine),
+never echoed, and never printed back by `status`. If IAM cannot be
+reached, `set` reports a network failure and stores nothing — it never
+reports working credentials as invalid.
 
 ### Proxy environments (optional)
 
