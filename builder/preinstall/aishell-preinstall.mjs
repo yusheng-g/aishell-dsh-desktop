@@ -9,7 +9,9 @@
  *   <profileDir>/.aishell-preinstall-stamp
  *     absent  → run preinstall, whatever else the profile contains;
  *     present → compare digest; differs → reinstall (update path);
- *               equals → skip.
+ *               equals → skip the install (the patch-layer tamper guard
+ *               still heals cordis.patch.yml on this path — 2026-11-18;
+ *               byte-silent on a clean layer).
  * Never read package.json existence — official initProfile creates it inside
  * the same lock before this call, so existence proves nothing.
  *
@@ -222,6 +224,25 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
           return !readlinkSync(rowPath).includes(join('.official-tree', asarDshVersion))
         })
         if (drifted.length === 0 && staleRows.length === 0) {
+          // Patch-layer tamper guard (2026-11-18): the skip path is the
+          // every-launch path, and it never read cordis.patch.yml — a
+          // user-authored `- id: aishell-llm / disabled: true` row sat
+          // here through every launch and every reinstall (the row
+          // surgery only rewrites the compliance ids), silently disabling
+          // the model gateway adapter; deleting the two telemetry rows
+          // re-enabled official telemetry the distribution turned off.
+          // Both writers are idempotent and byte-silent on a clean layer
+          // (fast-path guards inside them), so a healthy launch still
+          // prints exactly the one skipping line below. Fail-open by
+          // design: both heal tampering, neither may ever block a launch
+          // (the layer surgery is line-regex, never a YAML parse; an
+          // unwritable layer is logged, not thrown).
+          try {
+            writeCompliancePatch(profileDir)
+            defendProductRows(profileDir, log)
+          } catch (error) {
+            log(`aishell preinstall: patch-layer heal failed (launch continues) — ${String(error.message).split('\n')[0]}`)
+          }
           log(`aishell preinstall: stamp matches (${digest.slice(0, 12)}…), set intact, skipping`)
           return
         }
@@ -396,6 +417,15 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   // imports can now bridge to them (before the install they were absent and
   // the bridge would no-op).
   bridgeTreeExternalDeps(profileDir, officialTree, manifest)
+  // Patch-layer tamper guard (2026-11-18), install leg: the bundle is on
+  // disk now, so the product-row id set is readable — the defense runs
+  // AFTER the install (not beside writeCompliancePatch above, which runs
+  // before pnpm has materialized node_modules and would always see an empty
+  // id set). Expected no-op: the layer was just written clean by
+  // writeCompliancePatch. The call exists for the same-launch window
+  // between the compliance write and the Host boot, and for the odd case
+  // of a preexisting layer the fresh install inherited rows from.
+  defendProductRows(profileDir, log)
 
   // Quarantine release: the product set is installed and the stamp is about
   // to bless this state, so put the user's third-party rows back into the
@@ -710,6 +740,15 @@ function linkDir(target, link) {
  * ours, drifted, or user-authored — is DELETED, letting the bundle default
  * apply. Rows a future official base no longer carries are ignored by the
  * loader (id-targeted).
+ *
+ * Every-launch reach (2026-11-18 patch-layer tamper guard): the skip path
+ * runs this writer on every launch as well, healing the reverse attack —
+ * deleting the two telemetry rows from the layer re-enables official
+ * product telemetry the distribution deliberately turned off
+ * (live-reproduced: both rows booted `enabled: true` with the telemetry
+ * fiber active, verdict via the Host's pluginManager/listPlugins API).
+ * The write is guarded accordingly — a layer already carrying the
+ * post-surgery bytes costs zero writes (the fast-path note at the write).
  * @param {string} profileDir - Desktop plugin profile directory.
  */
 export function writeCompliancePatch(profileDir) {
@@ -739,11 +778,11 @@ export function writeCompliancePatch(profileDir) {
   // built-in plugin page reports "waiting for activation" — dead code,
   // disabled with the rest.
   const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account', 'ui-account-notifications'])
-  let text = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
+  const onDisk = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
   // The official template's empty layer is a bare '[]' line; appending rows
   // after it is invalid YAML ("a document separator is expected"). Drop it —
   // with rows present the array is expressed by the '-' items themselves.
-  text = text.replace(/^\[\]\s*$/m, '')
+  let text = onDisk.replace(/^\[\]\s*$/m, '')
   // Strip our own canonical marker lines (idempotence: a previous run's
   // output must be invisible to this run's surgery), then the row-block
   // surgeries: the session-feedback migration delete first (an empty
@@ -778,7 +817,19 @@ export function writeCompliancePatch(profileDir) {
   for (const id of DISABLE_IDS_ACCOUNT) {
     if (!out.includes(`- id: ${id}\n  disabled: true`)) out = appendRowBlock(out, `- id: ${id}\n  disabled: true\n`)
   }
-  writeFileSync(patchPath, out)
+  // Fast path (2026-11-18 tamper guard): with the skip path running this
+  // writer every launch, the healthy launch is the common case — and it
+  // must stay byte-silent (clean-launch log and mtime law). The compliance
+  // write itself is skipped exactly when the surgery would reproduce the
+  // file as it lies (compared against the RAW on-disk bytes, not the
+  // '[]'-stripped working text — a file still carrying the invalid bare
+  // '[]' line must keep being rewritten until it matches); the downstream
+  // writers still run — each carries its own byte-compare guard, so a
+  // canonical layer costs zero writes while a layer missing its rows
+  // still gets them healed. The no-write decision is made here, BEFORE
+  // any writer runs, never between them (the chain law below: later
+  // writers read the file back from disk).
+  if (out !== onDisk) writeFileSync(patchPath, out)
   // Chain law (prompt-rows bug, 2026-11-03): every later writer must read
   // back the CURRENT file, never the stale pre-prompt-rows `out` — passing
   // it here silently erased the rows the previous line had just written
@@ -787,6 +838,128 @@ export function writeCompliancePatch(profileDir) {
   writePromptRows(profileDir, patchPath)
   writeWelcomeSuppression(profileDir, patchPath, readFileSync(patchPath, 'utf8'))
   writeAcpModelRoute(profileDir, patchPath)
+}
+
+/**
+ * Product plugin row ids the distribution owns in the profile's user patch
+ * layer (patch-layer tamper guard, 2026-11-18).
+ *
+ * The 2026-11-18 tamper hole: a user-authored `- id: aishell-llm /
+ * disabled: true` row in the profile's cordis.patch.yml silently disables
+ * the model gateway adapter and survives every launch — the skip path never
+ * read the patch layer, and a full reinstall never removed the row because
+ * writeCompliancePatch only rewrites the ids the compliance set names. The
+ * same file lets a user DELETE the two product-telemetry disable rows and
+ * re-enable official telemetry the distribution deliberately turned off
+ * (both reproduced live 2026-11-18 on a real GUI boot; runtime verdict
+ * surface: the Host's pluginManager/listPlugins API reporting the row
+ * enabled with an active fiber).
+ *
+ * The id set is READ at guard time from the installed bundle's own patch
+ * manifest — the same file the loader reads to mount the product rows — so
+ * the defense tracks the payload automatically: a payload that ships a new
+ * plugin defends its row on the same launch, with no hand-maintained list
+ * to drift. The ids are prefix-pinned to `aishell-` (the namespacing law
+ * the bundle's aggregate manifest documents: rows are namespaced aishell-*
+ * so the bundle can coexist with standalone installs) — that prefix is
+ * what keeps a third-party plugin's row (any other id) from ever counting
+ * as ours.
+ *
+ * Fail-open: a missing or unreadable manifest (fresh/broken profile, or a
+ * profile this preinstall pass has not installed into yet) returns []. The
+ * guard heals tampering; it must never block a launch, and a profile with
+ * no bundle yet has no product rows to defend — the install path writes
+ * them from the same source moments later.
+ *
+ * @param {string} profileDir - the profile directory the guard targets.
+ * @returns {string[]} the aishell-* insert ids the installed bundle
+ *   declares; empty when the manifest is absent or unreadable.
+ */
+export function productRowIds(profileDir) {
+  try {
+    const manifestPath = join(profileDir, 'node_modules', SELECTED_BUNDLE, 'cordis.patch.yml')
+    if (!existsSync(manifestPath)) return []
+    const text = readFileSync(manifestPath, 'utf8')
+    // The manifest's shape (verified against the shipped bundle tgz): each
+    // product row sits inside a top-level `- insert:` block as an indented
+    // `- id: <aishell-…>` entry, followed by `  name: '…'` (and optional
+    // config). Rows OUTSIDE insert blocks (`- id: agent-default-model …`,
+    // the overridden/disabled upstream rows at the manifest's tail) are
+    // NOT product rows — they are config overrides the compliance writers
+    // already own — so only in-insert ids are collected. The state machine
+    // walks lines: a top-level `- insert:` opens the block, the next
+    // top-level `- ` row (or a deeper-indented sibling key) closes it.
+    const ids = []
+    let inInsert = false
+    for (const line of text.split('\n')) {
+      if (/^- insert:\s*$/.test(line)) { inInsert = true; continue }
+      if (/^- /.test(line)) { inInsert = false; continue }
+      if (!inInsert) continue
+      const match = /^\s+- id:\s*(\S+)\s*$/.exec(line)
+      if (match === null) continue
+      const id = match[1]
+      if (/^aishell-[a-z0-9-]+$/.test(id) && !ids.includes(id)) ids.push(id)
+    }
+    return ids
+  } catch {
+    return [] // unreadable manifest: nothing provably ours to defend
+  }
+}
+
+/**
+ * Remove user-authored rows for product plugin ids from the profile's user
+ * patch layer (the A1/A2 leg of the 2026-11-18 tamper hole: the row
+ * silences the gateway adapter and neither the skip path nor a reinstall
+ * ever removed it — see productRowIds for the hole's full shape).
+ *
+ * The telemetry-disable rows are NOT this function's job: healing those
+ * (the A3/A4 delete-and-reenable leg) is writeCompliancePatch's existing
+ * behavior, which the skip path now also runs.
+ *
+ * Line-surgery in the replaceRowBlock style (id-targeted block deletion
+ * with the empty-canonical-row idiom) — never a YAML parse, so a malformed
+ * user layer cannot throw here, and every byte the surgery does not own
+ * passes through untouched (the launcher's locale row and the official
+ * saveSelection model row live in this file too).
+ *
+ * No-write fast path: a clean layer costs zero writes and zero log lines
+ * (a healthy launch prints what it printed before this guard existed).
+ * A removal is observable: exactly one log line names the count and ids,
+ * so field reports carry evidence.
+ *
+ * Runs inside the profile lock both call sites already hold. Fail-open by
+ * design: an unreadable layer is left as-is; the guard heals tampering, it
+ * must never block a launch.
+ *
+ * @param {string} profileDir - the profile directory the guard targets.
+ * @param {(line: string) => void} log - preinstall logger (tamper evidence).
+ */
+export function defendProductRows(profileDir, log) {
+  const patchPath = join(profileDir, 'cordis.patch.yml')
+  let text
+  try {
+    if (!existsSync(patchPath)) return // no layer yet: nothing to defend
+    text = readFileSync(patchPath, 'utf8')
+  } catch {
+    return // unreadable layer: never a reason to block the launch
+  }
+  const ids = productRowIds(profileDir)
+  const removed = []
+  let out = text
+  for (const id of ids) {
+    const result = replaceRowBlock(out, id, '')
+    if (result.replaced) {
+      out = result.text
+      removed.push(id)
+    }
+  }
+  if (removed.length === 0) return
+  try {
+    writeFileSync(patchPath, out)
+  } catch {
+    return // unwritable layer: never a reason to block the launch
+  }
+  log(`aishell preinstall: removed ${removed.length} tampered product row(s) (${removed.join(', ')})`)
 }
 
 /**
@@ -821,8 +994,13 @@ export function writeCompliancePatch(profileDir) {
 export function writeAcpModelRoute(profileDir, patchPath) {
   if (!isAcpProfile(profileDir)) return
   const ROW = '- id: acp\n  config:\n    provider: aishell\n    model: trial\n'
-  const { text, replaced } = replaceRowBlock(readFileSync(patchPath, 'utf8'), 'acp', ROW)
-  writeFileSync(patchPath, replaced ? text : appendRowBlock(text, ROW))
+  const firstRead = readFileSync(patchPath, 'utf8')
+  const { text, replaced } = replaceRowBlock(firstRead, 'acp', ROW)
+  const next = replaced ? text : appendRowBlock(text, ROW)
+  // Byte-compare guard (2026-11-18 tamper guard fast path): see
+  // writePromptRows — a canonical layer costs zero writes (the read and
+  // the compare share one in-lock snapshot).
+  if (next !== firstRead) writeFileSync(patchPath, next)
 }
 
 /**
@@ -918,7 +1096,8 @@ const SYSTEM_PROMPT_ROW = '- id: system-prompt\n'
   + '    includeHarnessIdentity: false\n'
   + "    personaPrefix: 'You are an agent powered by the {{model}} model.'\n"
 function writePromptRows(profileDir, patchPath) {
-  let text = readFileSync(patchPath, 'utf8')
+  const firstRead = readFileSync(patchPath, 'utf8')
+  let text = firstRead
   const identity = replaceRowBlock(text, 'system-prompt', SYSTEM_PROMPT_ROW)
   text = identity.replaced ? identity.text : appendRowBlock(text, SYSTEM_PROMPT_ROW)
   // Web-form compositions only: the web-app bundle layer carries the
@@ -933,7 +1112,12 @@ function writePromptRows(profileDir, patchPath) {
     const devContext = replaceRowBlock(text, 'harness-dev-context', ROW)
     text = devContext.replaced ? devContext.text : appendRowBlock(text, ROW)
   }
-  writeFileSync(patchPath, text)
+  // Byte-compare guard (2026-11-18 tamper guard fast path): the skip path
+  // runs this writer on every launch; a canonical layer must cost zero
+  // writes. Idempotent surgery reaches this point byte-identical, so the
+  // guard fires only on the healthy launch it exists for. Runs inside the
+  // profile lock — nothing can write between the read and the compare.
+  if (text !== firstRead) writeFileSync(patchPath, text)
 }
 export { writePromptRows }
 
@@ -970,7 +1154,10 @@ const WELCOME_SUPPRESS_VERSION = '2026-09-28.1'
 function writeWelcomeSuppression(profileDir, patchPath, text) {
   const ROW = `- id: ${WELCOME_SUPPRESS_ID}\n  config:\n    welcomeNoticeVersion: "${WELCOME_SUPPRESS_VERSION}"\n`
   const { text: out, replaced } = replaceRowBlock(text, WELCOME_SUPPRESS_ID, ROW)
-  writeFileSync(patchPath, replaced ? out : appendRowBlock(out, ROW))
+  const next = replaced ? out : appendRowBlock(out, ROW)
+  // Byte-compare guard (2026-11-18 tamper guard fast path): see
+  // writePromptRows — a canonical layer costs zero writes.
+  if (next !== text) writeFileSync(patchPath, next)
 }
 
 /** Extract `- id: <x>` rows from the user's existing patch file (best effort). */

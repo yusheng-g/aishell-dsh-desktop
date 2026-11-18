@@ -1189,6 +1189,198 @@ fi
 # fired, so this block needs its own exit check covering both branches.
 [ "$FAIL" = 0 ] || exit 1
 
+# ---- 5b tamper-guard: patch-layer attacks heal on the skip path ----
+# (patch-layer tamper guard, 2026-11-18; research/tamper-evidence.md) The
+# profile's cordis.patch.yml is the base's USER-customization file — the
+# distribution writes its rows into it as a guest and must defend them on
+# EVERY launch. Two live-reproduced attacks close here:
+#   A1/A2  a user-authored `- id: aishell-llm / disabled: true` row silently
+#          kills the model-gateway adapter (the GUI stays healthy-looking);
+#   A3/A4  deleting the two product-telemetry disable rows re-enables the
+#          official telemetry the distribution turned off (both rows booted
+#          `enabled: true`, telemetry fiber active — Host-API verdict).
+# The preinstall guard now runs writeCompliancePatch + defendProductRows on
+# the stamp-matching skip path; this leg proves the heal on a REAL relaunch:
+# attack the file by hand, relaunch, assert the guard log names the removal
+# on the SKIP path (no reinstall churn), the layer bytes came back, the
+# locale canary row survived byte-for-byte, and the Host's own
+# pluginManager/listPlugins reports the rows back at their distribution
+# state. §5 ended with the app stopped, so this leg launches its own.
+if [ -f "$PROFILE/package.json" ] && [ -f "$PROFILE/cordis.patch.yml" ]; then
+  # The attack, V-drift style: one python heredoc rewrites the layer. The
+  # block-deletion boundary (from '- id: <id>' through the next top-level
+  # '- ' row or EOF) mirrors the guard's own replaceRowBlock semantics, so
+  # the probe deletes exactly the block the guard would heal.
+  python3 - "$PROFILE/cordis.patch.yml" <<'PYTAMPER'
+import sys
+p = sys.argv[1]
+text = open(p).read()
+attack = '- id: aishell-llm\n  disabled: true\n'
+# A REAL user-shaped row (the launcher's own locale preference is this id's
+# writer in the field): the heal must never touch foreign rows.
+canary = '- id: locale\n  config:\n    preference: zh\n'
+if not text.endswith('\n'):
+    text += '\n'
+text += attack + canary
+def delete_row(text, row_id):
+    lines = text.split('\n')
+    out, i = [], 0
+    while i < len(lines):
+        if lines[i].strip() == f'- id: {row_id}':
+            i += 1
+            while i < len(lines) and not lines[i].startswith('- '):
+                i += 1
+            continue
+        out.append(lines[i])
+        i += 1
+    return '\n'.join(out)
+for rid in ('desktop-product-telemetry', 'product-analytics'):
+    text = delete_row(text, rid)
+open(p, 'w').write(text)
+PYTAMPER
+
+  launch
+  deadline=$((SECONDS + 180))
+  until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
+    if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "tamper-guard: app exited before Host ready"; break; fi
+    [ $SECONDS -ge $deadline ] && { bad "tamper-guard: Host not ready within 180s"; break; }
+    sleep 3
+  done
+  if grep -q 'aishell web: http' "$LOG" 2>/dev/null; then
+    # (a) the guard's own evidence: the removal line, the skip line, and NO
+    # reinstall churn (a heal that costs a full reinstall is not the heal
+    # this task shipped — the hole was that the skip path did nothing).
+    if grep -q 'removed [0-9]\+ tampered product row' "$LOG" 2>/dev/null; then
+      ok "tamper-guard: removal logged ($(grep -m1 -o 'removed [0-9]* tampered product row(s) ([^)]*)' "$LOG"))"
+    else
+      bad "tamper-guard: removal log line missing (see preinstall lines in $LOG)"
+    fi
+    if grep -q 'set intact, skipping' "$LOG" 2>/dev/null; then
+      ok "tamper-guard: heal ran on the skip path (stamp intact, no reinstall)"
+    else
+      bad "tamper-guard: skip line missing — the heal may have gone through a reinstall (see $LOG)"
+    fi
+    if grep -q 'reinstalling' "$LOG" 2>/dev/null; then
+      bad "tamper-guard: reinstall churn present (skip-path heal expected, see $LOG)"
+    else
+      ok "tamper-guard: no reinstall churn"
+    fi
+
+    # (b) layer bytes: attack row gone, telemetry rows back in canonical
+    # disable shape, canary row byte-intact.
+    PATCH="$PROFILE/cordis.patch.yml"
+    if [ "$(grep -c -- '- id: aishell-llm' "$PATCH" 2>/dev/null)" = "0" ]; then
+      ok "tamper-guard: attack row removed from the patch layer"
+    else
+      bad "tamper-guard: attack row still in the patch layer (see $PATCH)"
+    fi
+    for row in desktop-product-telemetry product-analytics; do
+      if grep -q -- "- id: $row" "$PATCH" 2>/dev/null \
+        && grep -A1 -- "- id: $row" "$PATCH" | grep -q 'disabled: true'; then
+        ok "tamper-guard: $row disable restored"
+      else
+        bad "tamper-guard: $row not back as disabled (see $PATCH)"
+      fi
+    done
+    if grep -q 'id: locale' "$PATCH" 2>/dev/null && grep -A2 'id: locale' "$PATCH" | grep -q 'preference: zh'; then
+      ok "tamper-guard: locale canary row survived"
+    else
+      bad "tamper-guard: locale canary row eaten by the heal (see $PATCH)"
+    fi
+
+    # (c) the authoritative runtime verdict, the way the research session
+    # took it: token → cookie jar → listPlugins RPC → python parse. A row
+    # deleted at the file level must be back in the LOADER too, and the
+    # telemetry rows must read enabled=false (the reverse attack's
+    # end-state was enabled:true + fiber active — the exact regression
+    # this assertion pins). session-telemetry-otel is NOT in the assert
+    # set: the distribution ships session feedback ON (D4 retired), so its
+    # enabled:true is the expected state, deliberately unasserted here.
+    TG_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$LOG" || true)"
+    # Offline mode: the app runs inside its own network namespace, so the
+    # RPC verdict is unreachable by design (same mode limit as the
+    # internalize wire checks): the file-level heal is already asserted by
+    # (b), the runtime verdict re-runs on the online pass. Skipping here is
+    # a mode limit, not a pass.
+    if [ "$OFFLINE" = 1 ]; then
+      note "tamper-guard: RPC verdict skipped in offline mode (netns isolation)"
+    elif [ -n "$TG_URL" ]; then
+      TG_API="$(printf '%s\n' "$TG_URL" | sed 's|^aishell web: http://||; s|/.*||; s|?.*||')"
+      TG_TOKEN="$(printf '%s\n' "$TG_URL" | sed 's|.*/?token=||')"
+      TG_JAR="$(mktemp /tmp/aishell-verify-tg-XXXXXX)"
+      curl -sS -c "$TG_JAR" "http://$TG_API/?token=$TG_TOKEN" -o /dev/null 2>/dev/null
+      # stdin-pipe law (the 128KB env-var trap, see internalize): the RPC
+      # answer is ~270KB of JSON; python reads it from the pipe, the
+      # verdict travels back as one small print.
+      TG_VERDICT="$(curl -sS -b "$TG_JAR" -X POST "http://$TG_API/api/pluginManager/listPlugins" \
+        -H 'content-type: application/json' \
+        -d '{"type":"client-request","rpcId":"tg1","method":"pluginManager/listPlugins","payload":{"args":{}}}' 2>/dev/null \
+        | python3 -c "
+import json, sys
+try:
+    entries = json.load(sys.stdin)['result']['value']
+except Exception as error:
+    print(f'parse-error: {type(error).__name__}: {error}')
+    sys.exit(0)
+want = {'include:aishell-llm': None,
+        'include:desktop-product-telemetry': None,
+        'include:product-analytics': None}
+for entry in entries:
+    eid = entry.get('entryId')
+    if eid in want:
+        want[eid] = (entry.get('enabled'), entry.get('fiberPhase'))
+parts = []
+for eid, state in want.items():
+    parts.append(f'{eid}: {state}')
+print(' | '.join(parts))
+" 2>/dev/null || echo 'parse-error: rpc')"
+      # aishell-llm: enabled true AND fiberPhase non-null (active again).
+      if printf '%s' "$TG_VERDICT" | grep -q 'include:aishell-llm: (True, [^)]' \
+        && ! printf '%s' "$TG_VERDICT" | grep -q 'include:aishell-llm: (True, None)'; then
+        ok "tamper-guard: Host reports aishell-llm enabled with a live fiber ($(printf '%s' "$TG_VERDICT" | grep -o 'include:aishell-llm: ([^)]*)'))"
+      else
+        bad "tamper-guard: Host verdict wrong for aishell-llm ($TG_VERDICT)"
+      fi
+      # Telemetry rows: enabled false (fiberPhase follows as null).
+      for row in include:desktop-product-telemetry include:product-analytics; do
+        if printf '%s' "$TG_VERDICT" | grep -q "$row: (False, "; then
+          ok "tamper-guard: Host reports $row disabled"
+        else
+          bad "tamper-guard: Host verdict wrong for $row ($TG_VERDICT)"
+        fi
+      done
+      rm -f "$TG_JAR"
+    else
+      bad "tamper-guard: no web URL in log — RPC verdict not taken"
+    fi
+
+    # (d) AC4 log law: relaunch once more with NOTHING tampered — the
+    # guard must be byte-silent (no removal line on a clean launch; the
+    # healthy-launch log contract is the whole point of the fast path).
+    stop; unset VERIFY_APP_PID
+    launch
+    deadline=$((SECONDS + 180))
+    until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
+      if ! kill -0 "$VERIFY_APP_PID" 2>/dev/null; then bad "tamper-guard: app exited before Host ready (clean relaunch)"; break; fi
+      [ $SECONDS -ge $deadline ] && { bad "tamper-guard: Host not ready within 180s (clean relaunch)"; break; }
+      sleep 3
+    done
+    if grep -q 'aishell web: http' "$LOG" 2>/dev/null; then
+      if grep -q 'removed [0-9]\+ tampered product row' "$LOG" 2>/dev/null; then
+        bad "tamper-guard: clean relaunch logged a removal (fast-path silence broken, see $LOG)"
+      else
+        ok "tamper-guard: clean relaunch silent (no removal line — AC4)"
+      fi
+    fi
+    stop; unset VERIFY_APP_PID
+  else
+    bad "tamper-guard: relaunch after attack never became ready (see $LOG)"
+  fi
+else
+  bad "tamper-guard: profile manifest or patch layer absent — check not run"
+fi
+[ "$FAIL" = 0 ] || exit 1
+
 # ---- 7 close-quits (D17): Linux window close exits the whole app ----
 # The official close handler hides the window and keeps every process alive
 # (tray/background-notice return channels are win32-only); D17 routes Linux
