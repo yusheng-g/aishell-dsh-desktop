@@ -155,8 +155,9 @@ docs/                 # 设计文档
 
 ```bash
 # 一键安装(从 OBS latest 通道下载,解包前校验 sha256,配置 aishell 命令与
-# 应用菜单项;装完不自动启动——打印用法即还终端;升级时检测到正在运行的
-# 实例会先询问):
+# 应用菜单项,装完启动应用:curl 管道形态直接拉起;交互运行会问一句
+# "Start AI Shell now?",回车即启动;无桌面的服务器打印网页版用法指引、
+# 不启动任何东西;升级时检测到正在运行的实例会先询问):
 curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/install.sh | bash
 
 # 一键卸载(移除应用、启动器、菜单项与 PATH 配置;删除 ~/.aishell 用户数据需

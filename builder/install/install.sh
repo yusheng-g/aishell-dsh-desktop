@@ -671,7 +671,14 @@ if [ "${AISHELL_NO_START:-}" = 1 ]; then
 elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
   if [ -t 0 ]; then
     printf 'Start AI Shell now? [Y/n] '
-    read -r answer || answer=""
+    # `|| true`, NOT `|| answer=""`: on EOF bash's read FAILS but has
+    # already written any partial input into the variable — a user who
+    # typed "n" then pressed Ctrl-D (no Enter) would have the refusal
+    # wiped by the reset and fall into the default-start branch. With
+    # `|| true` the partial "n" survives and the skip branch wins;
+    # a bare EOF (no input) leaves the pre-set "" → default start.
+    answer=""
+    read -r answer || true
     case "$answer" in
       n|N|no|NO) start_now="" ;;
       *) start_now=1 ;;
@@ -682,7 +689,12 @@ elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
 fi
 if [ -n "$start_now" ]; then
   echo "Starting AI Shell — the window opens in a moment (first launch runs the plugin preinstall)…"
-  nohup "$DESKTOP_EXEC" --no-sandbox </dev/null >>"$INSTALL_DIR/first-launch.log" 2>&1 &
+  # env -u: the spawned app must match a MENU launch, not inherit this
+  # script's one-shot variables — AISHELL_CHANNEL/AISHELL_BUCKET_BASE are
+  # install-time pins (a pinned-channel install would otherwise hijack the
+  # app's own update checks to that channel forever).
+  nohup env -u AISHELL_CHANNEL -u AISHELL_BUCKET_BASE -u AISHELL_NO_START \
+    "$DESKTOP_EXEC" --no-sandbox </dev/null >>"$INSTALL_DIR/first-launch.log" 2>&1 &
 elif [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
   echo "No graphical session detected — not starting the desktop app (run 'aishell web' to serve the UI instead)."
 else

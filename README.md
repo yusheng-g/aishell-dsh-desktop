@@ -173,8 +173,10 @@ rebuild. Each patch dies independently when upstream absorbs its capability.
 ```bash
 # One-line install (downloads from the OBS latest channel, verifies the
 # checksum before unpacking, sets up the aishell command and the
-# applications-menu entry; nothing is auto-launched — the install prints
-# the usage entries and returns your prompt; asks before closing an
+# applications-menu entry, then starts the app: under the curl pipe it
+# launches directly; run interactively it asks "Start AI Shell now?"
+# and Enter starts it; a headless server prints the web-form guidance
+# instead and starts nothing; asks before closing an
 # already-running instance when UPGRADING):
 curl -fsSL https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg/install.sh | bash
 
