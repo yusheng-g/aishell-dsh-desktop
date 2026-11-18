@@ -30,15 +30,16 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.35 line (team/main @ f0beb64, 2026-11-18): ALL twelve
-packages are registry tarballs, sha1-verified against `npm view dist.shasum`
-per package on registry.npmjs.org (the tgz provenance law). Three lines over
+Current pin — the 0.0.35 line (team/main @ f0beb64, 2026-11-18): THIRTEEN
+registry tarballs, sha1-verified against `npm view dist.shasum` per package
+on registry.npmjs.org (the tgz provenance law). New package: aishell-dsh-audit
+(97523b2) records non-conversational actions to an audit trail — the set grew
+from twelve to thirteen and both count gates moved with it. Three lines over
 0.0.34: bb8961c (brand) tells the model not to reconfigure AI Shell,
-97523b2 (audit) records non-conversational actions to an audit trail,
-93df6bc (llm) serves the model catalog without blocking a message; f0beb64
-is the bump itself. All twelve tarballs were fetched from registry.npmjs.org
-directly at pin time (no mirror dependence). The MCP server pin stays 0.0.6
-(npm latest formal unchanged).
+97523b2 (audit, the new package), 93df6bc (llm) serves the model catalog
+without blocking a message; f0beb64 is the bump itself. All thirteen tarballs
+were fetched from registry.npmjs.org directly at pin time (no mirror
+dependence). The MCP server pin stays 0.0.6 (npm latest formal unchanged).
 
 Previous pin — the 0.0.34 line (team/main @ 9a37869, 2026-11-17): ALL twelve
 packages are registry tarballs, sha1-verified against `npm view dist.shasum`
@@ -524,6 +525,7 @@ to the OBS channel.
 | @huaweidevtools/aishell-dsh-llm | 0.0.35 | huaweidevtools-aishell-dsh-llm-0.0.35.tgz |
 | @huaweidevtools/aishell-dsh-share | 0.0.35 | huaweidevtools-aishell-dsh-share-0.0.35.tgz |
 | @huaweidevtools/aishell-dsh-qr | 0.0.35 | huaweidevtools-aishell-dsh-qr-0.0.35.tgz |
+| @huaweidevtools/aishell-dsh-audit | 0.0.35 | huaweidevtools-aishell-dsh-audit-0.0.35.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
 directory and update the table above. The server tgz comes from
