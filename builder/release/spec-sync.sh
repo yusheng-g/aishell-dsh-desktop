@@ -27,7 +27,7 @@ GIT_SPEC="$DIST_REPO/docs/spec"
 TRELLIS_SPEC_BACKEND="$DIST_REPO/.trellis/spec/backend"
 TRELLIS_SPEC_GUIDES="$DIST_REPO/.trellis/spec/guides"
 
-LAWS_BACKEND=(dset-patch-law.md base-upgrade-law.md release-pipeline.md deeplink-delivery-law.md)
+LAWS_BACKEND=(dset-patch-law.md base-upgrade-law.md release-pipeline.md deeplink-delivery-law.md patch-layer-tamper-guard-law.md)
 LAWS_GUIDES=(code-reuse-thinking-guide.md cross-layer-thinking-guide.md)
 
 FAILS=0
