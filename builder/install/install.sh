@@ -549,7 +549,8 @@ Usage:
   aishell upgrade       check version and upgrade
   aishell --version     print the version
 
-Configure Huawei Cloud credentials (needed once before the first use):
+Configure Huawei Cloud credentials (ACP mode: needed once before the first use;
+the web UI has its own credentials form in its composer):
   aishell credentials set       prompts for the Access Key / Secret Key (never echoed);
                                 verifies against Huawei Cloud IAM, stores only on success
   aishell credentials status    shows the configured account (never prints the keys)
