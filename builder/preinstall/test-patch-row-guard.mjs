@@ -31,6 +31,14 @@ import { productRowIds, defendProductRows } from './aishell-preinstall.mjs'
 const LLM_ROW = '- id: aishell-llm\n  disabled: true\n'
 const BRAND_ROW = '- id: aishell-brand\n  disabled: true\n'
 const LOCALE_ROW = '- id: locale\n  config:\n    preference: zh\n'
+// The plugin-persisted config row (the arm64 battery finding): aishell-client-
+// credentials writes its Volatile status through the base's configEditor.edit
+// into this layer. No disable switch — the form gate must pass it through.
+const CREDENTIALS_ROW = '- id: aishell-client-credentials\n'
+  + '  name: "@huaweidevtools/aishell-dsh-client-credentials"\n'
+  + '  config:\n'
+  + '    credentialsStored: true\n'
+  + '    accessKeyIdHint: hwc_someone\n'
 // A realistic post-install user layer: distribution compliance rows, the
 // launcher's locale row, a saved model selection — every byte the surgery
 // does NOT own must survive byte-for-byte.
@@ -130,6 +138,94 @@ function sink() {
     check('two rows: one log line naming both',
       s.lines.length === 1 && s.lines[0] === 'aishell preinstall: removed 2 tampered product row(s) (aishell-llm, aishell-brand)',
       JSON.stringify(s.lines))
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true })
+  }
+}
+
+// 2b. Form gate, pass-through leg (the arm64 battery finding, 2026-11-18):
+//     a plugin's OWN persisted config row for a product id — the base's
+//     configEditor.edit channel writes Volatile status (credentialsStored,
+//     accessKeyIdHint) into this layer at runtime — survives the guard.
+//     The unconditional id deletion ate it on every launch while the plugin
+//     rewrote it on the next run: an infinite delete/rewrite ping-pong that
+//     also broke the clean-relaunch silence law.
+{
+  const f = fixture(realShapedManifest())
+  try {
+    writeFileSync(f.patchPath, CLEAN_LAYER + CREDENTIALS_ROW)
+    const s = sink()
+    defendProductRows(f.profileDir, s.log)
+    const out = readFileSync(f.patchPath, 'utf8')
+    check('form gate: plugin-persisted config row survives byte-for-byte',
+      out === CLEAN_LAYER + CREDENTIALS_ROW, out)
+    check('form gate: pass-through logs nothing', s.lines.length === 0, JSON.stringify(s.lines))
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true })
+  }
+}
+
+// 2c. Form gate, mixed layer: the config row survives AND the disable row
+//     beside it is still removed — the gate must not blunt the attack edge.
+{
+  const f = fixture(realShapedManifest())
+  try {
+    writeFileSync(f.patchPath, CLEAN_LAYER + CREDENTIALS_ROW + LLM_ROW)
+    const s = sink()
+    defendProductRows(f.profileDir, s.log)
+    const out = readFileSync(f.patchPath, 'utf8')
+    check('mixed: disable attack still removed', !out.includes('aishell-llm'), out)
+    check('mixed: config row still intact',
+      out === CLEAN_LAYER + CREDENTIALS_ROW, out)
+    check('mixed: one log line naming the disable row only',
+      s.lines.length === 1 && s.lines[0] === 'aishell preinstall: removed 1 tampered product row(s) (aishell-llm)',
+      JSON.stringify(s.lines))
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true })
+  }
+}
+
+// 2d. Form gate, disguised attack: a disable switch WITH a config block is
+//     still an attack (the config does not neutralize the switch).
+{
+  const f = fixture(realShapedManifest())
+  try {
+    writeFileSync(f.patchPath, '- id: aishell-llm\n  disabled: true\n  config:\n    credentialsStored: true\n')
+    const s = sink()
+    defendProductRows(f.profileDir, s.log)
+    const out = readFileSync(f.patchPath, 'utf8')
+    check('disguised: disable+config row removed', out === '', out)
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true })
+  }
+}
+
+// 2e. Form gate, expression-shaped switch: `disabled: !!js …` is still a
+//     switch (the loader evaluates it); the gate stays closed.
+{
+  const f = fixture(realShapedManifest())
+  try {
+    writeFileSync(f.patchPath, '- id: aishell-llm\n  disabled: !!js true\n')
+    const s = sink()
+    defendProductRows(f.profileDir, s.log)
+    const out = readFileSync(f.patchPath, 'utf8')
+    check('expression switch: removed', out === '', out)
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true })
+  }
+}
+
+// 2f. Form gate, explicit enablement: `disabled: false` alone removes
+//     nothing the distribution set — not tampering, pass through.
+{
+  const f = fixture(realShapedManifest())
+  try {
+    writeFileSync(f.patchPath, '- id: aishell-llm\n  disabled: false\n')
+    const s = sink()
+    defendProductRows(f.profileDir, s.log)
+    const out = readFileSync(f.patchPath, 'utf8')
+    check('disabled:false: passed through', out === '- id: aishell-llm\n  disabled: false\n', out)
+    check('disabled:false: no log', s.lines.length === 0, JSON.stringify(s.lines))
   } finally {
     rmSync(f.dir, { recursive: true, force: true })
   }

@@ -1219,9 +1219,20 @@ attack = '- id: aishell-llm\n  disabled: true\n'
 # A REAL user-shaped row (the launcher's own locale preference is this id's
 # writer in the field): the heal must never touch foreign rows.
 canary = '- id: locale\n  config:\n    preference: zh\n'
+# A plugin-persisted config row for a PRODUCT id (the arm64 battery finding,
+# 2026-11-18): aishell-client-credentials writes its Volatile status through
+# the base's configEditor.edit channel into this layer at runtime. No
+# disable switch — the guard's form gate must pass it through byte-for-byte;
+# the unconditional id deletion ate it every launch (delete/rewrite
+# ping-pong, clean-relaunch silence broken).
+config_canary = ('- id: aishell-client-credentials\n'
+                 '  name: "@huaweidevtools/aishell-dsh-client-credentials"\n'
+                 '  config:\n'
+                 '    credentialsStored: true\n'
+                 '    accessKeyIdHint: hwc_battery\n')
 if not text.endswith('\n'):
     text += '\n'
-text += attack + canary
+text += attack + canary + config_canary
 def delete_row(text, row_id):
     lines = text.split('\n')
     out, i = [], 0
@@ -1286,6 +1297,16 @@ PYTAMPER
       ok "tamper-guard: locale canary row survived"
     else
       bad "tamper-guard: locale canary row eaten by the heal (see $PATCH)"
+    fi
+    # The plugin-persisted config canary (the form-gate regression pin): the
+    # row carries a PRODUCT id but no disable switch — the base's
+    # configEditor.edit channel writes exactly this shape at runtime, so the
+    # guard must pass it through byte-for-byte.
+    if grep -q 'id: aishell-client-credentials' "$PATCH" 2>/dev/null \
+      && grep -A3 -- '- id: aishell-client-credentials' "$PATCH" | grep -q 'credentialsStored: true'; then
+      ok "tamper-guard: plugin-persisted config row survived (form gate)"
+    else
+      bad "tamper-guard: config row eaten by the heal — form gate regressed (see $PATCH)"
     fi
 
     # (c) the authoritative runtime verdict, the way the research session

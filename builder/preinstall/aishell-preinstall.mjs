@@ -916,6 +916,19 @@ export function productRowIds(profileDir) {
  * (the A3/A4 delete-and-reenable leg) is writeCompliancePatch's existing
  * behavior, which the skip path now also runs.
  *
+ * Form gate (2026-11-18, the arm64 battery finding): a row is tampering
+ * only when its block carries a disable/enable switch — `disabled: <truthy>`
+ * is the loader's plugin-off mechanism (Entry.disabled skips init), and the
+ * battery's attack rows are all that shape. A row with a bare `config:`
+ * block is the base's OWN persistence channel: plugins write their Volatile
+ * status fields back through configEditor.edit into this layer (e.g.
+ * aishell-client-credentials' credentialsStored/accessKeyIdHint), so an
+ * unconditional id deletion ate that row on every launch and the plugin
+ * rewrote it on the next run — an infinite delete/rewrite ping-pong that
+ * also broke the clean-relaunch silence law. The gate matches the attack
+ * surface exactly: config-only rows cannot disable a plugin, so passing
+ * them through closes no hole.
+ *
  * Line-surgery in the replaceRowBlock style (id-targeted block deletion
  * with the empty-canonical-row idiom) — never a YAML parse, so a malformed
  * user layer cannot throw here, and every byte the surgery does not own
@@ -947,6 +960,13 @@ export function defendProductRows(profileDir, log) {
   const removed = []
   let out = text
   for (const id of ids) {
+    // Form gate: extract the row block first, delete only when the block
+    // carries a disable/enable switch. replaceRowBlock reports the block
+    // boundaries implicitly (replaced=false when absent), so the gate
+    // scans the block the same way the surgery walks it — from the
+    // `- id:` line through the next top-level `- ` row.
+    const block = rowBlockOf(text, id)
+    if (block !== undefined && !hasDisableSwitch(block)) continue
     const result = replaceRowBlock(out, id, '')
     if (result.replaced) {
       out = result.text
@@ -960,6 +980,56 @@ export function defendProductRows(profileDir, log) {
     return // unwritable layer: never a reason to block the launch
   }
   log(`aishell preinstall: removed ${removed.length} tampered product row(s) (${removed.join(', ')})`)
+}
+
+/**
+ * The full block of one `- id: <id>` row in patch-layer text, or undefined
+ * when the id has no row: from the `- id:` line through the byte before the
+ * next top-level `- ` row (or EOF). Same boundary walk replaceRowBlock uses,
+ * factored out for the form gate in defendProductRows — the gate must see
+ * exactly the bytes the surgery would delete, never a different derivation.
+ * @param {string} text - the patch-layer text.
+ * @param {string} rowId - the id the row block is named by.
+ * @returns {string | undefined} the row block, or undefined when absent.
+ */
+function rowBlockOf(text, rowId) {
+  let i = 0
+  while (i < text.length) {
+    const lineEnd = text.indexOf('\n', i) + 1 || text.length
+    const line = text.slice(i, lineEnd)
+    const idMatch = /^- id:\s*(\S+)\s*$/m.exec(line)
+    if (idMatch !== null && idMatch[1] === rowId) {
+      let j = lineEnd
+      while (j < text.length && !/^- /.test(text.slice(j, j + 2))) {
+        j = text.indexOf('\n', j) + 1 || text.length
+      }
+      return text.slice(i, j)
+    }
+    i = lineEnd
+  }
+  return undefined
+}
+
+/**
+ * Whether a row block carries the loader's disable/enable switch — a
+ * `disabled:` key with a non-false value (the tamper form). Line-level,
+ * like every writer in this file: `  disabled: …` at any indent (the
+ * block's own lines are all indented), any scalar or YAML expression
+ * form — `disabled: !!js true` is still a switch, so the gate stays
+ * closed for the expression-shaped attack too. `disabled: false` alone
+ * is not tampering (it removes nothing the distribution set), and a
+ * block with no `disabled:` key at all is the persistence channel the
+ * gate passes through — see defendProductRows' doc.
+ * @param {string} block - one row block from rowBlockOf.
+ * @returns {boolean} true when the block switches a plugin off.
+ */
+function hasDisableSwitch(block) {
+  for (const line of block.split('\n')) {
+    const match = /^\s+disabled:\s*(.*?)\s*$/.exec(line)
+    if (match === null) continue
+    if (match[1] !== 'false') return true
+  }
+  return false
 }
 
 /**
