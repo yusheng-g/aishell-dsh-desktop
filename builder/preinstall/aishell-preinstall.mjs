@@ -916,7 +916,7 @@ function appendRowBlock(text, row) {
 const SYSTEM_PROMPT_ROW = '- id: system-prompt\n'
   + '  config:\n'
   + '    includeHarnessIdentity: false\n'
-  + "    personaPrefix: 'You are a coding agent powered by the {{model}} model.'\n"
+  + "    personaPrefix: 'You are an agent powered by the {{model}} model.'\n"
 function writePromptRows(profileDir, patchPath) {
   let text = readFileSync(patchPath, 'utf8')
   const identity = replaceRowBlock(text, 'system-prompt', SYSTEM_PROMPT_ROW)

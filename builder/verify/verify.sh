@@ -515,7 +515,7 @@ if grep -A3 '^- id: system-prompt' "$PATCH" 2>/dev/null | grep -q 'includeHarnes
 else
   bad "prompt: system-prompt row missing or identity still on (see $PATCH)"
 fi
-if grep -A4 '^- id: system-prompt' "$PATCH" 2>/dev/null | grep -q "personaPrefix: 'You are a coding agent powered by the {{model}} model.'"; then
+if grep -A4 '^- id: system-prompt' "$PATCH" 2>/dev/null | grep -q "personaPrefix: 'You are an agent powered by the {{model}} model.'"; then
   ok "prompt: personaPrefix restated verbatim"
 else
   bad "prompt: personaPrefix restatement missing (see $PATCH)"

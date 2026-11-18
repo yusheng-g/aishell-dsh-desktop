@@ -22,7 +22,7 @@ import { writePromptRows } from './aishell-preinstall.mjs'
 const SYSTEM_PROMPT_ROW = '- id: system-prompt\n'
   + '  config:\n'
   + '    includeHarnessIdentity: false\n'
-  + "    personaPrefix: 'You are a coding agent powered by the {{model}} model.'\n"
+  + "    personaPrefix: 'You are an agent powered by the {{model}} model.'\n"
 const DEV_CONTEXT_ROW = '- id: harness-dev-context\n  disabled: true\n'
 
 let failures = 0
@@ -136,7 +136,7 @@ for (const profileName of ['acp', 'sdk']) {
 //    changes the persona. Pin the exact string.
 {
   check('personaPrefix restated verbatim (bundle template)',
-    SYSTEM_PROMPT_ROW.includes("personaPrefix: 'You are a coding agent powered by the {{model}} model.'"))
+    SYSTEM_PROMPT_ROW.includes("personaPrefix: 'You are an agent powered by the {{model}} model.'"))
 }
 
 // 8. Chain integration (the battery-found bug, 2026-11-03): writePromptRows
