@@ -615,14 +615,7 @@ fi
 # Refresh the menu cache where the tool exists (absent on minimal WSL).
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
 
-# No launch, ever (user decision 2026-10-13, second round — the first fix
-# still asked-and-launched, which imported GUI-installer etiquette into a
-# terminal context; terminal installers across the Linux ecosystem print
-# next steps and stop: apt, rustup, homebrew, VS Code's .deb all behave
-# this way, and none of them start anything). A fresh first launch also
-# runs the offline preinstall — the user launching it deliberately beats
-# an installer-fired one they didn't ask for and may misread as breakage.
-# The prompt returns immediately; the usage block names every entry.
+# ─── Install complete: notices, usage, and the start offer ─────────────────
 echo "Installed."
 # Why the current terminal still needs a hand: this script ran as a child of
 # the user's shell (curl | bash), and a child process cannot modify its
@@ -644,3 +637,54 @@ Or start a new terminal
 PATH_NOTICE
 fi
 print_usage
+
+# ─── Post-install start ─────────────────────────────────────────────────────
+# Owner decision 2026-11-18 — REVERSES the 2026-10-13 "no launch, ever" law
+# (that reasoning — terminal installers print next steps and stop, apt /
+# rustup / homebrew style — is preserved here as history: it held until the
+# owner's own field use reported an installed-but-dark desktop reading as
+# "did it work?"). New law: offer to start, default YES, asked AFTER the
+# usage block so the guidance is on screen first and the answer's result
+# line is the last thing the terminal shows.
+#   GUI + interactive terminal → ask [Y/n] (Enter = start);
+#   GUI + pipe (curl | bash)    → start directly (default-yes: under the
+#                                 pipe there is no way to ask);
+#   headless (no display)       → never spawn the GUI (on a headless box
+#                                 it dies silently — the failure class
+#                                 documented on the upgrade relaunch
+#                                 path); the usage block above already
+#                                 names the web form for that case.
+# The launch goes through the SAME wrapper the menu entry uses
+# ($DESKTOP_EXEC — wrapper when the artifact ships it, raw binary as the
+# pre-A3 fallback), so the startup update-check semantics and the menu
+# form stay identical to a menu launch. The wrapper keeps the single-
+# instance guard, so an accidental double-answer cannot stack instances.
+# Output lands in first-launch.log, never /dev/null: a first-launch death
+# must leave evidence for diagnosis.
+# AISHELL_NO_START=1 is the automation escape hatch (the verify battery and
+# CI drive this script with redirected stdio under a live DISPLAY — the
+# pipe branch would otherwise launch a real GUI process on the test
+# machine on every run).
+start_now=""
+if [ "${AISHELL_NO_START:-}" = 1 ]; then
+  echo "AISHELL_NO_START=1 — skipping the post-install start."
+elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  if [ -t 0 ]; then
+    printf 'Start AI Shell now? [Y/n] '
+    read -r answer || answer=""
+    case "$answer" in
+      n|N|no|NO) start_now="" ;;
+      *) start_now=1 ;;
+    esac
+  else
+    start_now=1
+  fi
+fi
+if [ -n "$start_now" ]; then
+  echo "Starting AI Shell — the window opens in a moment (first launch runs the plugin preinstall)…"
+  nohup "$DESKTOP_EXEC" --no-sandbox </dev/null >>"$INSTALL_DIR/first-launch.log" 2>&1 &
+elif [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  echo "No graphical session detected — not starting the desktop app (run 'aishell web' to serve the UI instead)."
+else
+  echo "OK — you'll find AI Shell in your applications menu."
+fi

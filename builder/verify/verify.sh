@@ -1478,11 +1478,16 @@ CLINJ
   # never kills the stand-in server, leaking a python http.server on
   # 18765 past the run (silent-death law). The version assertion below
   # fails loud on a genuinely broken install either way.
+  # AISHELL_NO_START=1: the battery runs under a live DISPLAY with
+  # redirected stdio — the installer's pipe branch would otherwise launch
+  # a real GUI app on this machine every run (post-install start block).
   env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+    AISHELL_NO_START=1 \
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$(dirname "$APP")/../install/install.sh" >/dev/null 2>&1 \
     || env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
+        AISHELL_NO_START=1 \
         AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
         AISHELL_CHANNEL="$OLD_CHANNEL" \
         bash "$HERE/../install/install.sh" >/dev/null 2>&1 \
@@ -1681,6 +1686,7 @@ CLINJ
   # needs no asking surface at all.
   DECLINE_HOME="$(mktemp -d /tmp/aishell-verify-decline-XXXXXX)"
   env -u ELECTRON_RUN_AS_NODE HOME="$DECLINE_HOME" \
+    AISHELL_NO_START=1 \
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
@@ -1735,6 +1741,7 @@ STUB
   # DURING the module's download, which is the thing it exists to sever.
   NETCUT_HOME="$(mktemp -d /tmp/aishell-verify-netcut-XXXXXX)"
   env -u ELECTRON_RUN_AS_NODE HOME="$NETCUT_HOME" \
+    AISHELL_NO_START=1 \
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
@@ -1820,6 +1827,7 @@ STUB
   # itself is overlaid from the worktree after install.
   STG_HOME="$(mktemp -d /tmp/aishell-verify-stg-XXXXXX)"
   env -u ELECTRON_RUN_AS_NODE HOME="$STG_HOME" \
+    AISHELL_NO_START=1 \
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
@@ -1893,6 +1901,7 @@ STUB
   # already-running message, install tree intact.
   LOCK_HOME="$(mktemp -d /tmp/aishell-verify-lock-XXXXXX)"
   env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$LOCK_HOME" \
+    AISHELL_NO_START=1 \
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
@@ -1965,6 +1974,7 @@ STUB
   # unpack reads garbage.
   ATOM_HOME="$(mktemp -d /tmp/aishell-verify-atom-XXXXXX)"
   env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$ATOM_HOME" \
+    AISHELL_NO_START=1 \
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
