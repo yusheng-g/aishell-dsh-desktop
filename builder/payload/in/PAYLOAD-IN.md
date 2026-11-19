@@ -30,15 +30,18 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.37 line (team/main @ 15f4f8d, 2026-11-19): THIRTEEN
+Current pin — the 0.0.37 line (team/main @ 15f4f8d, 2026-11-19): FOURTEEN
 registry tarballs, sha1-verified against `npm view dist.shasum` per package
-on registry.npmjs.org (the tgz provenance law). Two lines over 0.0.35:
-c522b8c (skills) browses and installs Huawei Cloud skills from the Plugins
-page, 33a837e (deploy) scopes the permission mode to one Session — the
-0.0.36 bump (4b0e451) and the render-check harness drop (c1eefa2) ride
-beneath them; 15f4f8d is the 0.0.37 bump itself. All thirteen tarballs
-were fetched from registry.npmjs.org directly at pin time (no mirror
-dependence). The MCP server pin stays 0.0.6 (npm latest formal unchanged).
+on registry.npmjs.org (the tgz provenance law). New package:
+aishell-dsh-huaweicloud-skills-market (c522b8c) browses and installs
+Huawei Cloud skills from the Plugins page — the set grew from thirteen to
+fourteen and both count gates moved with it. Two lines over 0.0.35:
+c522b8c (skills market, the new package), 33a837e (deploy) scopes the
+permission mode to one Session — the 0.0.36 bump (4b0e451) and the
+render-check harness drop (c1eefa2) ride beneath them; 15f4f8d is the
+0.0.37 bump itself. All fourteen tarballs were fetched from
+registry.npmjs.org directly at pin time (no mirror dependence). The MCP
+server pin stays 0.0.6 (npm latest formal unchanged).
 
 Previous pin — the 0.0.35 line (team/main @ f0beb64, 2026-11-18): THIRTEEN
 registry tarballs, sha1-verified against `npm view dist.shasum` per package
@@ -535,6 +538,7 @@ to the OBS channel.
 | @huaweidevtools/aishell-dsh-llm | 0.0.37 | huaweidevtools-aishell-dsh-llm-0.0.37.tgz |
 | @huaweidevtools/aishell-dsh-share | 0.0.37 | huaweidevtools-aishell-dsh-share-0.0.37.tgz |
 | @huaweidevtools/aishell-dsh-qr | 0.0.37 | huaweidevtools-aishell-dsh-qr-0.0.37.tgz |
+| @huaweidevtools/aishell-dsh-huaweicloud-skills-market | 0.0.37 | huaweidevtools-aishell-dsh-huaweicloud-skills-market-0.0.37.tgz |
 | @huaweidevtools/aishell-dsh-audit | 0.0.37 | huaweidevtools-aishell-dsh-audit-0.0.37.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this

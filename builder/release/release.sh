@@ -555,6 +555,7 @@ cmd_check() {
             *aishell-dsh-deeplink-*)                 pkg_dir=aishell-deeplink;  npm_name=aishell-dsh-deeplink ;;
             *aishell-dsh-share-*)                    pkg_dir=aishell-share;     npm_name=aishell-dsh-share ;;
             *aishell-dsh-audit-*)                    pkg_dir=aishell-audit;     npm_name=aishell-dsh-audit ;;
+            *aishell-dsh-huaweicloud-skills-market-*) pkg_dir=aishell-huaweicloud-skills-market; npm_name=aishell-dsh-huaweicloud-skills-market ;;
             *aishell-dsh-qr-*)                       pkg_dir=aishell-qr;       npm_name=aishell-dsh-qr ;;
             *) fail "10. plugins pin: $(basename "$pin") matches no name-map entry — update this gate's case list (a pin the map cannot check is a pin nothing checks)"; pin_bad=1; continue ;;
           esac

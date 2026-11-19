@@ -237,10 +237,10 @@ else
 fi
 
 if [ -d "$PROFILE/node_modules/@huaweidevtools" ] \
-  && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 12 ]; then
-  ok "preinstall: thirteen plugin packages present (12 plugins + the aggregate base)"
+  && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 13 ]; then
+  ok "preinstall: fourteen plugin packages present (13 plugins + the aggregate base)"
 else
-  bad "preinstall: plugin packages missing under $PROFILE (expected 13: base/brand/client-credentials/credentials-store/deeplink/deploy/e2b/handbook/huaweicloud-docs/llm/audit/qr/share)"
+  bad "preinstall: plugin packages missing under $PROFILE (expected 14: base/brand/client-credentials/credentials-store/deeplink/deploy/e2b/handbook/huaweicloud-docs/skills-market/llm/audit/qr/share)"
 fi
 
 # The MCP server is gone from the 0.0.12 plugin line (in-process cloud tools
