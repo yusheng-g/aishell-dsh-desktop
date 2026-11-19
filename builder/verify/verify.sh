@@ -526,6 +526,29 @@ if [ "$(basename "$PROFILE")" = web ] || [ "$(basename "$PROFILE")" = desktop ];
   else
     bad "prompt: harness-dev-context row missing (see $PATCH)"
   fi
+  # (2026-11-19) Agent-preset persona: each web-app bundle preset
+  # (standard/ptc/cordis) mounts a dsh-persona child whose shipped prefix
+  # reads "You are a coding agent powered…" — the profile-level
+  # personaPrefix fix does not reach it, and a new session that selects a
+  # preset fed the old copy to the model. The patch layer now overrides
+  # each preset row by id (the loader dialect: config replaced wholesale,
+  # so the row restates the shipped plugins list with the prefix swapped).
+  # Each row is a snapshot of the bundle's presets/<name>.patch.yml — a
+  # base bump that changes a preset leaves the snapshot stale, and this
+  # assertion reddens only the persona half. Preset-shape drift beyond the
+  # persona (new tools, changed configs) surfaces through functional
+  # battery legs, not here.
+  for preset in standard ptc cordis; do
+    if awk "/^- id: preset-${preset}$/{f=1} f && /^- id: / && !/^  / && !/^    / && \$0 !~ /^- id: preset-${preset}$/{exit} f" "$PATCH" 2>/dev/null \
+      | grep -q 'prefix: You are an agent powered by the {{model}} model'; then
+      ok "prompt: preset-${preset} persona prefix restated"
+    elif awk "/^- id: preset-${preset}$/{f=1} f && /^- id: / && \$0 !~ /^- id: preset-${preset}$/{exit} f" "$PATCH" 2>/dev/null \
+      | grep -q 'You are an agent powered'; then
+      ok "prompt: preset-${preset} persona prefix restated"
+    else
+      bad "prompt: preset-${preset} row missing or persona prefix stale (see $PATCH)"
+    fi
+  done
 fi
 BRAND_JS="$PROFILE/node_modules/@huaweidevtools/aishell-dsh-brand/lib/index.js"
 if [ -f "$BRAND_JS" ] && grep -q 'You are AI Shell' "$BRAND_JS"; then

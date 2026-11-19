@@ -139,6 +139,61 @@ for (const profileName of ['acp', 'sdk']) {
     SYSTEM_PROMPT_ROW.includes("personaPrefix: 'You are an agent powered by the {{model}} model.'"))
 }
 
+// 8. agent-preset persona (2026-11-19): each web-app bundle preset
+//    (standard/ptc/cordis) mounts a dsh-persona child whose shipped
+//    prefix still reads "You are a coding agent powered…" — a new session
+//    selecting a preset fed the old copy to the model after the first
+//    fix. The writer now appends one top-level override row per preset
+//    (the loader dialect: config replaced wholesale, plugins restated
+//    with the prefix swapped) on web-form profiles ONLY.
+{
+  const out = run('preset rows web', 'web', '')
+  for (const preset of ['standard', 'ptc', 'cordis']) {
+    const row = `- id: preset-${preset}\n`
+    check(`web: preset-${preset} override row written`, out.includes(row), JSON.stringify(out.slice(0, 200)))
+    const section = out.slice(out.indexOf(row))
+    check(`web: preset-${preset} persona prefix is the new copy`,
+      section.includes('You are an agent powered by the {{model}} model.'),
+      JSON.stringify(section.slice(0, 400)))
+    check(`web: preset-${preset} carries no old coding copy`,
+      !section.includes('You are a coding agent powered'), JSON.stringify(section.slice(0, 400)))
+  }
+  const acpOut = run('preset rows acp', 'acp', '')
+  check('acp: no preset override rows (non-web-form composition)',
+    !acpOut.includes('- id: preset-'), JSON.stringify(acpOut.slice(0, 200)))
+}
+
+// 9. preset-row idempotence and drift: a second run is byte-identical,
+//    and a user-authored or drifted preset row of the same id is
+//    replaced, not duplicated.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'prompt-rows-test-'))
+  const profileDir = join(dir, 'web')
+  const patchPath = join(profileDir, 'cordis.patch.yml')
+  try {
+    mkdirSync(profileDir, { recursive: true })
+    writeFileSync(patchPath, '')
+    writePromptRows(profileDir, patchPath)
+    const first = readFileSync(patchPath, 'utf8')
+    writePromptRows(profileDir, patchPath)
+    const second = readFileSync(patchPath, 'utf8')
+    check('preset rows: idempotent second run', first === second)
+    const drifted = '- id: preset-standard\n  name: \'@deepseek-ai/dsh-agent-preset\'\n  config:\n    id: standard\n    plugins: []\n'
+    writeFileSync(patchPath, drifted)
+    const out = readAfterWrite(profileDir, patchPath)
+    check('drifted preset-standard: canonical row replaces it',
+      out.includes('- id: preset-standard\n  name: \'@deepseek-ai/dsh-agent-preset\'\n  config:\n    id: standard\n    order: 1\n') && out.indexOf('plugins: []') === -1,
+      JSON.stringify(out.slice(0, 300)))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function readAfterWrite(profileDir, patchPath) {
+  writePromptRows(profileDir, patchPath)
+  return readFileSync(patchPath, 'utf8')
+}
+
 // 8. Chain integration (the battery-found bug, 2026-11-03): writePromptRows
 // runs between writeCompliancePatch's own write and writeWelcomeSuppression,
 // which receives its text argument from writeCompliancePatch's scope. If that
