@@ -212,7 +212,7 @@ index 0247d59d97..2f0a568eae 100644
    "name": "@deepseek-ai/dsh-desktop",
 -  "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
 +  "description": "AI Shell Desktop",
-   "version": "0.2.2-rc.3",
+   "version": "0.2.2-rc.5",
    "private": true,
    "license": "MIT",
 diff --git a/apps/desktop/renderer/assets/welcome-brand.svg b/apps/desktop/renderer/assets/welcome-brand.svg

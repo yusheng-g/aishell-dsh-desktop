@@ -1,9 +1,9 @@
 # D-set manifest — official-source deviations of the aishell distribution
 
-Base tag: `dsh-v0.2.2-rc.3` (38a6a5c965aa99ab525161efb7cc5cf1fe62fced)
+Base tag: `dsh-v0.2.2-rc.5` (9c2670d3bce5275e0d1610272958121af87787bb)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-Chain audit (fresh-replay measured on the 0.2.2-rc.3 base, 2026-11-16,
+Chain audit (fresh-replay measured on the 0.2.2-rc.5 base, 2026-11-18,
 19 patches — D20 retired 2026-11-14 (the rc.3 base absorbed the whole
 desktop cookie-header capability); the rc.3 rebase re-cut every patch's
 hunks via chain-checkpoint generation and the close-out sweep found three
@@ -40,8 +40,15 @@ is the selector; +10 comment lines) with D22's main.ts hunk absorbing
 the block, re-measured on the 19/19 clean fresh replay with `git add -N`
 (the count includes apply.sh's own .aishell-patch-stamp fingerprint
 file, 19 lines, as measured; the chain's file set is the 73 tracked
-modifications — the stamp joins through add -N):
-74 files changed, 3581 insertions(+), 337 deletions(-) — release.sh check
+modifications — the stamp joins through add -N): 74 files / 3581 / 337.
+Then the 0.2.2-rc.5 base bump (2026-11-18): the only content change is
+windows-brand's package.json hunk re-anchored to the rc.5 version line
+(a context line, zero audit movement); the +6 over 3581 comes from the
+credentials round (708b991f, 2026-11-17) adding 7 lines to D16
+mandatory-policy-off's CLI-guard hunk (the prior 3581 record predated
+it), re-measured on the 19/19 clean fresh rc.5 replay with `git add -N`
+(same convention — the stamp's 19 lines included):
+74 files changed, 3587 insertions(+), 337 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW
