@@ -1325,8 +1325,16 @@ PYTAMPER
     # row carries a PRODUCT id but no disable switch — the base's
     # configEditor.edit channel writes exactly this shape at runtime, so the
     # guard must pass it through byte-for-byte.
-    if grep -q 'id: aishell-client-credentials' "$PATCH" 2>/dev/null \
-      && grep -A3 -- '- id: aishell-client-credentials' "$PATCH" | grep -q 'credentialsStored: true'; then
+    # (2026-11-19) The value assertion is structural, not the seeded one:
+    # the credentials plugin's reconcile pass rewrites credentialsStored on
+    # launch when the stand-in has no stored pair — seeded 'true' becomes
+    # 'false' through the plugin's own runtime write-back, which raced this
+    # assertion green on the first battery round and reddened the second.
+    # The form gate's contract is the ROW SURVIVES (id + name + a config
+    # block), not that a runtime-owned value keeps its seed.
+    if grep -q -- '- id: aishell-client-credentials' "$PATCH" 2>/dev/null \
+      && grep -A2 -- '- id: aishell-client-credentials' "$PATCH" | grep -q 'name: "@huaweidevtools/aishell-dsh-client-credentials"' \
+      && grep -A3 -- '- id: aishell-client-credentials' "$PATCH" | grep -q 'credentialsStored:'; then
       ok "tamper-guard: plugin-persisted config row survived (form gate)"
     else
       bad "tamper-guard: config row eaten by the heal — form gate regressed (see $PATCH)"
