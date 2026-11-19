@@ -217,6 +217,8 @@ aishell acp                 # serve the ACP stdio API (for editor/IDE agent inte
 aishell credentials status  # check the stored Huawei Cloud credentials (set/clear too)
 aishell --version           # print the distribution version
 aishell plugin --profile web add <pkg>   # official plugin subcommand (forwarded to pnpm)
+aishell --permission danger-full-access --huaweicloud-permission read-write web
+                            # declare the permission posture of this launch (see below)
 ```
 
 **Editor/IDE agent integration (ACP)**: `aishell acp` speaks the Agent
@@ -329,6 +331,61 @@ authentication and the /api browser-trust fence (the Host authority check
 stays). Only use it inside such a proxy environment; without the flag the
 authentication behavior is identical to the official baseline. The Workspace
 WAF remains the security boundary.
+
+### Permission flags (launch posture)
+
+AI Shell has **two independent permission systems**, and the two launch
+flags keep them separate on purpose — `--permission` governs what the AI
+may do on **this machine's local disk and shell** (the sandbox + approval
+posture), `--huaweicloud-permission` governs what it may do to **real
+Huawei Cloud resources in the account** (create/modify/delete). Naming one
+says nothing about the other:
+
+```bash
+aishell --permission <read-only|workspace-write|danger-full-access> <command>
+aishell --huaweicloud-permission <read-only|read-write> <command>
+```
+
+- `--permission` accepts the official three-level presets. `workspace-write`
+  is the default; `danger-full-access` fully opens the local sandbox (the AI
+  may read, write, and run anything without asking — a warning is printed).
+  `read-only` additionally locks every write outside the sandbox posture.
+- `--huaweicloud-permission` accepts `read-only` (the built-in default —
+  the AI can inspect cloud resources but not change them) and `read-write`
+  (it may create, modify, and delete real cloud resources — a warning is
+  printed). The value normalizes to `read_only`/`read_write` internally.
+- Both flags accept `--flag value` and `--flag=value`, in any position
+  before or after the subcommand. Repeating a flag is legal: the last
+  occurrence wins. An invalid or missing value is a usage error (exit 2)
+  and launches nothing.
+- Precedence: flag > ambient environment export > built-in default.
+
+There are **three scopes** for setting the posture — pick the one that
+matches how long you want it to hold:
+
+| Surface | Scope | Lifespan |
+|---|---|---|
+| `--permission` / `--huaweicloud-permission` flag | this launch | expires when the command exits |
+| Web UI preset picker + `/permission` command | this session | session log; a restart returns to the default |
+| `export DSH_PERMISSION_MODE=…` / `export HW_DEFAULT_PERMISSION=…` | this machine | until you remove the line from your shell profile |
+
+The launch flags are consumed by the launcher itself — they never reach the
+official CLI (which would reject them as unknown options), and neither
+value is written to any file: the declared posture lives and dies with the
+process it was declared for. Desktop (icon) launches have no flag path by
+design — the UI is their surface.
+
+```bash
+# web form with the local sandbox fully open for this launch:
+aishell --permission danger-full-access web
+# editor integration (ACP) that may only read this machine:
+aishell --permission read-only acp
+# one-shot task on a server, allowed to modify real cloud resources:
+aishell --huaweicloud-permission read-write headless "plan the rollout"
+# CI pipeline: declare the posture explicitly, never rely on ambient state:
+aishell --permission danger-full-access --huaweicloud-permission read-write \
+  headless "apply the tag to the production cluster"
+```
 
 ## Self-update (first-party updater, plan A3)
 

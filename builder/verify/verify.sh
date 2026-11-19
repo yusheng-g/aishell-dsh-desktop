@@ -1160,6 +1160,157 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   fi
   rm -f "$CRED_STATUS_LOG" "$CRED_USAGE_LOG"
 
+  # V-perm usage/error legs (launcher permission flags, 2026-11-19): the two
+  # flags are launcher-consumed argv surgery — Commander would reject them.
+  # The legs below drive the WORKTREE launcher (the standing overlay law, the
+  # update-scenario legs' recipe at the staging section): the artifact's
+  # launcher copy is frozen at tarball-build time and predates this task —
+  # live-reproduced: the 0.0.6 copy rejects the flags with Commander's
+  # "--profile <name> is required". Overlay FIRST, then drive.
+  cp "$HERE/../launcher/aishell" "$APP/resources/aishell-launcher/aishell"
+  # Source-side copy asserts: both flags shown side by side with their
+  # vocabularies in the usage text the overlaid launcher carries.
+  if grep -q -- '--permission <read-only|workspace-write|danger-full-access>' "$CLI_LAUNCHER" \
+    && grep -q -- '--huaweicloud-permission <read-only|read-write>' "$CLI_LAUNCHER"; then
+    ok "perm: launcher usage copy names both flags with vocabularies"
+  else
+    bad "perm: launcher usage copy missing a flag vocabulary (see $CLI_LAUNCHER)"
+  fi
+  # install.sh teaching section (repo-side file: the battery runs from the
+  # repo; the artifact does not ship install.sh — bucket-root sync is a
+  # release-gate item, not a battery item).
+  INSTALL_SH="$HERE/../install/install.sh"
+  if grep -q -- '--huaweicloud-permission read-write headless' "$INSTALL_SH" \
+    && grep -q -- '--permission <read-only|workspace-write|danger-full-access>' "$INSTALL_SH"; then
+    ok "perm: install.sh teaching section carries both flags + CI example"
+  else
+    bad "perm: install.sh teaching section incomplete (see $INSTALL_SH)"
+  fi
+  # exit-2 legs: invalid value per flag (two legs — the vocabularies differ,
+  # a shared assert could pass on one flag's text alone); missing value.
+  PERM_INV_LOG="$(mktemp /tmp/aishell-verify-perminv-XXXXXX)"
+  PERM_INV_RC=0
+  cli --permission foo web >"$PERM_INV_LOG" 2>&1 || PERM_INV_RC=$?
+  if [ "$PERM_INV_RC" = 2 ] && grep -q 'expected read-only | workspace-write | danger-full-access' "$PERM_INV_LOG" \
+    && grep -q -- '--huaweicloud-permission <read-only|read-write>' "$PERM_INV_LOG"; then
+    ok "perm: invalid --permission value exits 2 with both vocabularies"
+  else
+    bad "perm: invalid --permission value wrong path (rc=$PERM_INV_RC, see $PERM_INV_LOG)"
+  fi
+  PERM_CLOUD_INV_LOG="$(mktemp /tmp/aishell-verify-permcinv-XXXXXX)"
+  PERM_CLOUD_INV_RC=0
+  cli --huaweicloud-permission bar web >"$PERM_CLOUD_INV_LOG" 2>&1 || PERM_CLOUD_INV_RC=$?
+  if [ "$PERM_CLOUD_INV_RC" = 2 ] && grep -q 'expected read-only | read-write' "$PERM_CLOUD_INV_LOG" \
+    && grep -q -- '--permission <read-only|workspace-write|danger-full-access>' "$PERM_CLOUD_INV_LOG"; then
+    ok "perm: invalid --huaweicloud-permission value exits 2 with both vocabularies"
+  else
+    bad "perm: invalid --huaweicloud-permission value wrong path (rc=$PERM_CLOUD_INV_RC, see $PERM_CLOUD_INV_LOG)"
+  fi
+  PERM_MISS_LOG="$(mktemp /tmp/aishell-verify-permmiss-XXXXXX)"
+  PERM_MISS_RC=0
+  cli --permission >"$PERM_MISS_LOG" 2>&1 || PERM_MISS_RC=$?
+  if [ "$PERM_MISS_RC" = 2 ] && grep -q 'missing value for --permission' "$PERM_MISS_LOG"; then
+    ok "perm: bare --permission (no value) exits 2, never a boolean"
+  else
+    bad "perm: bare-flag path wrong (rc=$PERM_MISS_RC, see $PERM_MISS_LOG)"
+  fi
+  rm -f "$PERM_INV_LOG" "$PERM_CLOUD_INV_LOG" "$PERM_MISS_LOG"
+
+  # V-perm-consumed-web: BOTH flags leading + danger values — one web boot
+  # proves consumption (no Commander unknown-option error), the danger
+  # warnings on stderr, the port gate intact (OS port, not 3080), and the
+  # env vars present in the spawned Electron child's /proc environ (OS-level
+  # evidence — the deploy plugin's `permission mode:` INFO line is NOT
+  # visible in this boot's output on this host: cordis's default exporter
+  # buffers to memory; verified live, do not grep for it).
+  PERM_WEB_LOG="$(mktemp /tmp/aishell-verify-permweb-XXXXXX)"
+  (env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" \
+    --permission danger-full-access --huaweicloud-permission read-write web --no-open >"$PERM_WEB_LOG" 2>&1 &)
+  PERM_WEB_DEADLINE=$((SECONDS + 120))
+  until grep -qE "aishell web: http|EADDRINUSE" "$PERM_WEB_LOG" 2>/dev/null; do
+    [ $SECONDS -ge $PERM_WEB_DEADLINE ] && break
+    sleep 3
+  done
+  PERM_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$PERM_WEB_LOG" || true)"
+  PERM_ENV_OK=0
+  if [ -n "$PERM_URL" ] && ! printf '%s' "$PERM_URL" | grep -qE 'http://127\.0\.0\.1:3080([^0-9]|$)'; then
+    ok "perm: web boots with both flags consumed (no unknown-option error, OS port: $(printf '%s' "$PERM_URL" | sed 's|.*//||; s|/.*||'))"
+  else
+    bad "perm: web boot with flags failed or hit 3080 (see $PERM_WEB_LOG)"
+  fi
+  if grep -q 'aishell: warning: --permission danger-full-access' "$PERM_WEB_LOG" \
+    && grep -q 'aishell: warning: --huaweicloud-permission read-write' "$PERM_WEB_LOG"; then
+    ok "perm: both danger-escalation warnings on stderr"
+  else
+    bad "perm: danger warnings missing (see $PERM_WEB_LOG)"
+  fi
+  # /proc environ walk: the Electron child carries both exported vars. The
+  # process pattern is the BINARY NAME, not a full path: the exec'd argv is
+  # "$resources/../@deepseek-aidsh-desktop …" (launcher path resolution), so
+  # a "$APP/@deepseek-aidsh-desktop" pattern never matches it — found live:
+  # the first battery run matched only the short-lived sh/xvfb wrapper PIDs
+  # and the leg false-redded on a correct launch.
+  for _pid in $(pgrep -f "@deepseek-aidsh-desktop" 2>/dev/null); do
+    if tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^DSH_PERMISSION_MODE=danger-full-access$' \
+      && tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^HW_DEFAULT_PERMISSION=read_write$'; then
+      PERM_ENV_OK=1
+      break
+    fi
+  done
+  if [ "$PERM_ENV_OK" = 1 ]; then
+    ok "perm: both flag env vars reach the launched process (/proc evidence)"
+  else
+    bad "perm: flag env vars not found in any spawned process environ"
+  fi
+  pkill -f -- "--permission danger-full-access --huaweicloud-permission read-write web" 2>/dev/null || true
+  rm -f "$PERM_WEB_LOG"
+
+  # V-perm-trailing-equals: trailing position + equals form + safe values —
+  # boots clean, NO warnings, and the single env var rides while the cloud
+  # var is ABSENT (fresh HOME: no ambient export; absence = the safe default).
+  PERM_TR_LOG="$(mktemp /tmp/aishell-verify-permtrail-XXXXXX)"
+  (env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" \
+    web --no-open --permission=workspace-write >"$PERM_TR_LOG" 2>&1 &)
+  PERM_TR_DEADLINE=$((SECONDS + 120))
+  until grep -qE "aishell web: http|EADDRINUSE" "$PERM_TR_LOG" 2>/dev/null; do
+    [ $SECONDS -ge $PERM_TR_DEADLINE ] && break
+    sleep 3
+  done
+  PERM_TR_URL="$(grep -m1 -o 'aishell web: http[^ ]*' "$PERM_TR_LOG" || true)"
+  PERM_TR_ENV_OK=0
+  PERM_TR_CLOUD_ABSENT=0
+  if [ -n "$PERM_TR_URL" ]; then
+    ok "perm: trailing equals form boots clean ($(printf '%s' "$PERM_TR_URL" | sed 's|.*//||; s|/.*||'))"
+  else
+    bad "perm: trailing equals form never became ready (see $PERM_TR_LOG)"
+  fi
+  if grep -q 'aishell: warning:' "$PERM_TR_LOG"; then
+    bad "perm: safe value warned (workspace-write must stay silent)"
+  else
+    ok "perm: safe value prints no warning"
+  fi
+  for _pid in $(pgrep -f "@deepseek-aidsh-desktop" 2>/dev/null); do
+    if tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^DSH_PERMISSION_MODE=workspace-write$'; then
+      PERM_TR_ENV_OK=1
+      if ! tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^HW_DEFAULT_PERMISSION='; then
+        PERM_TR_CLOUD_ABSENT=1
+      fi
+      break
+    fi
+  done
+  if [ "$PERM_TR_ENV_OK" = 1 ]; then
+    ok "perm: trailing equals form env reaches the process (/proc evidence)"
+  else
+    bad "perm: trailing equals form env not found in spawned environ"
+  fi
+  if [ "$PERM_TR_CLOUD_ABSENT" = 1 ]; then
+    ok "perm: no cloud flag = no HW_DEFAULT_PERMISSION export (safe default)"
+  else
+    bad "perm: HW_DEFAULT_PERMISSION present without a flag (ambient leak?)"
+  fi
+  pkill -f -- "--permission=workspace-write" 2>/dev/null || true
+  rm -f "$PERM_TR_LOG"
+
   rm -rf "$FAKE_PATH"
 else
   bad "cli: launcher missing from artifact ($CLI_LAUNCHER) — was the artifact built with the A5 builder?"

@@ -559,6 +559,20 @@ the web UI has its own credentials form in its composer):
   arguments. For scripts/CI: printf '%s\n%s' "$ACCESS_KEY" "$SECRET_KEY" |
   aishell credentials set  (see the README's headless section for details)
 
+Declare the permission posture of one launch (two independent systems):
+  aishell --permission <read-only|workspace-write|danger-full-access> <command>
+                                local files and shell on this machine:
+                                what the AI may read, write, and run here
+  aishell --huaweicloud-permission <read-only|read-write> <command>
+                                Huawei Cloud resources in the account:
+                                whether the AI may create, modify, or delete them
+  Applies to THIS launch only — back to the built-in defaults when the
+  command exits; no flag = the safe defaults. The flags are consumed by
+  the launcher, so they work the same for every subcommand. For scripts/CI:
+    aishell --huaweicloud-permission read-write headless "plan the rollout"
+  (see the README's permission section for the three scopes: launch flag,
+  in-session picker, machine-wide shell export)
+
 On a headless server (no desktop), serve the web UI for your browser:
   hostname -I                                   find this machine's LAN address (e.g. 192.168.0.151)
   aishell web --no-open --host <LAN-IP> --port 8080 --public-url http://<public-IP>:8080/ --trusted-host <public-IP>

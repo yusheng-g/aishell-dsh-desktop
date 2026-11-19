@@ -191,6 +191,8 @@ aishell acp                 # 启动 ACP stdio 服务(供编辑器/IDE 智能体
 aishell credentials status  # 查看已存的华为云凭据(另有 set/clear)
 aishell --version           # 打印发行版版本号
 aishell plugin --profile web add <包名>   # 官方 plugin 子命令(转发给 pnpm)
+aishell --permission danger-full-access --huaweicloud-permission read-write web
+                            # 声明本次启动的权限姿态(见下文)
 ```
 
 **编辑器/IDE 智能体集成(ACP)**:`aishell acp` 通过 stdio 说 Agent Client
@@ -290,6 +292,53 @@ printf '%s\n%s' "$CI_ACCESS_KEY" "$CI_SECRET_KEY" | aishell credentials set
 会剥离 Set-Cookie 响应头,导致网页版 token→Cookie 交换失败。此标志条件性跳过
 Cookie 认证和 /api 浏览器信任围栏(保留 Host 权威校验)。仅在代理环境使用;不加
 此标志时认证行为与官方基线完全一致。Workspace WAF 仍是安全边界。
+
+### 权限标志(启动姿态)
+
+AI Shell 里有**两套互相独立的权限系统**,两个启动标志刻意分开命名——
+`--permission` 管的是 AI 在**本机磁盘与 shell** 上能做什么(沙箱与审批姿态),
+`--huaweicloud-permission` 管的是它对**华为云账号里的真实资源**能做什么
+(创建/修改/删除)。声明了其中一个,对另一个没有任何影响:
+
+```bash
+aishell --permission <read-only|workspace-write|danger-full-access> <命令>
+aishell --huaweicloud-permission <read-only|read-write> <命令>
+```
+
+- `--permission` 的取值是官方三级预设。默认即 `workspace-write`;
+  `danger-full-access` 把本地沙箱完全打开(AI 可以读写执行任何东西、无需确认
+  ——启动时会打印警告);`read-only` 则锁死沙箱姿态之外的一切写入。
+- `--huaweicloud-permission` 取 `read-only`(内置默认——AI 只能查看云资源,
+  不能改动)或 `read-write`(可以创建、修改、删除真实云资源——启动时会打印
+  警告)。取值在内部归一为 `read_only`/`read_write`。
+- 两个标志都支持 `--标志 值` 和 `--标志=值`,位置不限(子命令前后都行)。
+  重复给出时以**最后一次**为准。取值非法或缺值是使用错误(exit 2),不会启动
+  任何东西。
+- 优先级:命令行标志 > 环境变量导出 > 内置默认。
+
+设置权限姿态有**三个层次**,按"想让它维持多久"来选:
+
+| 层次 | 生效范围 | 生命周期 |
+|---|---|---|
+| `--permission` / `--huaweicloud-permission` 命令行标志 | 本次启动 | 命令退出即失效 |
+| 网页 UI 预设选择器 + `/permission` 命令 | 本次会话 | 会话日志记录;重启后回到默认 |
+| `export DSH_PERMISSION_MODE=…` / `export HW_DEFAULT_PERMISSION=…` | 本机 | 直到从 shell 配置里删掉这行 |
+
+两个启动标志由启动器本身消费——不会传给官方 CLI(官方解析器会把它们当未知
+选项拒绝),也不会写进任何文件:声明的姿态随被声明的进程生灭。桌面(图标)
+启动刻意没有标志通道——UI 就是它们的界面。
+
+```bash
+# 网页版,本次启动本地沙箱完全打开:
+aishell --permission danger-full-access web
+# 编辑器集成(ACP),仅允许读取本机:
+aishell --permission read-only acp
+# 服务器上的一次性任务,允许改动真实云资源:
+aishell --huaweicloud-permission read-write headless "规划这次发布"
+# CI 流水线:显式声明姿态,绝不依赖机器上的环境残留:
+aishell --permission danger-full-access --huaweicloud-permission read-write \
+  headless "把标签打到生产集群上"
+```
 
 ## 自更新(自有更新器,方案 A3)
 

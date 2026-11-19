@@ -44,6 +44,25 @@
 #      store/verify modules the script imports from it) installed first —
 #      and exits with the script's own code; it never falls through to the
 #      official CLI.
+#   5. Two permission flags are consumed at launch (2026-11-19):
+#      `--permission <read-only|workspace-write|danger-full-access>` exports
+#      DSH_PERMISSION_MODE — the local sandbox + approval posture the base
+#      bundle reads — and `--huaweicloud-permission <read-only|read-write>`
+#      exports HW_DEFAULT_PERMISSION — the aishell-deploy cloud-resource
+#      mode, normalized here to read_only/read_write. Two INDEPENDENT
+#      permission systems; users conflate them, so the usage text always
+#      shows both side by side. Precedence: flag > ambient export > built-in
+#      default (the export simply wins inside this process, which execs and
+#      vanishes — nothing is persisted). Both shapes `--flag value` and
+#      `--flag=value`, any argv position; repeatable, last occurrence wins.
+#      The flags are stripped from argv before any dispatch below — the
+#      official CLI (Commander) rejects unknown options, and unlike
+#      --proxy-auth there is no registered official flag to forward. The
+#      block runs EARLY, right after the DSH_HOME setup and before every
+#      first-word dispatch (guard/profile/upgrade/credentials/--port
+#      injection), precisely so a leading permission flag can never
+#      change WHICH branch runs. Invalid or missing value: usage error,
+#      exit 2, nothing launched.
 #
 # Compatibility when the official base later ships Linux CLI support: this
 # file is dist-owned and independent; an official "dsh" command would
@@ -89,6 +108,165 @@ asar_cli="$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib
 # distribution owns its data domain, an ambient DSH_HOME does not win.
 export DSH_HOME="$HOME/.aishell"
 web_profile="$DSH_HOME/profiles/web"
+
+# Permission flags (header note 5): two independent systems —
+#   --permission <read-only|workspace-write|danger-full-access>
+#       -> DSH_PERMISSION_MODE  (local sandbox + approval posture)
+#   --huaweicloud-permission <read-only|read-write>
+#       -> HW_DEFAULT_PERMISSION (Huawei Cloud resource mode,
+#          normalized to read_only/read_write before export)
+# Position-free whole-word scan (NOT a `case " $* "` substring match —
+# `--permission` as a substring would also hit inside
+# `--huaweicloud-permission`, the accepted near-confusability). Both
+# shapes `--flag value` and `--flag=value`; a bare flag with no value is
+# an error, never a boolean. Repeatable: multiple occurrences collapse,
+# LAST occurrence wins. Invalid or missing value -> usage on stderr
+# naming both flags with their vocabularies, exit 2, nothing launched.
+# On success each flag is stripped from argv (Commander would reject it)
+# and the env var is exported for the exec at the bottom only (nothing
+# persists).
+# BLOCK ORDER IS THE LOAD-BEARING PART (2026-11-19 review finding): the
+# launcher dispatches on the FIRST positional word in several places
+# below — the acp/sdk guard dispatch, --version, the update check's
+# upgrade exclusion, upgrade, credentials, the web --port 0 gate — and
+# this block MUST run before every one of them: it sits after the
+# DSH_HOME/domain setup above and before the guard dispatch, the earliest
+# first-word reader in the file. That way a leading permission flag can
+# never change WHICH branch runs (`aishell --permission read-only acp`
+# guards acp; `… web` gets the --port 0 injection; `… upgrade` skips the
+# update check and takes the upgrade branch; `… credentials status`
+# dispatches to the credentials CLI with the flag consumed and the env
+# riding in — the script never sees the flag). Nothing above this point
+# reads "$@" (the launcher-resolution loop reads $0, not $@), so the move
+# is safe in both directions.
+perm_usage_error() {
+  printf 'aishell: usage error: %s\n' "$1" >&2
+  printf '%s\n' '  permission flags (apply to this launch only, consumed by the launcher):' >&2
+  printf '%s\n' '    aishell --permission <read-only|workspace-write|danger-full-access> <command>' >&2
+  printf '%s\n' '        posture for LOCAL files and shell on this machine' >&2
+  printf '%s\n' '    aishell --huaweicloud-permission <read-only|read-write> <command>' >&2
+  printf '%s\n' '        posture for Huawei Cloud resources in the account' >&2
+  printf '%s\n' '  safe defaults apply when no flag is given; last occurrence wins' >&2
+  exit 2
+}
+
+perm_local_danger=0
+perm_cloud_danger=0
+perm_scan_done=0
+while [ "$perm_scan_done" = 0 ]; do
+  perm_scan_done=1
+  perm_i=1
+  while [ "$perm_i" -le $# ]; do
+    eval "perm_word=\${$perm_i}"
+    perm_flag=""
+    perm_remove=0
+    case "$perm_word" in
+      --permission|--huaweicloud-permission)
+        perm_flag=$perm_word
+        perm_remove=2
+        ;;
+      --permission=*|--huaweicloud-permission=*)
+        perm_flag=${perm_word%%=*}
+        perm_value=${perm_word#*=}
+        perm_remove=1
+        if [ -z "$perm_value" ]; then
+          perm_usage_error "missing value for $perm_flag (a bare flag is never a boolean)"
+        fi
+        ;;
+    esac
+    if [ "$perm_remove" = 0 ]; then
+      perm_i=$((perm_i + 1))
+      continue
+    fi
+    if [ "$perm_remove" = 2 ]; then
+      perm_next=$((perm_i + 1))
+      if [ "$perm_next" -le $# ]; then
+        eval "perm_value=\${$perm_next}"
+      else
+        perm_value=""
+      fi
+      if [ -z "$perm_value" ]; then
+        perm_usage_error "missing value for $perm_flag (a bare flag is never a boolean)"
+      fi
+    fi
+    # NOTE: the subject carries a literal "|" separator; in a case PATTERN
+    # an unquoted | is the alternative operator, so every branch quotes it.
+    case "$perm_flag|$perm_value" in
+      "--permission|read-only")
+        export DSH_PERMISSION_MODE=read-only
+        perm_local_danger=0
+        ;;
+      "--permission|workspace-write")
+        export DSH_PERMISSION_MODE=workspace-write
+        perm_local_danger=0
+        ;;
+      "--permission|danger-full-access")
+        export DSH_PERMISSION_MODE=danger-full-access
+        perm_local_danger=1
+        ;;
+      "--huaweicloud-permission|read-only")
+        export HW_DEFAULT_PERMISSION=read_only
+        perm_cloud_danger=0
+        ;;
+      "--huaweicloud-permission|read-write")
+        export HW_DEFAULT_PERMISSION=read_write
+        perm_cloud_danger=1
+        ;;
+      *)
+        if [ "$perm_flag" = "--permission" ]; then
+          perm_usage_error "invalid value for --permission: $perm_value (expected read-only | workspace-write | danger-full-access)"
+        else
+          perm_usage_error "invalid value for --huaweicloud-permission: $perm_value (expected read-only | read-write)"
+        fi
+        ;;
+    esac
+    # Strip the flag (plus its value word when two-word) from argv WITHOUT
+    # word-splitting: rotate the words before it to the back (quoted set --
+    # appends only), shift the flagged words off the front, then rotate the
+    # suffix back so the original order survives intact.
+    perm_p=$((perm_i - 1))
+    while [ "$perm_p" -gt 0 ]; do
+      set -- "$@" "$1"
+      shift
+      perm_p=$((perm_p - 1))
+    done
+    shift "$perm_remove"
+    perm_s=$(($# - (perm_i - 1)))
+    while [ "$perm_s" -gt 0 ]; do
+      set -- "$@" "$1"
+      shift
+      perm_s=$((perm_s - 1))
+    done
+    # rescan from the top: another occurrence may remain (last one wins)
+    perm_scan_done=0
+    break
+  done
+done
+
+# Danger-escalation warnings, FLAG-caused only (an ambient
+# DSH_PERMISSION_MODE/HW_DEFAULT_PERMISSION the user exported without a
+# flag is their own declaration — the launcher does not re-announce it as
+# its flag's doing): one plain audit line to stderr ALWAYS (CI logs carry
+# it without color codes), plus a yellow copy when stderr is a TTY. Safe
+# values print nothing. They run HERE, before the guard and update
+# check, so the notice is the first stderr line the user sees — before
+# any first-run install progress. No apostrophes in this copy (the
+# launcher shell-traps law: apostrophes inside single-quoted strings are
+# the recorded mistake class in this file).
+if [ "$perm_local_danger" = 1 ]; then
+  perm_warn_local="aishell: warning: --permission danger-full-access — the local sandbox is fully open for this launch: the AI may read, write, and run anything on this machine without asking. Applies to this launch only."
+  printf '%s\n' "$perm_warn_local" >&2
+  if [ -t 2 ]; then
+    printf '\033[33m%s\033[0m\n' "$perm_warn_local" >&2
+  fi
+fi
+if [ "$perm_cloud_danger" = 1 ]; then
+  perm_warn_cloud="aishell: warning: --huaweicloud-permission read-write — the AI may create, modify, and delete real resources in the Huawei Cloud account for this launch. Applies to this launch only."
+  printf '%s\n' "$perm_warn_cloud" >&2
+  if [ -t 2 ]; then
+    printf '\033[33m%s\033[0m\n' "$perm_warn_cloud" >&2
+  fi
+fi
 
 # Guard-target dispatch (ACP pathway, 2026-10-29): the ACP server profile
 # must carry the plugin set — guard it, not web. BOTH invocation shapes
