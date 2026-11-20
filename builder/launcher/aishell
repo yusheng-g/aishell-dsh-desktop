@@ -48,8 +48,10 @@
 #      `--permission <read-only|workspace-write|danger-full-access>` exports
 #      DSH_PERMISSION_MODE — the local sandbox + approval posture the base
 #      bundle reads — and `--huaweicloud-permission <read-only|read-write>`
-#      exports HW_DEFAULT_PERMISSION — the aishell-deploy cloud-resource
-#      mode, normalized here to read_only/read_write. Two INDEPENDENT
+#      exports AISHELL_POSTURE_DECLARE with the posture literal; the
+#      preinstall guard writes it into the profile's patch layer as the
+#      deploy plugin's startupPosture config (plugins 0.0.38 reads config
+#      once at mount — env carries no posture authority). Two INDEPENDENT
 #      permission systems; users conflate them, so the usage text always
 #      shows both side by side. Precedence: flag > ambient export > built-in
 #      default (the export simply wins inside this process, which execs and
@@ -113,8 +115,8 @@ web_profile="$DSH_HOME/profiles/web"
 #   --permission <read-only|workspace-write|danger-full-access>
 #       -> DSH_PERMISSION_MODE  (local sandbox + approval posture)
 #   --huaweicloud-permission <read-only|read-write>
-#       -> HW_DEFAULT_PERMISSION (Huawei Cloud resource mode,
-#          normalized to read_only/read_write before export)
+#       -> AISHELL_POSTURE_DECLARE (the posture literal; the preinstall
+#          guard turns it into the deploy plugin's startupPosture config)
 # Position-free whole-word scan (NOT a `case " $* "` substring match —
 # `--permission` as a substring would also hit inside
 # `--huaweicloud-permission`, the accepted near-confusability). Both
@@ -150,9 +152,77 @@ perm_usage_error() {
   exit 2
 }
 
+# Archive every stored zero-turn (blank) Session so the web client cannot
+# reuse one that was pinned under a previous launch's declaration (see the
+# blank-session-archive comment at the call site for the full mechanism).
+# Blankness is judged the same way the Host judges it (api
+# session-controller claim(): a Session is reusable when its log holds no
+# turn/start event) — the launcher greps the session log generations for
+# that event marker. Archive = append the session id to the workspace
+# registry's archivedSessionIds in $DSH_HOME/storages/workspace.json (the
+# exact set the UI's own archive action writes; unarchive from the UI
+# restores the Session intact). The registry file is read-modify-written
+# with python (present on every Linux/macOS host the launcher supports);
+# a missing file or a malformed one aborts the archive silently — never
+# block a launch over bookkeeping — and the Host lazily creates the
+# registry on first boot, so writing it here is the documented shape.
+perm_archive_blank_sessions() {
+  [ -d "$DSH_HOME/sessions" ] || return 0
+  [ -f "$DSH_HOME/storages/workspace.json" ] || return 0
+  python3 - "$DSH_HOME" <<'PYARCHIVE' || true
+import json, glob, os, sys
+
+dsh_home = sys.argv[1]
+registry_path = os.path.join(dsh_home, 'storages', 'workspace.json')
+try:
+    with open(registry_path, encoding='utf-8') as f:
+        registry = json.load(f)
+except (OSError, ValueError):
+    sys.exit(0)  # unreadable registry: leave everything alone
+
+blanks = []
+for project_dir in glob.glob(os.path.join(dsh_home, 'sessions', '*')):
+    for session_dir in glob.glob(os.path.join(project_dir, 'session-*')):
+        session_id = os.path.basename(session_dir)
+        log_paths = sorted(glob.glob(os.path.join(session_dir, 'session*.jsonl*')))
+        has_turn_start = False
+        for log in log_paths:
+            try:
+                with open(log, 'rb') as f:
+                    for raw in f:
+                        if b'turn/start' in raw:
+                            has_turn_start = True
+                            break
+            except OSError:
+                continue
+            if has_turn_start:
+                break
+        if log_paths and not has_turn_start:
+            blanks.append(session_id)
+
+if not blanks:
+    sys.exit(0)
+
+archived = registry.get('global', {}).get('archivedSessionIds', [])
+already = set(archived)
+new_ids = [s for s in blanks if s not in already]
+if not new_ids:
+    sys.exit(0)
+
+archived.extend(new_ids)
+registry.setdefault('global', {})['archivedSessionIds'] = archived
+tmp = registry_path + '.tmp'
+with open(tmp, 'w', encoding='utf-8') as f:
+    json.dump(registry, f, indent=1)
+os.replace(tmp, registry_path)
+print(f'aishell: archived {len(new_ids)} blank session(s) so this launch starts fresh under the declared permission')
+PYARCHIVE
+}
+
 perm_local_danger=0
 perm_cloud_danger=0
 perm_scan_done=0
+perm_flag_seen=0
 while [ "$perm_scan_done" = 0 ]; do
   perm_scan_done=1
   perm_i=1
@@ -189,6 +259,7 @@ while [ "$perm_scan_done" = 0 ]; do
         perm_usage_error "missing value for $perm_flag (a bare flag is never a boolean)"
       fi
     fi
+    perm_flag_seen=1
     # NOTE: the subject carries a literal "|" separator; in a case PATTERN
     # an unquoted | is the alternative operator, so every branch quotes it.
     case "$perm_flag|$perm_value" in
@@ -205,11 +276,11 @@ while [ "$perm_scan_done" = 0 ]; do
         perm_local_danger=1
         ;;
       "--huaweicloud-permission|read-only")
-        export HW_DEFAULT_PERMISSION=read_only
+        export AISHELL_POSTURE_DECLARE=read_only
         perm_cloud_danger=0
         ;;
       "--huaweicloud-permission|read-write")
-        export HW_DEFAULT_PERMISSION=read_write
+        export AISHELL_POSTURE_DECLARE=read_write
         perm_cloud_danger=1
         ;;
       *)
@@ -243,8 +314,25 @@ while [ "$perm_scan_done" = 0 ]; do
   done
 done
 
+# Blank-session archive (permission-flag effectuation, 2026-11-20): the
+# web client's session/create REUSES a stored blank Session (zero turns)
+# instead of minting one — ui-workspace createInWorkspace picks the first
+# blank with a matching cwd, and the Host claim() resumes it, so the page
+# shows the permission that blank was PINNED with at its creation, not
+# what this launch declared. A declared --permission therefore has to
+# retire every zero-turn blank BEFORE the Host boots, or the first
+# conversation answers to a previous launch's declaration. This runs
+# ONLY when the flag was consumed (a launch without --permission never
+# touches the user's session data). Archive, never delete: the id is
+# appended to the workspace registry's archivedSessionIds (the same set
+# the UI's archive action writes; unarchiving from the UI restores the
+# Session with its recorded position intact).
+if [ "$perm_flag_seen" = 1 ]; then
+  perm_archive_blank_sessions
+fi
+
 # Danger-escalation warnings, FLAG-caused only (an ambient
-# DSH_PERMISSION_MODE/HW_DEFAULT_PERMISSION the user exported without a
+# DSH_PERMISSION_MODE the user exported without a
 # flag is their own declaration — the launcher does not re-announce it as
 # its flag's doing): one plain audit line to stderr ALWAYS (CI logs carry
 # it without color codes), plus a yellow copy when stderr is a TTY. Safe

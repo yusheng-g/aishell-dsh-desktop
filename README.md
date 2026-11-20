@@ -367,7 +367,7 @@ matches how long you want it to hold:
 |---|---|---|
 | `--permission` / `--huaweicloud-permission` flag | this launch | expires when the command exits |
 | Web UI preset picker + `/permission` command | this session | session log; a restart returns to the default |
-| `export DSH_PERMISSION_MODE=…` / `export HW_DEFAULT_PERMISSION=…` | this machine | until you remove the line from your shell profile |
+| `export DSH_PERMISSION_MODE=…` | this machine | until you remove the line from your shell profile |
 
 The launch flags are consumed by the launcher itself — they never reach the
 official CLI (which would reject them as unknown options), and neither
@@ -386,6 +386,25 @@ aishell --huaweicloud-permission read-write headless "plan the rollout"
 aishell --permission danger-full-access --huaweicloud-permission read-write \
   headless "apply the tag to the production cluster"
 ```
+
+**What the launch flags govern — new sessions.** `--permission` decides
+what a session *begins with*; sessions are individual state (each keeps
+the posture it started with, which is the harness's per-session design).
+Two consequences worth knowing:
+
+- The web client reuses a stored *blank* session (zero turns, same
+  workspace) instead of minting one — a space- and state-saving design.
+  A blank pinned by an earlier launch answers to that launch's
+  declaration, not this one's. When a `--permission` flag rides the
+  launch, the launcher archives every stored blank session first, so
+  the first conversation you open is born under the flag you just
+  declared. Archiving never deletes: the sessions stay in the archive
+  and can be restored from the UI at any time. Caveat: an unsent draft
+  in a blank session is not reachable while it is archived — send or
+  copy drafts you care about before launching with the flag.
+- Opening a *historical* session shows that session's own recorded
+  posture — the launch flags do not reach into it. Switch those with
+  the in-conversation permission picker.
 
 ## Self-update (first-party updater, plan A3)
 

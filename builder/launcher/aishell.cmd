@@ -52,8 +52,10 @@ rem      --permission <read-only|workspace-write|danger-full-access>
 rem        exports DSH_PERMISSION_MODE - the local sandbox + approval
 rem        posture the base bundle reads.
 rem      --huaweicloud-permission <read-only|read-write>
-rem        exports HW_DEFAULT_PERMISSION - the aishell-deploy cloud-resource
-rem        mode, normalized to read_only/read_write.
+rem        exports AISHELL_POSTURE_DECLARE - the posture literal; the
+rem        preinstall guard turns it into the deploy plugin's
+rem        startupPosture config (plugins 0.0.38: env carries no posture
+rem        authority, so an agent cannot steer the cloud posture).
 rem      Two INDEPENDENT permission systems; the usage text shows both side
 rem      by side. Precedence: flag > ambient export > built-in default.
 rem      Both shapes "--flag value" and "--flag=value", any argv position;
@@ -122,6 +124,17 @@ set "PERM_SECOND="
 set "PERM_N=0"
 call :perm_scan %*
 if defined PERM_ERROR exit /b 2
+rem Blank-session archive (mirrors the Linux launcher; see that file's
+rem perm_archive_blank_sessions for the full mechanism): a declared
+rem --permission/--huaweicloud-permission flag retires stored zero-turn
+rem sessions by appending their ids to the workspace registry's
+rem archivedSessionIds, so the web client cannot reuse a blank pinned
+rem under a previous launch's declaration. Runs ONLY when a flag was
+rem consumed. Windows has no python3 guarantee; PowerShell edits the
+rem registry JSON (PS 5+ ships with every supported Windows). A missing
+rem registry or any failure is a silent no-op - bookkeeping never blocks
+rem a launch. NOTE live-verify pending: no Windows artifact yet.
+if defined PERM_FLAG_SEEN call :perm_archive_blank_sessions
 rem first + second KEPT words - the dispatches below read them instead of
 rem %~1/%~2 (the permission flags are already consumed out of PERM_ARGS).
 rem Captured through a CALL counter, NOT a parenthesized for block: %VAR%
@@ -187,6 +200,7 @@ goto perm_scan
 
 :perm_apply_local
 set "PERM_VAL=%~1"
+set "PERM_FLAG_SEEN=1"
 if "%PERM_VAL%"=="read-only" set "DSH_PERMISSION_MODE=read-only" & set "PERM_LOCAL_DANGER=0" & exit /b
 if "%PERM_VAL%"=="workspace-write" set "DSH_PERMISSION_MODE=workspace-write" & set "PERM_LOCAL_DANGER=0" & exit /b
 if "%PERM_VAL%"=="danger-full-access" set "DSH_PERMISSION_MODE=danger-full-access" & set "PERM_LOCAL_DANGER=1" & exit /b
@@ -199,8 +213,9 @@ exit /b
 
 :perm_apply_cloud
 set "PERM_VAL=%~1"
-if "%PERM_VAL%"=="read-only" set "HW_DEFAULT_PERMISSION=read_only" & set "PERM_CLOUD_DANGER=0" & exit /b
-if "%PERM_VAL%"=="read-write" set "HW_DEFAULT_PERMISSION=read_write" & set "PERM_CLOUD_DANGER=1" & exit /b
+set "PERM_FLAG_SEEN=1"
+if "%PERM_VAL%"=="read-only" set "AISHELL_POSTURE_DECLARE=read_only" & set "PERM_CLOUD_DANGER=0" & exit /b
+if "%PERM_VAL%"=="read-write" set "AISHELL_POSTURE_DECLARE=read_write" & set "PERM_CLOUD_DANGER=1" & exit /b
 call :perm_usage_error "invalid value for --huaweicloud-permission: %PERM_VAL% (the valid values are listed below)"
 exit /b
 
@@ -213,6 +228,44 @@ echo     aishell --huaweicloud-permission ^<read-only^|read-write^> ^<command^> 
 echo         posture for Huawei Cloud resources in the account 1>&2
 echo   safe defaults apply when no flag is given; last occurrence wins 1>&2
 set "PERM_ERROR=1"
+exit /b
+
+:perm_archive_blank_sessions
+rem PowerShell mirror of the Linux launcher's python archive: judge
+rem blankness by grepping each session log generation for "turn/start"
+rem (the Host claim() criterion), then append zero-turn ids to the
+rem workspace registry's archivedSessionIds. Any failure is a silent
+rem no-op. DSH_HOME is set by the launcher header; sessions root and
+rem registry paths mirror the Linux file's shapes.
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$ErrorActionPreference='Stop';" ^
+  "try {" ^
+  "  $sessionsRoot = Join-Path $env:DSH_HOME 'sessions';" ^
+  "  $registryPath = Join-Path $env:DSH_HOME 'storages\workspace.json';" ^
+  "  if (-not (Test-Path $sessionsRoot) -or -not (Test-Path $registryPath)) { exit 0 }" ^
+  "  $blanks = @();" ^
+  "  Get-ChildItem -Path $sessionsRoot -Directory | ForEach-Object {" ^
+  "    $project = $_;" ^
+  "    Get-ChildItem -Path $project.FullName -Directory -Filter 'session-*' | ForEach-Object {" ^
+  "      $logs = Get-ChildItem -Path $_.FullName -Filter 'session*.jsonl*' -ErrorAction SilentlyContinue;" ^
+  "      if ($logs) {" ^
+  "        $hasTurn = $false;" ^
+  "        foreach ($log in $logs) {" ^
+  "          if (Select-String -Path $log.FullName -Pattern 'turn/start' -SimpleMatch -Quiet) { $hasTurn = $true; break }" ^
+  "        }" ^
+  "        if (-not $hasTurn) { $blanks += $_.Name }" ^
+  "      }" ^
+  "    }" ^
+  "  }" ^
+  "  if ($blanks.Count -eq 0) { exit 0 }" ^
+  "  $registry = Get-Content $registryPath -Raw | ConvertFrom-Json;" ^
+  "  $existing = @($registry.global.archivedSessionIds);" ^
+  "  $new = @($blanks | Where-Object { $existing -notcontains $_ });" ^
+  "  if ($new.Count -eq 0) { exit 0 }" ^
+  "  $registry.global.archivedSessionIds = @($existing + $new);" ^
+  "  $registry | ConvertTo-Json -Depth 10 | Set-Content $registryPath -Encoding UTF8;" ^
+  "  Write-Output ('aishell: archived ' + $new.Count + ' blank session(s) so this launch starts fresh under the declared permission');" ^
+  "} catch { exit 0 }"
 exit /b
 
 :perm_done

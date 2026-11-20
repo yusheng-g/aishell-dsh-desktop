@@ -1282,7 +1282,7 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   # and the leg false-redded on a correct launch.
   for _pid in $(pgrep -f "@deepseek-aidsh-desktop" 2>/dev/null); do
     if tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^DSH_PERMISSION_MODE=danger-full-access$' \
-      && tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^HW_DEFAULT_PERMISSION=read_write$'; then
+      && tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^AISHELL_POSTURE_DECLARE=read_write$'; then
       PERM_ENV_OK=1
       break
     fi
@@ -1322,7 +1322,7 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   for _pid in $(pgrep -f "@deepseek-aidsh-desktop" 2>/dev/null); do
     if tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^DSH_PERMISSION_MODE=workspace-write$'; then
       PERM_TR_ENV_OK=1
-      if ! tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^HW_DEFAULT_PERMISSION='; then
+      if ! tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^AISHELL_POSTURE_DECLARE='; then
         PERM_TR_CLOUD_ABSENT=1
       fi
       break
@@ -1334,9 +1334,9 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
     bad "perm: trailing equals form env not found in spawned environ"
   fi
   if [ "$PERM_TR_CLOUD_ABSENT" = 1 ]; then
-    ok "perm: no cloud flag = no HW_DEFAULT_PERMISSION export (safe default)"
+    ok "perm: no cloud flag = no AISHELL_POSTURE_DECLARE export (safe default)"
   else
-    bad "perm: HW_DEFAULT_PERMISSION present without a flag (ambient leak?)"
+    bad "perm: AISHELL_POSTURE_DECLARE present without a flag (ambient leak?)"
   fi
   pkill -f -- "--permission=workspace-write" 2>/dev/null || true
   rm -f "$PERM_TR_LOG"

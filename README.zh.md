@@ -322,7 +322,7 @@ aishell --huaweicloud-permission <read-only|read-write> <命令>
 |---|---|---|
 | `--permission` / `--huaweicloud-permission` 命令行标志 | 本次启动 | 命令退出即失效 |
 | 网页 UI 预设选择器 + `/permission` 命令 | 本次会话 | 会话日志记录;重启后回到默认 |
-| `export DSH_PERMISSION_MODE=…` / `export HW_DEFAULT_PERMISSION=…` | 本机 | 直到从 shell 配置里删掉这行 |
+| `export DSH_PERMISSION_MODE=…` | 本机 | 直到从 shell 配置里删掉这行 |
 
 两个启动标志由启动器本身消费——不会传给官方 CLI(官方解析器会把它们当未知
 选项拒绝),也不会写进任何文件:声明的姿态随被声明的进程生灭。桌面(图标)
@@ -339,6 +339,20 @@ aishell --huaweicloud-permission read-write headless "规划这次发布"
 aishell --permission danger-full-access --huaweicloud-permission read-write \
   headless "把标签打到生产集群上"
 ```
+
+**启动标志管的是新会话。** `--permission` 决定的是一个会话的**出生值**;
+会话各自持有状态(每个会话保留它出生时的姿态——这是底座按会话设计的
+本意)。两个值得知道的推论:
+
+- 网页客户端打开时会**复用**磁盘上已有的空白会话(零轮次、同工作区),
+  而不是每次新建——这是底座省空间、保状态的既有设计。被复用的空白会话
+  回答的是**创建它那次启动**的声明,不是本次的。因此:带 `--permission`
+  启动时,启动器会先把所有空白会话归档,保证你打开的第一个对话出生在你
+  刚声明的姿态下。归档不删除——会话进入归档区,随时可在界面里恢复。
+  注意:空白会话里未发送的草稿在归档期间不可见——在意草稿的话,带标志
+  启动前先发送或复制出来。
+- 打开**历史会话**显示的是该会话自己记录的姿态——启动标志对它无效,
+  需要改就在对话内的权限选择器里切换。
 
 ## 自更新(自有更新器,方案 A3)
 
