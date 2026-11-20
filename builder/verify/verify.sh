@@ -1641,11 +1641,36 @@ if target is None:
     print('close: no mapped content window within 60s', file=sys.stderr)
     sys.exit(1)
 
-cm = ev.ClientMessage(window=target.id, client_type=WM_PROTOCOLS,
-                      data=(32, (WM_DELETE, 0, 0, 0, 0)))
-cm.type = X.ClientMessage
-target.send_event(cm, event_mask=0)
-d.flush()
+# The window can appear BEFORE the client has its X event channel fully
+# wired for the first seconds after Host-ready (the Host-ready log line the
+# shell polls is the signal to look, not the signal the window consumes
+# events yet). A WM_DELETE sent into that gap is silently DROPPED — no
+# error, no close, the family stays alive and the leg reports a phantom
+# "D17 regression" (live-found: the same bytes, same display, same script
+# exited cleanly on resend). Settle, then send with a resend confirmation:
+# a close that landed is followed by the window unmapping/destroying, so
+# poll for the window's disappearance and resend once per second while it
+# remains.
+time.sleep(3)
+
+for attempt in range(15):
+    cm = ev.ClientMessage(window=target.id, client_type=WM_PROTOCOLS,
+                          data=(32, (WM_DELETE, 0, 0, 0, 0)))
+    cm.type = X.ClientMessage
+    target.send_event(cm, event_mask=0)
+    d.flush()
+    time.sleep(1)
+    try:
+        if target.get_attributes().map_state == 0:
+            print(f'close: WM_DELETE_WINDOW delivered to window {target.id} (attempt {attempt + 1}, window unmapped)')
+            break
+    except Exception:
+        # BadWindow — the window is already destroyed, which is the success shape.
+        print(f'close: WM_DELETE_WINDOW delivered to window {target.id} (attempt {attempt + 1}, window destroyed)')
+        break
+else:
+    # All attempts consumed the deadline without the window going away.
+    print(f'close: WM_DELETE_WINDOW delivered to window {target.id} (no unmap observed — the shell decides below)')
 print(f'close: WM_DELETE_WINDOW delivered to window {target.id}')
 PYCLOSE
     if [ "$CLOSE_SENT" = 1 ]; then
