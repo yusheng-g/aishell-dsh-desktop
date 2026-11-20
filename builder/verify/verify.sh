@@ -105,22 +105,28 @@ launch_app() {
   if [ "$OFFLINE" = 1 ]; then
     netns=(unshare --net -- sh -c 'ip link set lo up 2>/dev/null || true; exec "$@"' --)
   fi
-  "${netns[@]}" env -u ELECTRON_RUN_AS_NODE \
-    HOME="$HOME_DIR" \
-    LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-    "$app/@deepseek-aidsh-desktop" --no-sandbox --disable-gpu --use-gl=swiftshader \
-    >"$LOG" 2>&1 &
-  VERIFY_APP_PID=$!
-  # Own process group (2026-11-20 close-leg post-mortem): a bare kill of the
+  # Setsid launch (2026-11-20 close-leg post-mortem): a bare kill of the
   # main PID leaves Electron's GPU/network/renderer children orphaned and
   # alive (live-proven: SIGKILL of the main left three children reparented to
   # init, still holding the X connection and the single-instance lock's
   # user-data dir) — the NEXT launch boots inside that wreckage, its quit
   # inspection behaves erratically, and the close leg reported a phantom
-  # regression. A dedicated group lets stop() take the whole family down.
-  set -m
-  VERIFY_APP_PGID=$(ps -o pgid= -p "$VERIFY_APP_PID" | tr -d ' ')
-  set +m
+  # regression. setsid --wait gives the app its own session WITHOUT set -m
+  # (under set -e, job control changed signal dispositions and the first
+  # battery run with it died before its first assertion — live-found), and
+  # keeps $! valid for the kill -0 monitors (setsid lives until the app
+  # exits). VERIFY_APP_PGID is $! itself: setsid's child runs in the new
+  # session whose pgid equals the app pid; killing the negative of $!'s
+  # group reaches the family. (setsid execs the program in the child when it
+  # is not a session leader itself — verify.sh never is, being job-control
+  # free — so $! IS the app pid and its own group leader.)
+  setsid --wait "${netns[@]}" env -u ELECTRON_RUN_AS_NODE \
+    HOME="$HOME_DIR" \
+    LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    "$app/@deepseek-aidsh-desktop" --no-sandbox --disable-gpu --use-gl=swiftshader \
+    >"$LOG" 2>&1 &
+  VERIFY_APP_PID=$!
+  VERIFY_APP_PGID="$VERIFY_APP_PID"
 }
 stop_app() { stop; }
 
