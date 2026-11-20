@@ -30,7 +30,25 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.37 line (team/main @ 15f4f8d, 2026-11-19): FOURTEEN
+Current pin — the 0.0.38 line (team/main @ b6a6ca5, 2026-11-20): FOURTEEN
+registry tarballs, sha1-verified against `npm view dist.shasum` per package
+on registry.npmjs.org (the tgz provenance law). This is the first line
+vetted on the 0.2.2-rc.5 base: b9afe50 moves every dsh-* range to
+`0.2.2-rc.5` exactly (the --replace form — older hosts dropped, not
+continued), which the rc.4 base's new bundle compatibility gate requires
+(a bundle whose peerDependencies range omits the running DSH version is
+skipped whole by the profile loader; the 0.0.37 line's rc.3-stopped
+ranges made the aggregate silently vanish on an rc.5 runtime, caught
+red by the battery's sdk route assertion — agent-default-model stayed
+on the official default). Two fixes ride the bump: 92d8b5d (llm) names a
+refusal with a failure code the harness routes on (pairs with the rc.5
+base's CONTENT_REFUSED machinery), c5ea460 (credentials) keeps reading
+the permission mode past start-up. Published to npm at 2026-11-20
+11:11 +0800; all fourteen tarballs fetched from registry.npmjs.org
+directly at pin time. The MCP server pin stays 0.0.6 (npm latest formal
+unchanged).
+
+Previous pin — the 0.0.37 line (team/main @ 15f4f8d, 2026-11-19): FOURTEEN
 registry tarballs, sha1-verified against `npm view dist.shasum` per package
 on registry.npmjs.org (the tgz provenance law). New package:
 aishell-dsh-huaweicloud-skills-market (c522b8c) browses and installs
