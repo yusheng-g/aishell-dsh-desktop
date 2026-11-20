@@ -111,6 +111,16 @@ launch_app() {
     "$app/@deepseek-aidsh-desktop" --no-sandbox --disable-gpu --use-gl=swiftshader \
     >"$LOG" 2>&1 &
   VERIFY_APP_PID=$!
+  # Own process group (2026-11-20 close-leg post-mortem): a bare kill of the
+  # main PID leaves Electron's GPU/network/renderer children orphaned and
+  # alive (live-proven: SIGKILL of the main left three children reparented to
+  # init, still holding the X connection and the single-instance lock's
+  # user-data dir) — the NEXT launch boots inside that wreckage, its quit
+  # inspection behaves erratically, and the close leg reported a phantom
+  # regression. A dedicated group lets stop() take the whole family down.
+  set -m
+  VERIFY_APP_PGID=$(ps -o pgid= -p "$VERIFY_APP_PID" | tr -d ' ')
+  set +m
 }
 stop_app() { stop; }
 
@@ -136,6 +146,20 @@ stop() {
     sleep 0.2
   done
   kill -9 "$VERIFY_APP_PID" 2>/dev/null || true
+  # Family sweep (2026-11-20 close-leg post-mortem): SIGKILL of the main PID
+  # kills only that PID — Electron's GPU/network/renderer children survive,
+  # orphaned, still holding the X connection and the user-data dir the next
+  # launch reuses (live-proven: three children stayed alive in a probe). Take
+  # the whole process group down, then wait for EVERY family member; the
+  # relaunch must not start inside the previous instance's wreckage.
+  if [ -n "${VERIFY_APP_PGID:-}" ]; then
+    kill -TERM -- -"$VERIFY_APP_PGID" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      ps -eo args= | grep -F "$APP/@deepseek-aidsh-desktop" | grep -cv grep >/dev/null || return 0
+      sleep 0.2
+    done
+    kill -KILL -- -"$VERIFY_APP_PGID" 2>/dev/null || true
+  fi
 }
 trap stop EXIT
 
@@ -160,7 +184,7 @@ if [ -n "$PREV_APP" ]; then
     [ $SECONDS -ge $deadline ] && { bad "upgrade: OLD app Host not ready"; break; }
     sleep 3
   done
-  stop_app; unset VERIFY_APP_PID
+  stop_app; unset VERIFY_APP_PID VERIFY_APP_PGID
   if grep -qE "aishell web: http|dsh web: http" "$LOG"; then ok "upgrade: previous build seeded the profile"; fi
 fi
 
@@ -351,7 +375,7 @@ else
   bad "internalize: no web URL in log — RPC checks not run"
 fi
 
-stop; unset VERIFY_APP_PID
+stop; unset VERIFY_APP_PID VERIFY_APP_PGID
 
 # ---- 3 brand: shell asar carries no official identity ----
 # Reuse the build worktree's @electron/asar (same binary cli.mjs uses for the
@@ -1106,7 +1130,7 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   else
     bad "cli: coexistence run failed (desktop ready: $CO_READY, cli: $CLI_VER, desktop alive: $DESKTOP_ALIVE)"
   fi
-  stop; unset VERIFY_APP_PID
+  stop; unset VERIFY_APP_PID VERIFY_APP_PGID
   rm -f "$CLI_CO_LOG"
 
   # V-coexist (post-state): both profiles hold independent plugin sets and
@@ -1355,7 +1379,7 @@ print('yes' if '@huaweidevtools/aishell-dsh-base' in m.get('dsh',{}).get('profil
   else
     bad "restore: aishell base missing from profile bundles after relaunch"
   fi
-  stop; unset VERIFY_APP_PID
+  stop; unset VERIFY_APP_PID VERIFY_APP_PGID
 else
   bad "restore: profile manifest absent — restore check not run"
 fi
@@ -1560,7 +1584,7 @@ print(' | '.join(parts))
     # (d) AC4 log law: relaunch once more with NOTHING tampered — the
     # guard must be byte-silent (no removal line on a clean launch; the
     # healthy-launch log contract is the whole point of the fast path).
-    stop; unset VERIFY_APP_PID
+    stop; unset VERIFY_APP_PID VERIFY_APP_PGID
     launch
     deadline=$((SECONDS + 180))
     until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
@@ -1575,7 +1599,7 @@ print(' | '.join(parts))
         ok "tamper-guard: clean relaunch silent (no removal line — AC4)"
       fi
     fi
-    stop; unset VERIFY_APP_PID
+    stop; unset VERIFY_APP_PID VERIFY_APP_PGID
   else
     bad "tamper-guard: relaunch after attack never became ready (see $LOG)"
   fi
@@ -1681,13 +1705,28 @@ PYCLOSE
       while :; do
         REMAIN="$(ps -eo args= | grep -F "$APP/@deepseek-aidsh-desktop" | grep -cv grep || true)"
         [ "$REMAIN" = "0" ] && { ok "close: all app processes exited after WM_DELETE_WINDOW (D17)"; break; }
-        [ $SECONDS -ge $deadline ] && { bad "close: $REMAIN process(es) still alive 60s after close (D17 regression?)"; break; }
+        if [ $SECONDS -ge $deadline ]; then
+          # Survivors dump (2026-11-20 close-leg post-mortem): the bare count
+          # said "D17 regression?" while the app bytes were identical to a
+          # passing build — the evidence that decided the diagnosis was the
+          # survivors' state, gathered by hand. Bake it in: every surviving
+          # process's identity plus the app log's own quit-chain lines, in
+          # the failure note itself, so the next red names its cause.
+          {
+            echo "close survivors detail (processes + wait channels):"
+            ps -eo pid,ppid,stat,wchan:24,args= | grep -F "$APP/@deepseek-aidsh-desktop" | grep -v grep
+            echo "app log tail:"
+            tail -12 "$LOG"
+          } >> /tmp/aishell-close-survivors.txt
+          bad "close: $REMAIN process(es) still alive 60s after close (D17 regression?) — survivor dump: /tmp/aishell-close-survivors.txt"
+          break
+        fi
         sleep 2
       done
     else
       bad "close: WM_DELETE_WINDOW delivery failed (no mapped window or X11 error)"
     fi
-    stop; unset VERIFY_APP_PID
+    stop; unset VERIFY_APP_PID VERIFY_APP_PGID
   fi
 else
   bad "close: python3 python-xlib unavailable — close-quits check not run (install python-xlib)"
