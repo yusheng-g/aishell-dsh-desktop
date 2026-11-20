@@ -838,6 +838,7 @@ export function writeCompliancePatch(profileDir) {
   writePromptRows(profileDir, patchPath)
   writeWelcomeSuppression(profileDir, patchPath, readFileSync(patchPath, 'utf8'))
   writeAcpModelRoute(profileDir, patchPath)
+  writeDeployPostureRow(patchPath)
 }
 
 /**
@@ -1070,6 +1071,50 @@ export function writeAcpModelRoute(profileDir, patchPath) {
   // Byte-compare guard (2026-11-18 tamper guard fast path): see
   // writePromptRows — a canonical layer costs zero writes (the read and
   // the compare share one in-lock snapshot).
+  if (next !== firstRead) writeFileSync(patchPath, next)
+}
+
+/**
+ * Feed the launcher's Huawei Cloud permission flag into the deploy plugin's
+ * startup posture (plugins 0.0.38+).
+ *
+ * The deploy plugin (aishell-dsh-deploy) owns the read-only/read-write
+ * posture of Huawei Cloud resources. Since 0.0.38 the posture new Sessions
+ * begin with is a deployment statement the plugin reads from its `startupPosture`
+ * config — the plugin no longer reads the HW_DEFAULT_PERMISSION environment
+ * variable itself (the plugins-repo rework 33a837e scoped the mode to one
+ * Session and moved the deployment statement to config). The launcher's
+ * `--huaweicloud-permission read-write` flag still exports
+ * HW_DEFAULT_PERMISSION for the launched process (b0d5240b), so this row is
+ * the bridge: the profile's user patch layer applies AFTER the bundle layer
+ * (the same law writeAcpModelRoute rides), and a `- id: aishell-deploy` row
+ * here overrides the plugin's own default with the launcher's declared
+ * posture. A `!!js` expression reads the variable at profile load, the same
+ * form the official base uses for DSH_PERMISSION_MODE and the aggregate
+ * uses for DSH_TELEMETRY_MODE.
+ *
+ * The row is distribution-owned (the posture authority): an existing
+ * aishell-deploy row — ours, drifted, or user-authored — is REPLACED with
+ * the canonical form, so the launcher's flag is always the posture source
+ * of truth. Unlike the acp row this applies to EVERY guarded profile: the
+ * flag is per-launch, the posture is what that launch's Sessions begin
+ * with, and any profile can be launched with the flag.
+ * Idempotent line-surgery in the writeCompliancePatch style. Exported for
+ * the unit test — the export is the function itself, never a second
+ * implementation.
+ * @param {string} patchPath - the profile's cordis.patch.yml path.
+ */
+export function writeDeployPostureRow(patchPath) {
+  const ROW = '- id: aishell-deploy\n'
+    + '  # Distribution-owned posture bridge (see writeDeployPostureRow): the\n'
+    + '  # launcher exports HW_DEFAULT_PERMISSION for --huaweicloud-permission.\n'
+    + '  config:\n'
+    + '    startupPosture: !!js "process.env.HW_DEFAULT_PERMISSION === \'read_write\' ? \'read_write\' : \'read_only\'"\n'
+  const firstRead = readFileSync(patchPath, 'utf8')
+  const { text, replaced } = replaceRowBlock(firstRead, 'aishell-deploy', ROW)
+  const next = replaced ? text : appendRowBlock(text, ROW)
+  // Byte-compare guard: a canonical layer costs zero writes (same law as
+  // writeAcpModelRoute — the read and the compare share one snapshot).
   if (next !== firstRead) writeFileSync(patchPath, next)
 }
 
