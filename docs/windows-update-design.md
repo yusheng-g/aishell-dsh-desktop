@@ -505,7 +505,7 @@ U2（P1，独立 rev）：
 | W-U12 | 进度窗轮询文件方案抖动（对比 Linux fifo） | 低 | 接受 1s 粒度；有终端时直接 console 进度（更优）；headless 无进度只是体验退化非功能缺失 |
 | W-U13 | Windows setup.exe 尺寸逼近 400MB 上传阈值（`-threshold=419430400`，2026-10-20 增补） | 低 | 现水位 286MB、余量 ~114MB；逼近时抬阈值（一处常量）；W2 签名 + payload 扩容是两个增长源，发布前 spot check 产物尺寸 |
 | W-U14 | **全量下载 286MB vs 官方 blockmap 差分下载（~几十 MB）——慢链体验差距**（2026-10-20 三审发现） | 中 | 底座无关决策的代价：blockmap 需 electron-updater + SHA-512 YAML feed + 签名 publisher 校验，走它 = 放弃 A3 feed 体系。缓解：A3 进度窗可见（决策五）让用户感知进度而非冻结；内网镜像预取（npmmirror 已是 ELECTRON_MIRROR）；W2 签名后若下载体积成投诉热点，可评估"双 feed"（A3 JSON + electron-updater YAML 并存，签名版用差分、unsigned 用全量）作为独立优化项——非 P0，不阻塞首版 |
-| W-U15 | **任务保护缺失导致硬杀 Host 丢用户工作**（2026-10-20 三审发现，已设计修复） | 高→已设计 | D14 win32 hunk 在 spawn 升级链前调 `host.updateTasks('inspect'/'lock')` + `backend.stop()` 优雅关停（镜像官方 beforeRestart main.ts:591-638）；CLI 发起路径无 Host 可保护，跳过；verify U5 腿覆盖活跃任务场景 |
+| W-U15 | **任务保护缺失导致硬杀 Host 丢用户工作**（2026-10-20 三审发现，已设计修复） | 高→已设计 | D14 win32 hunk 在 spawn 升级链前调 `host.updateTasks('inspect'/'lock')` + `backend.stop()` 优雅关停（镜像官方 beforeRestart main.ts:591-638）；CLI 发起路径无 Host 可保护，跳过；verify U5 腿覆盖活跃任务场景；**2026-11-23 rev17 修正**：现场实测把根因从 inspect 改判到 lock——Host 的准入 drain 等待全部 `connection/request`（含 deeplink 插件常开的 GET SSE `/api/aishell/deep-link`），lock 因此耗时 90–157 s、越过 Electron 壳的 10 s 控制截止，两侧还共用同一句超时文案；修复为 drain 只收写请求（GET/HEAD/OPTIONS 直通，锁定期间 503 闸门不变）并加 5 s 上限 `DESKTOP_UPDATE_DRAIN_DEADLINE_MS`（低于壳截止）；win32 菜单路径把 `updateTasks('lock')` 移入 unlock-on-failure 的 try，交接失败走标准警告弹窗可见；`host-process.ts` 为 lock 单独命名 'admission lock timed out'。验证：rc.5 全新 replay 21/21 应用 0 跳过、main-startup 186 绿 / 8 todo、desktop-host 新 spec 6/6。 |
 
 ---
 

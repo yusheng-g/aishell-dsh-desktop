@@ -37,3 +37,55 @@ index afbe41ec3f..22ab883129 100644
        const { verifyDesktopRuntime } = await import('../lib/types/runtime-tree.js')
        const resourcesDir = context.packager.getResourcesDir(context.appOutDir)
        if (resolvedPlatform === 'darwin' && update !== undefined) {
+diff --git a/apps/desktop/scripts/verify-runtime-archive.ts b/apps/desktop/scripts/verify-runtime-archive.ts
+index 9ee06a49ed..2d1a905bdb 100644
+--- a/apps/desktop/scripts/verify-runtime-archive.ts
++++ b/apps/desktop/scripts/verify-runtime-archive.ts
+@@ -13,8 +13,28 @@ import type { DesktopRuntimeDescriptor, DesktopRuntimeFile } from '../src/runtim
+  */
+ export async function verifyRuntimeArchive(archivePath: string, expected: DesktopRuntimeDescriptor): Promise<void> {
+   const archive = await readAsar(archivePath)
+-  const descriptor = await archive.readFile(join('dsh', 'desktop-runtime.json'))
+-  if (!descriptor.equals(Buffer.from(`${JSON.stringify(expected, undefined, 2)}\n`))) {
++  const archived = JSON.parse((await archive.readFile(join('dsh', 'desktop-runtime.json'))).toString('utf8')) as DesktopRuntimeDescriptor
++  // AI Shell distribution (brand-afterpack-swap): the afterPack brand surgery
++  // rewrites user-visible bytes inside the archive and refreshes the affected
++  // descriptor entries, so the archived descriptor is not byte-identical to
++  // the preparation copy. Identity and file membership must still match the
++  // preparation; every recorded byte count/hash must match the archived bytes
++  // (a descriptor the surgery failed to refresh rejects below).
++  const identity = (value: DesktopRuntimeDescriptor): string => JSON.stringify({
++    schemaVersion: value.schemaVersion,
++    release: value.release,
++    platform: value.platform,
++    arch: value.arch,
++    sharedPackages: value.sharedPackages,
++  })
++  const inventory = (value: DesktopRuntimeDescriptor): string => JSON.stringify(
++    [...value.files]
++      .map(file => ({ path: file.path, executable: file.executable }))
++      .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
++  if (identity(archived) !== identity(expected)) {
++    throw new Error('desktop runtime: archived descriptor differs from preparation')
++  }
++  if (inventory(archived) !== inventory(expected)) {
+     throw new Error('desktop runtime: archived descriptor differs from preparation')
+   }
+   const files: DesktopRuntimeFile[] = []
+@@ -48,6 +68,14 @@ export async function verifyRuntimeArchive(archivePath: string, expected: Deskto
+     const path = join(entry.parentPath, entry.name)
+     if (!entry.isFile() || !unpacked.has(path)) throw new Error(`desktop runtime: unexpected unpacked entry ${path}`)
+   }
+-  files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+-  if (JSON.stringify(files) !== JSON.stringify(expected.files)) throw new Error('desktop runtime: ASAR integrity verification failed')
++  const recorded = new Map(archived.files.map(file => [file.path, file]))
++  for (const file of files) {
++    const entry = recorded.get(file.path)
++    if (entry === undefined || entry.bytes !== file.bytes || entry.sha256 !== file.sha256
++      || entry.executable !== file.executable) {
++      throw new Error('desktop runtime: ASAR integrity verification failed')
++    }
++    recorded.delete(file.path)
++  }
++  if (recorded.size !== 0) throw new Error('desktop runtime: ASAR integrity verification failed')
+ }

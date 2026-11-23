@@ -26,7 +26,7 @@
 // file-suffix:line: text per hit.
 
 import { existsSync, readFileSync, readdirSync, statSync, globSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, normalize, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 
 // ---------- the allowlist (the data half of the brand contract) ----------
@@ -177,7 +177,9 @@ function loadPacked(asarPath) {
     }
   })(filesystem.header, '')
   return { files, read: p => {
-    const e = filesystem.getFile(p)
+    // @electron/asar's getFile splits on path.sep: win32 needs native
+    // separators while this walker's paths stay '/'-canonical.
+    const e = filesystem.getFile(normalize(p))
     const off = parseInt(e.offset, 10) + base
     return buf.subarray(off, off + e.size).toString('utf8')
   } }

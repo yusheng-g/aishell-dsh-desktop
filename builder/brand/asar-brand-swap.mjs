@@ -30,7 +30,7 @@
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, normalize, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
@@ -565,6 +565,9 @@ export function runAsarBrandSwap({ asarPath, asarLibDir, dist, record }) {
   const { Pickle } = requireFromModule(join(asarDir, 'lib', 'pickle.js'))
 
   const filesystem = readFilesystemSync(asarPath)
+  // @electron/asar's getFile splits the path on path.sep: on win32 the header
+  // walk needs native separators, while the rule table stays '/'-canonical.
+  const getEntry = relPath => filesystem.getFile(normalize(relPath))
   // CAREFUL: @electron/asar's filesystem.headerSize is the headerPickle length
   // ONLY — the physical content section starts 8 bytes later (the sizePickle
   // prefix). disk.readFileSync uses `8 + headerSize + offset` (verified in
@@ -596,7 +599,7 @@ export function runAsarBrandSwap({ asarPath, asarLibDir, dist, record }) {
   // --resume-post re-runs over a patched asar stay idempotent, matching the
   // lib/main.js branch below.
   const readAsarText = relPath => {
-    const entry = filesystem.getFile(relPath)
+    const entry = getEntry(relPath)
     if (entry === null || entry.unpacked) throw new Error(`brand swap: ${relPath} missing or unpacked`)
     const offset = parseInt(entry.offset, 10) + base
     return buf.subarray(offset, offset + entry.size).toString('utf8')
@@ -741,7 +744,7 @@ export function runAsarBrandSwap({ asarPath, asarLibDir, dist, record }) {
   }
   // One patch entry per file, built from the fully-chained working text.
   for (const [path, text] of workText) {
-    const entry = filesystem.getFile(path)
+    const entry = getEntry(path)
     patches.push({ path, origOffset: parseInt(entry.offset, 10), origSize: entry.size, content: Buffer.from(text, 'utf8') })
   }
   for (const [path, count] of appliedCounts) {
@@ -756,7 +759,7 @@ export function runAsarBrandSwap({ asarPath, asarLibDir, dist, record }) {
   // never sees a stale hash. Refresh each patched dsh-tree entry, then
   // patch the descriptor itself through the same splice chain.
   const runtimeDescPath = 'dsh/desktop-runtime.json'
-  const runtimeDescEntry = filesystem.getFile(runtimeDescPath)
+  const runtimeDescEntry = getEntry(runtimeDescPath)
   if (runtimeDescEntry !== null && !runtimeDescEntry.unpacked && appliedCounts.size > 0) {
     const descriptor = JSON.parse(readAsarText(runtimeDescPath))
     let refreshed = 0
@@ -781,7 +784,7 @@ export function runAsarBrandSwap({ asarPath, asarLibDir, dist, record }) {
   // Idempotent: --resume-post can run over an asar this function already
   // patched (0 occurrences left) — skip instead of erroring, so the post-build
   // phase is safely re-runnable.
-  const mainEntry = filesystem.getFile('lib/main.js')
+  const mainEntry = getEntry('lib/main.js')
   if (mainEntry === null || mainEntry.unpacked) throw new Error('brand swap: lib/main.js missing or unpacked')
   const mainOffset = parseInt(mainEntry.offset, 10) + base
   const before = buf.subarray(mainOffset, mainOffset + mainEntry.size).toString('utf8')
@@ -793,7 +796,7 @@ export function runAsarBrandSwap({ asarPath, asarLibDir, dist, record }) {
   }
 
   // 2. Welcome wordmark (byte copy; a size change shifts later offsets).
-  const svgEntry = filesystem.getFile('renderer/assets/welcome-brand.svg')
+  const svgEntry = getEntry('renderer/assets/welcome-brand.svg')
   if (svgEntry === null || svgEntry.unpacked) throw new Error('brand swap: welcome-brand.svg missing or unpacked')
   patches.push({ path: 'renderer/assets/welcome-brand.svg', origOffset: parseInt(svgEntry.offset, 10), origSize: svgEntry.size, content: readFileSync(WELCOME_BRAND_SVG) })
 
@@ -942,7 +945,7 @@ export function readPackedFile({ asarPath, asarLibDir, relPath }) {
   const requireFromModule = createRequire(import.meta.url)
   const { readFilesystemSync } = requireFromModule(join(resolve(asarLibDir), 'lib', 'disk.js'))
   const filesystem = readFilesystemSync(asarPath)
-  const entry = filesystem.getFile(relPath)
+  const entry = filesystem.getFile(normalize(relPath))
   if (entry === null || entry.unpacked) throw new Error(`readPackedFile: ${relPath} missing or unpacked in ${asarPath}`)
   const base = 8 + filesystem.headerSize
   const buf = readFileSync(asarPath)

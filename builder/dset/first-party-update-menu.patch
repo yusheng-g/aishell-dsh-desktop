@@ -1,8 +1,254 @@
+diff --git a/apps/desktop-host/src/update-tasks.ts b/apps/desktop-host/src/update-tasks.ts
+index 6e37a8aed8..ef3a21008b 100644
+--- a/apps/desktop-host/src/update-tasks.ts
++++ b/apps/desktop-host/src/update-tasks.ts
+@@ -5,6 +5,13 @@ import type {} from '@deepseek-ai/dsh-agent'
+ import type {} from '@deepseek-ai/dsh-jobs'
+ import type {} from '@deepseek-ai/dsh-client-connection'
+ 
++/**
++ * AI Shell distribution (D15 rev17): upper bound for the lock's admission
++ * drain. The shell abandons a control request after 10 s, so the Host must
++ * answer before that even when a long-running write is still in flight.
++ */
++export const DESKTOP_UPDATE_DRAIN_DEADLINE_MS = 5_000
++
+ /**
+  * Whether stopping the Host now would interrupt work: a generating or tool-running
+  * agent (including subagents and turns waiting for approval), queued inbox
+@@ -31,12 +38,20 @@ export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect
+   let stopped = false
+   ctx.effect(() => () => { stopped = true })
+   const pendingRequests = new Set<Promise<void>>()
+-  ctx.on('connection/request', async (_request, response, next) => {
++  ctx.on('connection/request', async (request, response, next) => {
+     if (locked) {
+       response.writeHead(503)
+       response.end()
+       return
+     }
++    // AI Shell distribution (D15 rev17): only writes can admit work. Reads and
++    // event streams stay open for the page's lifetime — the deep-link SSE lives
++    // on GET /api/aishell/deep-link — and would hold the handoff past the
++    // shell's control deadline. Task and tool creation are POST RPCs.
++    if (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS') {
++      await next()
++      return
++    }
+     const finished = Promise.withResolvers<void>()
+     pendingRequests.add(finished.promise)
+     try { await next() }
+@@ -51,8 +66,19 @@ export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect
+     if (action === 'lock') {
+       locked = true
+       const generation = ++lockGeneration
+-      // Read requests are not tasks; admitted writes must finish before the final work check.
+-      await Promise.all(pendingRequests)
++      // AI Shell distribution (D15 rev17): admitted writes must finish before
++      // the final work check, but a stalled or long-running write must not
++      // outlive the shell's control deadline — a timeout here would leave the
++      // Host locked with every API request answering 503.
++      let deadline: ReturnType<typeof setTimeout> | undefined
++      try {
++        await Promise.race([
++          Promise.all(pendingRequests),
++          new Promise<void>((resolve) => { deadline = setTimeout(resolve, DESKTOP_UPDATE_DRAIN_DEADLINE_MS) }),
++        ])
++      } finally {
++        if (deadline !== undefined) clearTimeout(deadline)
++      }
+       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can run while admitted requests drain.
+       if (stopped) throw new Error('desktop update: Host is stopping')
+       if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded')
+diff --git a/apps/desktop-host/tests/update-tasks.spec.ts b/apps/desktop-host/tests/update-tasks.spec.ts
+new file mode 100644
+index 0000000000..d82887eeff
+--- /dev/null
++++ b/apps/desktop-host/tests/update-tasks.spec.ts
+@@ -0,0 +1,130 @@
++import { Context } from '@deepseek-ai/cordis'
++import type { JobStatus } from '@deepseek-ai/dsh-jobs'
++import { SessionId } from '@deepseek-ai/dsh-session/types'
++import type {} from '@deepseek-ai/dsh-client-connection'
++import type { IncomingMessage, ServerResponse } from 'node:http'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { DESKTOP_UPDATE_DRAIN_DEADLINE_MS, installDesktopUpdateTaskControl } from '../src/update-tasks.ts'
++
++type AgentState = { id: SessionId; status: 'idle' | 'running'; inbox: { nextTurn: object[]; nextStep: object[] } }
++
++let ctx: Context
++let control: ReturnType<typeof installDesktopUpdateTaskControl>
++const agents: AgentState[] = []
++const jobs = new Map<SessionId | undefined, JobStatus[]>()
++
++/** A request that never completes: the deep-link SSE and the long model write both look like this. */
++const never = (): Promise<void> => new Promise<void>(() => {})
++
++function agent(id: string, status: 'idle' | 'running' = 'idle'): AgentState {
++  return { id: SessionId(id), status, inbox: { nextTurn: [], nextStep: [] } }
++}
++
++function request(method: string): IncomingMessage {
++  return { method } as IncomingMessage
++}
++
++function fakeResponse(): { raw: ServerResponse; writeHead: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn> } {
++  const writeHead = vi.fn()
++  const end = vi.fn()
++  return { raw: { writeHead, end } as unknown as ServerResponse, writeHead, end }
++}
++
++beforeEach(() => {
++  agents.length = 0
++  jobs.clear()
++  vi.useFakeTimers()
++  ctx = new Context()
++  // Narrow service doubles exercise admission against a real Cordis event lifecycle.
++  ctx.provide('agents', { list: () => agents } as never)
++  ctx.provide('jobs', { list: (caller?: SessionId) => jobs.get(caller) ?? [] } as never)
++  control = installDesktopUpdateTaskControl(ctx)
++})
++
++afterEach(async () => {
++  await ctx.fiber.dispose()
++  vi.clearAllTimers()
++  vi.useRealTimers()
++})
++
++describe('Desktop Host update task control', () => {
++  it('does not let an open read stream hold the admission lock', async () => {
++    const response = fakeResponse()
++    void ctx.waterfall('connection/request', request('GET'), response.raw, never)
++    let settled = false
++    const lock = control('lock').then((active) => { settled = true; return active })
++    await vi.advanceTimersByTimeAsync(0)
++    // A GET never enters the drain, so the lock answers before its deadline timer.
++    expect(settled).toBe(true)
++    await expect(lock).resolves.toBe(false)
++  })
++
++  it('caps the admission drain at the deadline when a write never finishes', async () => {
++    const response = fakeResponse()
++    void ctx.waterfall('connection/request', request('POST'), response.raw, never)
++    let settled = false
++    const lock = control('lock').then((active) => { settled = true; return active })
++    await vi.advanceTimersByTimeAsync(DESKTOP_UPDATE_DRAIN_DEADLINE_MS - 1)
++    expect(settled).toBe(false)
++    await vi.advanceTimersByTimeAsync(1)
++    await expect(lock).resolves.toBe(false)
++  })
++
++  it('waits for an admitted write and rechecks the work after it finishes', async () => {
++    const response = fakeResponse()
++    let finish!: () => void
++    const admitted = new Promise<void>((resolve) => { finish = resolve })
++    void ctx.waterfall('connection/request', request('POST'), response.raw, () => admitted)
++    let settled = false
++    const lock = control('lock').then((active) => { settled = true; return active })
++    await vi.advanceTimersByTimeAsync(0)
++    expect(settled).toBe(false)
++    agents.push(agent('busy', 'running'))
++    finish()
++    // The final work check sees the task that appeared while the write drained.
++    await expect(lock).resolves.toBe(true)
++  })
++
++  it('answers 503 to reads and writes while locked and restores after unlock', async () => {
++    await expect(control('lock')).resolves.toBe(false)
++
++    const blockedGet = fakeResponse()
++    const nextGet = vi.fn(async () => {})
++    await ctx.waterfall('connection/request', request('GET'), blockedGet.raw, nextGet)
++    expect(blockedGet.writeHead).toHaveBeenCalledWith(503)
++    expect(blockedGet.end).toHaveBeenCalledOnce()
++    expect(nextGet).not.toHaveBeenCalled()
++
++    const blockedPost = fakeResponse()
++    const nextPost = vi.fn(async () => {})
++    await ctx.waterfall('connection/request', request('POST'), blockedPost.raw, nextPost)
++    expect(blockedPost.writeHead).toHaveBeenCalledWith(503)
++    expect(blockedPost.end).toHaveBeenCalledOnce()
++    expect(nextPost).not.toHaveBeenCalled()
++
++    await expect(control('unlock')).resolves.toBe(false)
++    const allowed = fakeResponse()
++    const nextAllowed = vi.fn(async () => {})
++    await ctx.waterfall('connection/request', request('GET'), allowed.raw, nextAllowed)
++    expect(nextAllowed).toHaveBeenCalledOnce()
++    expect(allowed.writeHead).not.toHaveBeenCalled()
++  })
++
++  it('reports a superseded lock when a second lock takes over the drain', async () => {
++    const response = fakeResponse()
++    let finish!: () => void
++    const admitted = new Promise<void>((resolve) => { finish = resolve })
++    void ctx.waterfall('connection/request', request('POST'), response.raw, () => admitted)
++    const first = control('lock')
++    const second = control('lock')
++    await vi.advanceTimersByTimeAsync(0)
++    finish()
++    await expect(first).rejects.toThrow('admission lock was superseded')
++    await expect(second).resolves.toBe(false)
++  })
++
++  it('refuses an admission lock after the Host disposes', async () => {
++    await ctx.fiber.dispose()
++    await expect(control('lock')).rejects.toThrow('Host is stopping')
++  })
++})
+\ No newline at end of file
+diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
+index 8e26fb8d47..0dc5afaa38 100644
+--- a/apps/desktop/src/host-process.ts
++++ b/apps/desktop/src/host-process.ts
+@@ -276,7 +276,11 @@ export class DesktopHostProcess {
+    * an unanswered drain fails at the control-request deadline without authorizing installation.
+    */
+   async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boolean> {
+-    const response = await this.control({ type: 'update-tasks', action }, 10_000, 'desktop update: task inspection timed out', 'desktop update')
++    // AI Shell distribution (D15 rev17): the shared inspection copy hid which
++    // half of the handoff timed out during field triage — name the lock.
++    const response = await this.control({ type: 'update-tasks', action }, 10_000,
++      action === 'lock' ? 'desktop update: admission lock timed out' : 'desktop update: task inspection timed out',
++      'desktop update')
+     if (response.type !== 'update-tasks') throw new Error('desktop update: Host answered with a different control response')
+     return response.active
+   }
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 4ea5b94fb8..f4f513e2dc 100644
+index 4ea5b94fb8..d65a6291c2 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
-@@ -578,6 +578,10 @@ export const ja = {
+@@ -190,6 +190,15 @@ export const en = {
+   mandatoryCopyFailed: 'Could not copy the link. Select and copy it below.',
+   mandatoryAddress: 'Download link',
+   mandatoryNotification: 'Return to the application to confirm installation and restart.',
++  // AI Shell distribution (D15, changelog task 2026-10-22): header for the
++  // optional feed changelog block in the update-available dialog.
++  updateWhatsNew: "What's new:",
++  // AI Shell distribution (D15): mac first-release fallback — no packaged
++  // launcher means the download action degrades to a manual instruction.
++  updateManualDownloadTitle: 'Download the update manually',
++  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
++  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
++  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
+ } as const
+ 
+ /** Every Desktop locale supplies the complete English key set. */
+@@ -385,6 +394,13 @@ export const zh = {
+   mandatoryCopyFailed: '复制失败，请手动选择并复制下方链接。',
+   mandatoryAddress: '下载链接',
+   mandatoryNotification: '返回应用确认安装并重启。',
++  // AI Shell distribution (D15, changelog task 2026-10-22): update-available
++  // dialog's optional changelog block header.
++  updateWhatsNew: '更新内容:',
++  updateManualDownloadTitle: '请手动下载更新',
++  updateManualDownloadDetail: '此版本不支持自动安装更新。请到发布页下载新版本，并手动替换应用。',
++  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
++  updateBackgroundDownload: '正在后台下载更新，完成后将自动关闭并安装。',
+ } as const satisfies DesktopMessages
+ 
+ /** Japanese copy, checked against the English keys. */
+@@ -578,6 +594,10 @@ export const ja = {
    mandatoryCopyFailed: 'リンクをコピーできませんでした。以下から選択してコピーしてください。',
    mandatoryAddress: 'ダウンロードリンク',
    mandatoryNotification: 'アプリに戻り、インストールと再起動を確認してください。',
@@ -13,7 +259,7 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies Record<keyof typeof en, string>
  
  /** Spanish dictionary, checked against the English keys. */
-@@ -771,6 +775,10 @@ export const es = {
+@@ -771,6 +791,10 @@ export const es = {
    mandatoryCopyFailed: 'No se pudo copiar el enlace. Selecciónelo y cópielo a continuación.',
    mandatoryAddress: 'Enlace de descarga',
    mandatoryNotification: 'Regrese a la aplicación para confirmar la instalación y reiniciar.',
@@ -24,7 +270,7 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies DesktopMessages
  
  /** French dictionary, checked against the English keys. */
-@@ -964,6 +972,10 @@ export const fr = {
+@@ -964,6 +988,10 @@ export const fr = {
    mandatoryCopyFailed: 'Impossible de copier le lien. Sélectionnez-le et copiez-le ci-dessous.',
    mandatoryAddress: 'Lien de téléchargement',
    mandatoryNotification: "Revenez à l'application pour confirmer l'installation et redémarrer.",
@@ -35,7 +281,7 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies DesktopMessages
  
  /** German dictionary, checked against the English keys. */
-@@ -1157,6 +1169,10 @@ export const de = {
+@@ -1157,6 +1185,10 @@ export const de = {
    mandatoryCopyFailed: 'Der Link konnte nicht kopiert werden. Wählen Sie es aus und kopieren Sie es unten.',
    mandatoryAddress: 'Download-Link',
    mandatoryNotification: 'Kehren Sie zur Anwendung zurück, um die Installation zu bestätigen und neu zu starten.',
@@ -46,7 +292,7 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies DesktopMessages
  
  /** Russian dictionary, checked against the English keys. */
-@@ -1350,6 +1366,10 @@ export const ru = {
+@@ -1350,6 +1382,10 @@ export const ru = {
    mandatoryCopyFailed: 'Не удалось скопировать ссылку. Выделите и скопируйте его ниже.',
    mandatoryAddress: 'Ссылка для скачивания',
    mandatoryNotification: 'Вернитесь в приложение, чтобы подтвердить установку и перезапустить.',
@@ -57,7 +303,7 @@ index 4ea5b94fb8..f4f513e2dc 100644
  } satisfies DesktopMessages
  
  /** Portuguese dictionary, checked against the English keys. */
-@@ -1543,6 +1563,10 @@ export const pt = {
+@@ -1543,6 +1579,10 @@ export const pt = {
    mandatoryCopyFailed: 'Não foi possível copiar o link. Selecione e copie abaixo.',
    mandatoryAddress: 'Link de download',
    mandatoryNotification: 'Retorne ao aplicativo para confirmar a instalação e reinicie.',
@@ -69,7 +315,7 @@ index 4ea5b94fb8..f4f513e2dc 100644
  
  const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index c9b14d0..10e6ee6 100644
+index 2ca91fb983..fc83342676 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -9,7 +9,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
@@ -103,7 +349,7 @@ index c9b14d0..10e6ee6 100644
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -476,10 +482,333 @@ async function main(): Promise<void> {
+@@ -476,10 +482,346 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -360,9 +606,12 @@ index c9b14d0..10e6ee6 100644
 +              if (confirm.response !== 0) return  // user chose "later" — no install
 +            }
 +            // Lock: reject new task HTTP, then gracefully stop the Host.
-+            // unlock on failure so a stopped-host error doesn't strand the lock.
-+            await host.updateTasks('lock')
++            // AI Shell distribution (D15 rev17): the lock call itself can fail
++            // (control timeout), so it belongs INSIDE the release path — a
++            // failed lock must not strand the Host in locked=true with every
++            // authenticated API request answering 503.
 +            try {
++              await host.updateTasks('lock')
 +              await platformView.closeAndWait()
 +              await backend.stop()
 +            } catch (error) {
@@ -433,12 +682,22 @@ index c9b14d0..10e6ee6 100644
 +          child.unref()
 +        }
 +      }
-+    })().catch((error: unknown) => { console.error(error) })
++    })().catch(async (error: unknown) => {
++      // AI Shell distribution (D15 rev17): a failed handoff used to vanish into
++      // console.error, so the click looked dead. Surface it through the same
++      // standard dialog; the check stays off the menu click's critical path.
++      console.error(error)
++      await ordinaryMessageBox({ type: 'warning', title: locale.messages.updateTitle,
++        message: locale.messages.updateCheckFailed,
++        technicalDetails: String(error instanceof Error ? error.stack ?? error.message : error),
++        buttons: [locale.messages.updateAcknowledge], cancelId: 0 })
++        .catch((boxError: unknown) => { console.error(boxError) })
++    })
 +  }
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -1221,14 +1550,25 @@ async function main(): Promise<void> {
+@@ -1221,14 +1563,25 @@ async function main(): Promise<void> {
        { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
      : []
    const applicationItems = (): MenuItemConstructorOptions[] => [
@@ -552,7 +811,7 @@ index 8dc6ee9063..de5b50ea47 100644
        "version": "",
        "copyright": "",
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 17e16cec09..6158fe889b 100644
+index c2b3dc3bb4..a3d1e42218 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -4,6 +4,7 @@ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
@@ -620,7 +879,7 @@ index 17e16cec09..6158fe889b 100644
  vi.mock('electron', () => ({
    app: harness.app,
    BrowserWindow: harness.FakeWindow,
-@@ -822,7 +866,6 @@ describe('desktop main startup', () => {
+@@ -831,7 +875,6 @@ describe('desktop main startup', () => {
      const visible = menu.filter(item => item.visible !== false)
      expect(visible.map(item => item.role === 'quit' ? 'quit' : item.label ?? item.type)).toEqual([
        messages.aboutMenu, 'separator', messages.checkUpdatesMenu,
@@ -628,7 +887,7 @@ index 17e16cec09..6158fe889b 100644
        'separator', ...packaged ? [] : [messages.reloadPageMenu, messages.restartAppHostMenu],
        messages.toggleDevToolsMenu, 'separator',
        ...platform === 'darwin' ? [messages.hideApplication, messages.hideOtherApplications, messages.showAllApplications, 'separator'] : [],
-@@ -875,21 +918,9 @@ describe('desktop main startup', () => {
+@@ -884,21 +927,9 @@ describe('desktop main startup', () => {
        .toEqual(expected[`${platform}:${locale}`])
      expect(options.iconPath).toBe(packaged ? join('desktop-test-resources', 'icon.png')
        : join('desktop-test-app', 'resources', 'icon-windows.png'))
@@ -653,7 +912,7 @@ index 17e16cec09..6158fe889b 100644
    })
  
    it.each(['missing-file', 'missing-field', 'disabled'] as const)('suppresses every test auth dialog for %s while continuing update checks', async (configuration) => {
-@@ -943,6 +974,197 @@ describe('desktop main startup', () => {
+@@ -952,6 +983,235 @@ describe('desktop main startup', () => {
        .not.toContain(en.policyLoginRequired)
    })
  
@@ -848,10 +1107,48 @@ index 17e16cec09..6158fe889b 100644
 +    expect(detail).toBe(en.updateDownloadedDetail)
 +  })
 +
++  // AI Shell distribution (D15 rev17): a failed admission lock must unlock the
++  // Host and surface the failure — the click used to die silently in the
++  // shell's 10s timeout while the Host stayed locked and answered 503 to every
++  // authenticated API request. Win32 + the packaged upgrade module present
++  // drives the full task-protection path.
++  it('unlocks the Host and shows the failure box when the win32 admission lock rejects', async () => {
++    const feed = macFeed({ version: '0.0.1-alpha.9', url: 'ai-shell-win-x64.tar.gz',
++      artifactUrl: 'http://standin.example/pkg/latest/ai-shell-win-x64.tar.gz', sha256: 'a'.repeat(64) })
++    const resources = await bootAishellMenu(feed, 'win32')
++    writeFileSync(join(resources, 'aishell-update', 'aishell-upgrade.mjs'), '# packaged module stand-in\n')
++    const host = harness.hosts[0]!
++    host.updateTasks.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('desktop update: admission lock timed out'))
++    const spawned: string[][] = []
++    aishellSpawn.handler = (_file, args) => {
++      if (args.includes('check')) return { stdout: feed }
++      spawned.push(args)
++      return {}
++    }
++    let failure: { message?: string; technicalDetails?: string } | undefined
++    let shown!: () => void
++    const failureShown = new Promise<void>((resolve) => { shown = resolve })
++    harness.dialog.showMessageBox.mockImplementation((options: { title?: string; message?: string; technicalDetails?: string }) => {
++      if (options.title === en.updateTitle) {
++        failure = options
++        shown()
++      }
++      return Promise.resolve({ response: 0 })
++    })
++    menuCheckClick()
++    await failureShown
++    await vi.advanceTimersByTimeAsync(0)
++    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock'], ['unlock']])
++    expect(failure?.message).toBe(en.updateCheckFailed)
++    expect(String(failure?.technicalDetails)).toContain('admission lock timed out')
++    expect(spawned.some(args => args.includes('upgrade'))).toBe(false)
++    expect(harness.app.quit).not.toHaveBeenCalled()
++  })
++
    it.each([false, true])('retains anonymous production checks with popup permission %s', async (allow) => {
      configureTestAuthPopup(allow)
      harness.embeddedPolicy = { origin: 'https://policy.example.com', authentication: 'anonymous',
-@@ -1391,7 +1613,7 @@ describe('desktop main startup', () => {
+@@ -1399,7 +1659,7 @@ describe('desktop main startup', () => {
      expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
      const application = handler(event, 'application', 48, 34)
      expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
@@ -860,43 +1157,7 @@ index 17e16cec09..6158fe889b 100644
      ])
      expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
      expect(harness.popup.mock.lastCall![0].callback).toBeTypeOf('function')
-diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
---- a/apps/desktop/src/locale.ts
-+++ b/apps/desktop/src/locale.ts
-@@ -190,6 +190,15 @@
-   mandatoryCopyFailed: 'Could not copy the link. Select and copy it below.',
-   mandatoryAddress: 'Download link',
-   mandatoryNotification: 'Return to the application to confirm installation and restart.',
-+  // AI Shell distribution (D15, changelog task 2026-10-22): header for the
-+  // optional feed changelog block in the update-available dialog.
-+  updateWhatsNew: "What's new:",
-+  // AI Shell distribution (D15): mac first-release fallback — no packaged
-+  // launcher means the download action degrades to a manual instruction.
-+  updateManualDownloadTitle: 'Download the update manually',
-+  updateManualDownloadDetail: 'This build cannot install updates automatically. Download the new version from the release page and replace the app manually.',
-+  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
-+  updateBackgroundDownload: 'Downloading the update in the background — it will close and install automatically when done.',
- } as const
- 
- /** Every Desktop locale supplies the complete English key set. */
-@@ -385,6 +394,13 @@
-   mandatoryCopyFailed: '复制失败，请手动选择并复制下方链接。',
-   mandatoryAddress: '下载链接',
-   mandatoryNotification: '返回应用确认安装并重启。',
-+  // AI Shell distribution (D15, changelog task 2026-10-22): update-available
-+  // dialog's optional changelog block header.
-+  updateWhatsNew: '更新内容:',
-+  updateManualDownloadTitle: '请手动下载更新',
-+  updateManualDownloadDetail: '此版本不支持自动安装更新。请到发布页下载新版本，并手动替换应用。',
-+  // AI Shell distribution (D15 rev13): macOS background-upgrade notification.
-+  updateBackgroundDownload: '正在后台下载更新，完成后将自动关闭并安装。',
- } as const satisfies DesktopMessages
- 
- /** Japanese copy, checked against the English keys. */
-diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
---- a/apps/desktop/tests/main-startup.spec.ts
-+++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -1717,9 +1717,10 @@
+@@ -1446,9 +1706,10 @@ describe('desktop main startup', () => {
          [en.speechMenu, [['startSpeaking'], ['stopSpeaking']]]]
        : undefined)
      const application = template[0]!.submenu as MenuItemConstructorOptions[]
@@ -910,4 +1171,3 @@ diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-s
      expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
    })
  
-
