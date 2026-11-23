@@ -42,6 +42,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ensureMarketDefault, marketSelection } from './aishell-preinstall.mjs'
 
+/** The state-version constant the writer stamps; mirror of the source's. */
+const MARKET_STATE_VERSION = 2
+
 const MARKET_BUNDLE = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
 const MARKET_INDEX_URL = 'https://public.aishell.openbuildlab.com/dsh/plugins/index.json'
 const MARKET_ROW = '- id: plugin-market\n'
@@ -708,22 +711,45 @@ const OFFICIAL_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '
   }
 }
 
-// 14. Desktop gate: a NON-desktop profile (web — the CLI guard's default
-//     target) gets NO writes at all.
+// 14. Web-form gate: the web CLI profile (the other web-form target)
+//     takes the SAME default as desktop — bundle selected, seed row,
+//     marker, state — while the stdio-protocol profiles (acp, sdk)
+//     stay untouched entirely (zero writes, zero logs).
 {
   const f = fixture({ profileName: 'web', manifest: manifestText(OFFICIAL_BUNDLES), layer: TELEMETRY_ROWS })
   try {
-    const manifestBefore = readFileSync(join(f.profileDir, 'package.json'), 'utf8')
-    const layerBefore = readFileSync(join(f.profileDir, 'cordis.patch.yml'), 'utf8')
     const s = sink()
     ensureMarketDefault(f.profileDir, s.log)
-    check('web profile: manifest untouched',
-      readFileSync(join(f.profileDir, 'package.json'), 'utf8') === manifestBefore)
-    check('web profile: layer untouched',
-      readFileSync(join(f.profileDir, 'cordis.patch.yml'), 'utf8') === layerBefore)
-    check('web profile: zero log lines', s.lines.length === 0, JSON.stringify(s.lines))
+    const pkg = JSON.parse(readFileSync(join(f.profileDir, 'package.json'), 'utf8'))
+    const after = readFileSync(join(f.profileDir, 'cordis.patch.yml'), 'utf8')
+    check('web profile: bundle selected (web-form default identical to desktop)',
+      pkg.dsh.profile.bundles.includes(MARKET_BUNDLE), JSON.stringify(pkg.dsh.profile.bundles))
+    check('web profile: marker and state written',
+      pkg.dsh.profile.pluginMarket === 'defaulted' && pkg.dsh.profile.pluginMarketState === MARKET_STATE_VERSION,
+      JSON.stringify({ marker: pkg.dsh.profile.pluginMarket, state: pkg.dsh.profile.pluginMarketState }))
+    check('web profile: seed row appended',
+      after.includes(MARKET_ROW), JSON.stringify(after))
+    check('web profile: exactly one log line', s.lines.length === 1, JSON.stringify(s.lines))
   } finally {
     rmSync(f.dir, { recursive: true, force: true })
+  }
+}
+{
+  for (const name of ['acp', 'sdk']) {
+    const f = fixture({ profileName: name, manifest: manifestText(OFFICIAL_BUNDLES), layer: TELEMETRY_ROWS })
+    try {
+      const manifestBefore = readFileSync(join(f.profileDir, 'package.json'), 'utf8')
+      const layerBefore = readFileSync(join(f.profileDir, 'cordis.patch.yml'), 'utf8')
+      const s = sink()
+      ensureMarketDefault(f.profileDir, s.log)
+      check(`${name} profile: manifest untouched (stdio-protocol form excluded)`,
+        readFileSync(join(f.profileDir, 'package.json'), 'utf8') === manifestBefore)
+      check(`${name} profile: layer untouched`,
+        readFileSync(join(f.profileDir, 'cordis.patch.yml'), 'utf8') === layerBefore)
+      check(`${name} profile: zero log lines`, s.lines.length === 0, JSON.stringify(s.lines))
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true })
+    }
   }
 }
 

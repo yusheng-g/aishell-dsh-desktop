@@ -1788,9 +1788,14 @@ const MARKET_STATE_VERSION = 2
  */
 const REPAIR_LEGACY_USER_OFF = true
 
-/** Whether a profile directory is the desktop profile (the market-default target). */
-function isDesktopProfile(profileDir) {
-  return basename(profileDir) === 'desktop'
+/** Whether a profile directory is a web-form profile (the market-default
+ * target): the compositions that mount the web-app client — the desktop
+ * profile and the web CLI profile (the same web-form class the
+ * harness-dev-context row gates on). acp/sdk are stdio-protocol forms
+ * with no plugin-manager UI and stay out. */
+function isWebFormProfile(profileDir) {
+  const name = basename(profileDir)
+  return name === 'desktop' || name === 'web'
 }
 
 /**
@@ -2234,8 +2239,10 @@ function isFlowSequenceLayer(text) {
  * All three writes are content-compare guarded (a converged launch writes
  * nothing and logs nothing — the log-position law).
  *
- * Desktop profile only (basename 'desktop'): the web/acp/sdk CLI profiles
- * are out of scope — the plugin manager UI is a desktop/web surface.
+ * Web-form profiles only (basename 'desktop' or 'web'): the plugin
+ * manager UI is a web-app surface, so the desktop profile and the web
+ * CLI profile both take the default. The acp/sdk CLI profiles are
+ * stdio-protocol forms with no plugin-manager UI and stay untouched.
  *
  * Fail-open, belt-and-braces: the call sites already sit inside a try/catch
  * heal chain, but this body swallows its own errors too — a broken manifest
@@ -2248,11 +2255,11 @@ function isFlowSequenceLayer(text) {
  */
 export function ensureMarketDefault(profileDir, log, options = {}) {
   try {
-    if (!isDesktopProfile(profileDir)) return
+    if (!isWebFormProfile(profileDir)) return
     const manifestPath = join(profileDir, 'package.json')
     const patchPath = join(profileDir, 'cordis.patch.yml')
     if (!existsSync(manifestPath)) {
-      // A desktop profile with no package.json is broken (the install path
+      // A web-form profile with no package.json is broken (the install path
       // always has one by the time it calls here); never create one — the
       // official initProfile owns that file's creation.
       log('aishell preinstall: market default skipped (no profile manifest)')

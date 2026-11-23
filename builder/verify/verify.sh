@@ -1198,28 +1198,28 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   else
     bad "cli: web template bundles incomplete ($WEB_BUNDLES)"
   fi
-  # V-market-scope (market-default task, 2026-11-23): the plugin-market
-  # default is DESKTOP-only by scope decision — the writer gates on
-  # basename 'desktop', so the web CLI profile's bundles must NOT carry the
-  # market bundle and its layer must NOT carry the seed row. A leak here is
-  # the scope gate regressing (the CLI profiles would gain a Discover-facing
-  # row the task never promised them). Existence-gated: a missing or
-  # unparseable profile makes the negative greps vacuously green — "did
-  # not check" must not count as "checked and clean" (the V-bundles leg
-  # above already proved the profile parses before reaching here).
+  # V-market-scope (market-default task, 2026-11-23, widened to web-form):
+  # the plugin-market default targets BOTH web-form profiles (desktop and
+  # web) — the web CLI profile is preinstalled by the guard this very
+  # battery section drives, so its bundles MUST carry the market bundle
+  # and its layer MUST carry the seed row with the URL. The stdio-protocol
+  # profiles (acp/sdk) are the exclusion now. Existence-gated: a missing
+  # or unparseable profile makes the greps vacuous — "did not check" must
+  # not count as "checked" (the V-bundles leg above already proved the
+  # web profile parses before reaching here).
   if [ "${WEB_BUNDLES}" = "parse-error" ] || [ -z "${WEB_BUNDLES}" ]; then
-    bad "market-default: web profile unreadable — scope tripwire cannot run ($WEB_BUNDLES)"
+    bad "market-default: web profile unreadable — scope leg cannot run ($WEB_BUNDLES)"
   elif printf '%s' "$WEB_BUNDLES" | grep -qw '@deepseek-ai/dsh-experimental-plugin-market-bundle'; then
-    bad "market-default: web CLI profile gained the market bundle (desktop-only scope broken)"
+    ok "market-default: web CLI profile defaults on with the desktop (web-form scope)"
   else
-    ok "market-default: web CLI profile untouched (desktop-only scope)"
+    bad "market-default: web CLI profile missing the market bundle (web-form default broken)"
   fi
   if [ ! -f "$WEB_PROFILE/cordis.patch.yml" ]; then
-    bad "market-default: web profile layer unreadable — scope tripwire cannot run"
-  elif grep -q -- '- id: plugin-market' "$WEB_PROFILE/cordis.patch.yml" 2>/dev/null; then
-    bad "market-default: web CLI profile carries the plugin-market row (desktop-only scope broken)"
+    bad "market-default: web profile layer unreadable — scope leg cannot run"
+  elif grep -A3 -- '- id: plugin-market' "$WEB_PROFILE/cordis.patch.yml" 2>/dev/null | grep -q 'public.aishell.openbuildlab.com/dsh/plugins/index.json'; then
+    ok "market-default: web CLI profile layer carries the seed row with the index URL"
   else
-    ok "market-default: no plugin-market row in the web CLI profile"
+    bad "market-default: web CLI profile layer missing the seed row (see $WEB_PROFILE/cordis.patch.yml)"
   fi
   # V-market-compose (market-default task): the desktop profile's composed
   # config must carry the plugin-market entry with the seeded index URL —
@@ -1282,6 +1282,18 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
     ok "cli: preview-notice suppression row in web profile patch"
   else
     bad "cli: preview-notice suppression row missing (dialog will show on first run)"
+  fi
+  # V-market-compose-web (market-default, web-form widening): the web
+  # profile is a CLI-managed form — no desktop seal — so its composition
+  # IS dumpable, and the loader's own verdict proves the seeded row
+  # composed: the plugin-market entry carrying the public index URL.
+  # Same piped-awk shape as the desktop leg (the 128KB environment-entry
+  # cap applies to a full web dump too).
+  MARKET_WEB_BLOCK="$(cli --profile web --dump-config 2>/dev/null | awk '/^- id: plugin-market$/{f=1} f&&/^- id:/&&!/^- id: plugin-market$/{exit} f' || true)"
+  if printf '%s' "$MARKET_WEB_BLOCK" | grep -q 'public.aishell.openbuildlab.com/dsh/plugins/index.json'; then
+    ok "market-default: web composed config carries the plugin-market index URL"
+  else
+    bad "market-default: web composed config missing the seeded index (block: $(printf '%s' "$MARKET_WEB_BLOCK" | tr '\n' ' ' | cut -c1-160))"
   fi
   DUMP_VAL="$(cli --profile web --dump-config 2>/dev/null | grep -A3 '^- id: ui-settings-general' | grep -c 'welcomeNoticeVersion')"
   if [ "$DUMP_VAL" -ge 1 ]; then
