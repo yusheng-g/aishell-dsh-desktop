@@ -1134,11 +1134,22 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   # is ~460KB and Linux caps ONE environment entry at 128KB (the internalize
   # leg's MAX_ARG_STRLEN lesson) — the awk window keeps the environment
   # entry at the row block's few lines.
+  # (2026-11-23, live-found) the official CLI seals `--profile desktop`
+  # ("managed exclusively by the Electron application") — the dump call
+  # this leg used returns the seal error, not a composition. The
+  # loader-level verdict has no CLI channel anymore; until a composition
+  # dump ships for the desktop profile, this leg asserts the SELECTION
+  # (manifest + row + marker already proven above) and reports SKIP for
+  # the composition read rather than faking red on the seal.
+  if cli --profile desktop --dump-config 2>/dev/null | head -c 4096 | grep -q "managed exclusively"; then
+    skip "market-default: composed-config read unavailable (desktop profile sealed from the CLI)"
+  else
   MARKET_ROUTE_BLOCK="$(cli --profile desktop --dump-config 2>/dev/null | awk '/^- id: plugin-market$/{f=1} f&&/^- id:/&&!/^- id: plugin-market$/{exit} f' || true)"
   if printf '%s' "$MARKET_ROUTE_BLOCK" | grep -q 'public.aishell.openbuildlab.com/dsh/plugins/index.json'; then
     ok "market-default: desktop composed config carries the plugin-market index URL"
   else
     bad "market-default: composed config missing the seeded index (block: $(printf '%s' "$MARKET_ROUTE_BLOCK" | tr '\n' ' ' | cut -c1-160))"
+  fi
   fi
   fi
 
