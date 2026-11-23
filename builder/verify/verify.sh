@@ -663,6 +663,21 @@ if [ ! -f "$PROFILE/package.json" ]; then
 else
   MARKET_BUNDLE='@deepseek-ai/dsh-experimental-plugin-market-bundle'
   MARKET_URL='https://public.aishell.openbuildlab.com/dsh/plugins/index.json'
+  # (2026-11-23, live-found on the graphics-broken host) On a GUI-skipped
+  # run the only preinstall that ran before this leg was the PREVIOUS
+  # build's (the probe seeded the profile with it — 0.0.37/rc.3 bytes with
+  # no market writer), so the fresh-boot assertions below read a stale
+  # seed and fake-red six ways. The opt-out leg below already runs THIS
+  # build's preinstall directly (node mode, graphics-free) — give the
+  # fresh-boot leg the same convergence run first: idempotent, zero-write
+  # when the state is already current.
+  MARKET_BIN="$APP/@deepseek-aidsh-desktop"
+  MARKET_PREINSTALL="$APP/resources/aishell-payload/aishell-preinstall.mjs"
+  if [ -x "$MARKET_BIN" ] && [ -f "$MARKET_PREINSTALL" ]; then
+    env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 150 \
+      env ELECTRON_RUN_AS_NODE=1 "$MARKET_BIN" --expose-internals "$MARKET_PREINSTALL" "$PROFILE" \
+      >/dev/null 2>&1 || true
+  fi
   # (a) Fresh-boot end state: the bundle is selected, the marker recorded,
   #     and the patch layer carries the seed row with the index URL.
   MARKET_STATE="$(python3 -c "
