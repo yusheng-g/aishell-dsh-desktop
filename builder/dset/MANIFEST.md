@@ -47,8 +47,13 @@ windows-brand's package.json hunk re-anchored to the rc.5 version line
 credentials round (708b991f, 2026-11-17) adding 7 lines to D16
 mandatory-policy-off's CLI-guard hunk (the prior 3581 record predated
 it), re-measured on the 19/19 clean fresh rc.5 replay with `git add -N`
-(same convention — the stamp's 19 lines included):
-74 files changed, 3587 insertions(+), 337 deletions(-) — release.sh check
+(same convention — the stamp's 19 lines included): that 19-patch state
+measured 74 files / 3587 insertions / 337 deletions.
+Then the compaction round (2026-11-23): D23 compaction-small-window-
+headroom joined the chain (+7 files, +270/−11 raw; the stamp grew to 20
+lines), re-measured on the rc.5 keep worktree with `git add -N` after
+the 20/20 idempotent replay.
+81 files changed, 3862 insertions(+), 348 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW
@@ -57,11 +62,6 @@ audit-convention stats in the history below — a fresh worktree reads this
 line exactly, a built one reads it once the injected PNGs are excluded).
 Keep THIS line current with every patch-chain change (the historical audit
 records below keep their as-measured numbers and must not be edited).
-Then the compaction round (2026-11-23): D23 compaction-small-window-
-headroom joined the chain (+7 files, +270/−11; the stamp grew to 20
-lines), re-measured on the rc.5 keep worktree with `git add -N` after the
-20/20 idempotent replay: 81 files / 3862 insertions / 348 deletions.
-81 files changed, 3862 insertions(+), 348 deletions(-) — release.sh check
 
 **D = 20** — four single-point patches (D1, D2, D3, D5), each independently rebasable and
 independently deletable when the official base absorbs the capability, plus thirteen
