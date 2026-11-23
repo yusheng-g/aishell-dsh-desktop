@@ -484,8 +484,33 @@ const OFFICIAL_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '
     JSON.stringify(MARKET_ROW))
 }
 
+// 12. Non-array bundles guard (external review finding 2, 2026-11-23): a
+// half-written or hand-edited manifest can carry a non-array bundles value;
+// the W1 write must not spread a string into per-character entries and
+// persist the corruption — the array guard replaces it with the selection.
+{
+  const broken = JSON.stringify({
+    name: 'dsh-profile-desktop', private: true,
+    dsh: { profile: { bundles: 'oops-not-an-array' } },
+  }, undefined, 2) + '\n'
+  const f = fixture({ manifest: broken, layer: '' })
+  try {
+    const lines = []
+    ensureMarketDefault(f.profileDir, line => lines.push(line))
+    const after = JSON.parse(readFileSync(join(f.profileDir, 'package.json'), 'utf8'))
+    check('string-bundles: not exploded into per-character entries',
+      Array.isArray(after.dsh.profile.bundles) && after.dsh.profile.bundles.length === 1
+        && after.dsh.profile.bundles[0] === MARKET_BUNDLE,
+      `bundles after: ${JSON.stringify(after.dsh.profile.bundles)}`)
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true })
+  }
+}
+
+
 if (failures > 0) {
   console.error(`\n${failures} case(s) failed`)
   process.exit(1)
 }
 console.log('\nall market-default tests passed')
+

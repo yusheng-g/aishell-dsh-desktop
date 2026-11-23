@@ -712,6 +712,9 @@ print(p.get('pluginMarket','(none)'))
   #     the REAL artifact's guard chain.
   MARKET_BIN="$APP/@deepseek-aidsh-desktop"
   MARKET_PREINSTALL="$APP/resources/aishell-payload/aishell-preinstall.mjs"
+  # Created before the runnable guard so the cleanup below is defined on
+  # every branch (set -u: rm on an unset name would kill the battery).
+  MARKET_LOG="$(mktemp /tmp/aishell-verify-market-XXXXXX)"
   if [ -x "$MARKET_BIN" ] && [ -f "$MARKET_PREINSTALL" ]; then
     python3 - "$PROFILE/package.json" <<'PYMKT'
 import json, sys
@@ -720,7 +723,6 @@ m = json.load(open(p))
 m['dsh']['profile']['bundles'] = [b for b in m['dsh']['profile']['bundles'] if b != '@deepseek-ai/dsh-experimental-plugin-market-bundle']
 json.dump(m, open(p, 'w'), indent=2)
 PYMKT
-    MARKET_LOG="$(mktemp /tmp/aishell-verify-market-XXXXXX)"
     env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 150 \
       env ELECTRON_RUN_AS_NODE=1 "$MARKET_BIN" --expose-internals "$MARKET_PREINSTALL" "$PROFILE" \
       >"$MARKET_LOG" 2>&1 || true
@@ -792,10 +794,13 @@ PYMKT2
     else
       bad "market-default: canonical restore incomplete (row missing — see $PROFILE/cordis.patch.yml)"
     fi
-    rm -f "$MARKET_LOG"
   else
     bad "market-default: opt-out leg cannot run (binary or preinstall module missing)"
   fi
+  # Cleanup at the CREATION block's level (not the leg's success tail): the
+  # cannot-run branch and any early death must not leak the temp log —
+  # every battery run would strand one /tmp/aishell-verify-market-* file.
+  rm -f "$MARKET_LOG"
 fi
 
 # ---- proxy-auth (D13): --proxy-auth flag gates cookie-auth short-circuit ----
@@ -1077,27 +1082,39 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   # basename 'desktop', so the web CLI profile's bundles must NOT carry the
   # market bundle and its layer must NOT carry the seed row. A leak here is
   # the scope gate regressing (the CLI profiles would gain a Discover-facing
-  # row the task never promised them).
-  if printf '%s' "$WEB_BUNDLES" | grep -qw '@deepseek-ai/dsh-experimental-plugin-market-bundle'; then
+  # row the task never promised them). Existence-gated: a missing or
+  # unparseable profile makes the negative greps vacuously green — "did
+  # not check" must not count as "checked and clean" (the V-bundles leg
+  # above already proved the profile parses before reaching here).
+  if [ "${WEB_BUNDLES}" = "parse-error" ] || [ -z "${WEB_BUNDLES}" ]; then
+    bad "market-default: web profile unreadable — scope tripwire cannot run ($WEB_BUNDLES)"
+  elif printf '%s' "$WEB_BUNDLES" | grep -qw '@deepseek-ai/dsh-experimental-plugin-market-bundle'; then
     bad "market-default: web CLI profile gained the market bundle (desktop-only scope broken)"
   else
     ok "market-default: web CLI profile untouched (desktop-only scope)"
   fi
-  if grep -q -- '- id: plugin-market' "$WEB_PROFILE/cordis.patch.yml" 2>/dev/null; then
+  if [ ! -f "$WEB_PROFILE/cordis.patch.yml" ]; then
+    bad "market-default: web profile layer unreadable — scope tripwire cannot run"
+  elif grep -q -- '- id: plugin-market' "$WEB_PROFILE/cordis.patch.yml" 2>/dev/null; then
     bad "market-default: web CLI profile carries the plugin-market row (desktop-only scope broken)"
   else
     ok "market-default: no plugin-market row in the web CLI profile"
   fi
   # V-market-compose (market-default task): the desktop profile's composed
   # config must carry the plugin-market entry with the seeded index URL —
-  # the dump-config shape is headless (the acp legs run the same shape
-  # ungated on graphics-broken hosts), and composition is the loader's own
-  # verdict: the row the writer seeded is what the Host actually reads. The
-  # launcher guards the WEB profile for this invocation form (only acp/sdk
-  # have their own dispatch), so this read leaves the desktop profile
-  # untouched. NOTE the guard this invocation runs is the WEB profile's —
-  # the desktop profile's market state is read only, asserted at the file
-  # level by the 4c legs above.
+  # composition is the loader's own verdict: the row the writer seeded is
+  # what the Host actually reads. Gated on the desktop profile EXISTING:
+  # unlike acp/sdk (whose guards seed their profiles on any host), the
+  # desktop profile is created only by the GUI launch path — on a
+  # graphics-broken host it never exists, `cli --profile desktop` dies on
+  # the official "profile does not exist" error, and an ungated leg would
+  # fake-red a healthy artifact (the exact failure class the graphics
+  # probe exists to prevent). The launcher guards the WEB profile for
+  # this invocation form (only acp/sdk have their own dispatch), so this
+  # read leaves the desktop profile untouched.
+  if [ ! -f "$PROFILE/package.json" ]; then
+    skip "market-default: composed-config leg skipped (desktop profile absent — GUI probe failed)"
+  else
   # Piped awk, never $( ) capture of the whole dump: a desktop composition
   # is ~460KB and Linux caps ONE environment entry at 128KB (the internalize
   # leg's MAX_ARG_STRLEN lesson) — the awk window keeps the environment
@@ -1107,6 +1124,7 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
     ok "market-default: desktop composed config carries the plugin-market index URL"
   else
     bad "market-default: composed config missing the seeded index (block: $(printf '%s' "$MARKET_ROUTE_BLOCK" | tr '\n' ' ' | cut -c1-160))"
+  fi
   fi
 
   # V-welcome: the official preview-notice dialog ("预览版说明", DeepSeek's
@@ -1685,8 +1703,14 @@ m['dsh']['profile']['bundles'] = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web
 json.dump(m, open(p, 'w'), indent=2)
 PYEOF
   # The recovery's own patch backup (timestamped, exactly sanitizeProfile's
-  # backupBase): the rename the Host performs before rewriting bundles.
-  mv "$PROFILE/cordis.patch.yml" "$PROFILE/cordis.patch.yml.bak-verify-restore" 2>/dev/null || true
+  # backupBase): the rename the Host performs before rewriting bundles. A
+  # failed rename must fail LOUD, not fall through || true — with the row
+  # still in place the writer would correctly read the user-off shape on
+  # relaunch, and the leg would blame its "recovery" failure on the state
+  # machine ("saw the wrong shape") while corrupting the profile's marker.
+  if ! mv "$PROFILE/cordis.patch.yml" "$PROFILE/cordis.patch.yml.bak-verify-restore" 2>/dev/null; then
+    bad "restore: patch-layer rename failed — recovery simulation aborted (environment fault, not a product fault)"
+  fi
   launch
   deadline=$((SECONDS + 180))
   until grep -q 'aishell web: http' "$LOG" 2>/dev/null; do
@@ -1955,7 +1979,7 @@ print(' | '.join(parts))
       bad "tamper-guard: no web URL in log — RPC verdict not taken"
     fi
 
-    # (d) AC4 log law: relaunch once more with NOTHING tampered — the
+    # (d) Clean-relaunch log law: relaunch once more with NOTHING tampered — the
     # guard must be byte-silent (no removal line on a clean launch; the
     # healthy-launch log contract is the whole point of the fast path).
     stop; unset VERIFY_APP_PID VERIFY_APP_PGID
@@ -1970,11 +1994,12 @@ print(' | '.join(parts))
       if grep -q 'removed [0-9]\+ tampered product row' "$LOG" 2>/dev/null; then
         bad "tamper-guard: clean relaunch logged a removal (fast-path silence broken, see $LOG)"
       else
-        ok "tamper-guard: clean relaunch silent (no removal line — AC4)"
+        ok "tamper-guard: clean relaunch silent (no removal line)"
       fi
-      # Market-default AC5 (the log-position law extended to this writer):
-      # the converged profile the restore leg re-selected must print NO
-      # market line on a clean relaunch — the writer's healthy launch is
+      # Market-default clean-relaunch silence (the log-position law extended
+      # to this writer): the converged profile the restore leg re-selected
+      # must print NO market line on a clean relaunch — the writer's healthy
+      # launch is
       # byte-silent like every other member of the heal chain.
       if grep -q 'aishell preinstall: market' "$LOG" 2>/dev/null; then
         bad "market-default: clean relaunch logged a market line (fast-path silence broken, see $LOG)"

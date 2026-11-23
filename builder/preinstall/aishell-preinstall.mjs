@@ -1786,7 +1786,8 @@ export function marketSelection(profileDir) {
   const row = rowBlockOf(layer, 'plugin-market')
   if (bundles.includes(MARKET_BUNDLE)) {
     // State A: heal-missing only. An existing row belongs to the user after
-    // first composition (AC4 — the Discover sources list is user data).
+    // first composition (the Discover sources list is user data — a user
+    // edit made through the official save path is never rewritten).
     return { select: false, writeRow: row === undefined, removeRow: false, setMarker: null, bundles, marker, row }
   }
   if (marker === 'user-off') {
@@ -1868,8 +1869,12 @@ export function ensureMarketDefault(profileDir, log) {
       const raw = readFileSync(manifestPath, 'utf8')
       const pkg = JSON.parse(raw)
       pkg.dsh = { ...(pkg.dsh ?? {}), profile: { ...(pkg.dsh?.profile ?? {}) } }
-      if (decision.select && !(pkg.dsh.profile.bundles ?? []).includes(MARKET_BUNDLE)) {
-        pkg.dsh.profile.bundles = [...(pkg.dsh.profile.bundles ?? []), MARKET_BUNDLE]
+      if (decision.select && !(Array.isArray(pkg.dsh.profile.bundles) && pkg.dsh.profile.bundles.includes(MARKET_BUNDLE))) {
+        // Array guard mirrors the decision side's read (a half-written or
+        // hand-edited manifest can carry a non-array bundles value; spreading
+        // a string would explode it into per-character entries and persist
+        // the corruption instead of failing loud on the next read).
+        pkg.dsh.profile.bundles = [...(Array.isArray(pkg.dsh.profile.bundles) ? pkg.dsh.profile.bundles : []), MARKET_BUNDLE]
       }
       if (decision.setMarker !== null) pkg.dsh.profile.pluginMarket = decision.setMarker
       // Same serialization as writeProfileManifest (2-space JSON + trailing
