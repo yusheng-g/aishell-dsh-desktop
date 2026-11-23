@@ -34,3 +34,4 @@ linux-close-quits	all	apps/desktop/src/main.ts	D17): on Linux, closing the windo
 mac-cross-build	all	apps/desktop/scripts/package-target.ts	D18 cross-build gate
 settings-update-button	all	apps/desktop/src/aishell-update-bridge.ts	settings-update-button): the first-party updater drives
 deeplink-host-delivery	all	apps/desktop/src/aishell-deeplink.ts	(deeplink host delivery): the main-process side of
+compaction-small-window-headroom	all	packages/compaction/compaction-basic/src/config.ts	DEFAULT_HEADROOM_BUDGET_SHARE
