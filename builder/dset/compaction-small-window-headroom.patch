@@ -1,0 +1,442 @@
+diff --git a/packages/compaction/compaction-basic/src/config.ts b/packages/compaction/compaction-basic/src/config.ts
+index 3792d9694a..3b9bed7f0f 100644
+--- a/packages/compaction/compaction-basic/src/config.ts
++++ b/packages/compaction/compaction-basic/src/config.ts
+@@ -22,6 +22,18 @@ const DEFAULT_THRESHOLD_RATIO = 0.8
+ /** Default verbatim-tail fraction for every routed model. */
+ const DEFAULT_RETAIN_RATIO = 0.16
+ 
++/**
++ * Share of one model's message budget the window-blind default headroom may
++ * reserve. The 64K default serves large windows, but on a small one (the 128K
++ * free-trial class) an uncapped headroom pins the pressure threshold below
++ * the post-compaction floor — incompressible baseline plus the retained tail —
++ * so the engine re-compacts almost every step while freeing only a few
++ * thousand tokens. Capping the default keeps the threshold at the ratio line
++ * for every window; an explicitly configured `headroomTokens` stays
++ * authoritative and is never scaled.
++ */
++const DEFAULT_HEADROOM_BUDGET_SHARE = 0.2
++
+ /** Fields shared by top-level defaults and exact-target overrides. */
+ const POLICY_CONFIG_KEYS = [
+   'thresholdRatio',
+@@ -98,6 +110,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
+   return deepFreeze({
+     thresholdRatio,
+     headroomTokens,
++    headroomDefaulted: config.headroomTokens === undefined,
+     ...retention,
+     summarizationProvider: config.summarizationProvider ?? '',
+     summarizationModel: config.summarizationModel ?? '',
+@@ -125,10 +138,12 @@ export function resolveTargetPolicy(
+   const inheritedRetention: ResolvedRetention = config.retainTokens === undefined
+     ? { retainRatio: config.retainRatio }
+     : { retainTokens: config.retainTokens }
++  const headroomExplicit = override?.headroomTokens !== undefined
+   return deepFreeze({
+     target: { provider: target.provider, model: target.model },
+     thresholdRatio: override?.thresholdRatio ?? config.thresholdRatio,
+     headroomTokens: override?.headroomTokens ?? config.headroomTokens,
++    headroomDefaulted: !headroomExplicit && config.headroomDefaulted,
+     ...resolveRetention(override ?? {}, inheritedRetention),
+     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
+     summarizationModel: override?.summarizationModel ?? config.summarizationModel,
+@@ -143,7 +158,10 @@ export function resolveTargetPolicy(
+  *
+  * Pressure is capped by both the window fraction and the capacity remaining
+  * after the routed output reservation plus compaction headroom. Retention scales
+- * the message budget before headroom is deducted.
++ * the message budget before headroom is deducted. A defaulted headroom is
++ * itself capped at {@link DEFAULT_HEADROOM_BUDGET_SHARE} of the message
++ * budget so the window-blind 64K default cannot pin a small window's
++ * threshold below its post-compaction floor.
+  *
+  * @param policy - merged policy for the exact routed target.
+  * @param contextWindow - positive adapter-owned capacity for that target.
+@@ -178,12 +196,15 @@ export function resolveCompactSpec(
+       + "the adapter model's contextWindow above the effective request maxTokens",
+     )
+   }
+-  const pressureBudgetTokens = messageBudgetTokens - policy.headroomTokens
++  const headroomTokens = policy.headroomDefaulted
++    ? Math.min(policy.headroomTokens, Math.floor(messageBudgetTokens * DEFAULT_HEADROOM_BUDGET_SHARE))
++    : policy.headroomTokens
++  const pressureBudgetTokens = messageBudgetTokens - headroomTokens
+   if (pressureBudgetTokens <= 0) {
+     throw new TargetPressureConfigError(
+       targetKey,
+       `compaction-basic: ${targetKey} reserves ${reservedCompletionTokens} completion tokens `
+-      + `and ${policy.headroomTokens} headroom tokens of its ${contextWindow}-token context `
++      + `and ${headroomTokens} headroom tokens of its ${contextWindow}-token context `
+       + 'window, leaving no pressure budget; reduce the effective request maxTokens or '
+       + 'compaction headroomTokens, or configure a larger adapter model contextWindow',
+     )
+diff --git a/packages/compaction/compaction-basic/src/summarizer.ts b/packages/compaction/compaction-basic/src/summarizer.ts
+index 6220a53b25..2f7a14e851 100644
+--- a/packages/compaction/compaction-basic/src/summarizer.ts
++++ b/packages/compaction/compaction-basic/src/summarizer.ts
+@@ -8,7 +8,8 @@ import type { Context } from '@deepseek-ai/cordis'
+ import { contentHasImage, BlockAssembler, LlmError } from '@deepseek-ai/dsh-llm'
+ import { deepFreeze } from '@deepseek-ai/dsh-util-values'
+ import type {
+-  ContentBlock, FinishReason, GenerateOptions, Message, RequestMessage, TokenUsage, ToolSchema,
++  ContentBlock, FinishReason, GenerateOptions, LlmResolvedModelInfo, Message, RequestMessage,
++  TokenUsage, ToolSchema,
+ } from '@deepseek-ai/dsh-llm'
+ import type { Agent } from '@deepseek-ai/dsh-agent'
+ 
+@@ -106,6 +107,37 @@ export type SummaryResult = {
+   }
+ )
+ 
++/**
++ * The policy cap is window-blind (it inherits the 64K headroom default), so a
++ * small-window model may otherwise be asked to reserve more summary output
++ * than the upstream serves. The adapter's declared `defaultMaxTokens` is the
++ * per-request output budget that same route would use anyway, so the summary
++ * reservation never exceeds it. A metadata lookup failure keeps the
++ * configured cap: the summarization call itself fails loudly for an unusable
++ * target, and cancellation always wins over the clamp.
++ */
++async function summaryMaxTokens(
++  ctx: Context,
++  target: { provider: string; model: string },
++  configured: number,
++  signal?: AbortSignal,
++): Promise<number> {
++  let info: LlmResolvedModelInfo
++  try {
++    info = await ctx.llm.resolveModelInfo(target.provider, target.model, signal)
++  } catch (error: unknown) {
++    if (signal?.aborted === true) throw error
++    ctx.logger.warn(
++      `compaction summary cap stays at ${configured}: no model metadata for `
++      + `${target.provider}/${target.model} (${error instanceof Error ? error.message : String(error)})`,
++    )
++    return configured
++  }
++  return info.defaultMaxTokens === undefined
++    ? configured
++    : Math.min(configured, info.defaultMaxTokens)
++}
++
+ /**
+  * Run the default cache-reusing `ctx.llm.stream()` summarization call: replay
+  * the conversation prefix, then append the compaction instruction as the final
+@@ -140,6 +172,7 @@ export async function summarizeWithLlm(
+       'no provider/model available for summarization: set both BasicCompactionConfig summarization fields, route one request, or set both AgentOptions fields',
+     )
+   }
++  const maxTokens = await summaryMaxTokens(ctx, target, config.maxTokens, signal)
+ 
+   const assembler = new BlockAssembler()
+   const messages: RequestMessage[] = [
+@@ -155,7 +188,7 @@ export async function summarizeWithLlm(
+     messages,
+     toolHistory: agent.session.toolHistory(),
+     ...input.tools === undefined ? {} : { tools: [...input.tools] },
+-    maxTokens: config.maxTokens,
++    maxTokens,
+     sessionId: agent.session.id,
+     purpose: 'compaction',
+     ...signal === undefined ? {} : { signal },
+@@ -175,7 +208,7 @@ export async function summarizeWithLlm(
+     llmStreamCall: true,
+     provider: options.provider,
+     model: options.model,
+-    maxTokens: config.maxTokens,
++    maxTokens,
+     ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
+   }
+ }
+diff --git a/packages/compaction/compaction-basic/src/types.ts b/packages/compaction/compaction-basic/src/types.ts
+index 23e195aab7..596404e57e 100644
+--- a/packages/compaction/compaction-basic/src/types.ts
++++ b/packages/compaction/compaction-basic/src/types.ts
+@@ -16,7 +16,7 @@ import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
+ export interface CompactionPolicyConfig {
+   /** Window fraction for pressure; capped at context window minus reserved output and `headroomTokens`. Defaults to `0.8`. */
+   thresholdRatio?: number
+-  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
++  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`, which `resolveCompactSpec` caps at a fifth of the model's message budget. An explicit value is never scaled. */
+   headroomTokens?: number
+   /** Recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
+   retainRatio?: number
+@@ -59,6 +59,8 @@ export type ResolvedRetention =
+ interface ResolvedPolicyFields {
+   readonly thresholdRatio: number
+   readonly headroomTokens: number
++  /** Whether `headroomTokens` came from the window-blind service default, so `resolveCompactSpec` scales it to the model's message budget. */
++  readonly headroomDefaulted: boolean
+   readonly summarizationProvider: string
+   readonly summarizationModel: string
+   readonly maxTokens: number
+@@ -78,7 +80,7 @@ export type ResolvedTargetPolicy = ResolvedPolicyFields & ResolvedRetention & {
+ }
+ 
+ /** One routed model's concrete pressure and retention budget. */
+-export type ResolvedCompactSpec = Omit<ResolvedTargetPolicy, 'retainRatio' | 'retainTokens' | 'headroomTokens'> & {
++export type ResolvedCompactSpec = Omit<ResolvedTargetPolicy, 'retainRatio' | 'retainTokens' | 'headroomTokens' | 'headroomDefaulted'> & {
+   /** Adapter-declared full window; token budgets below exclude reserved output tokens. */
+   readonly contextWindow: number
+   readonly thresholdTokens: number
+diff --git a/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts b/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
+index cf6780933d..fc4dfce8c8 100644
+--- a/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
++++ b/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
+@@ -314,6 +314,7 @@ describe('compact configuration and defaults', () => {
+     expect(resolved).toEqual({
+       thresholdRatio: 0.8,
+       headroomTokens: 65_536,
++      headroomDefaulted: true,
+       retainRatio: 0.16,
+       summarizationProvider: '',
+       summarizationModel: '',
+diff --git a/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts b/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts
+new file mode 100644
+index 0000000000..4fa848bac0
+--- /dev/null
++++ b/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts
+@@ -0,0 +1,179 @@
++import { describe, expect, it, vi } from 'vitest'
++import { Context } from '@deepseek-ai/cordis'
++import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
++import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
++import type { SummarizationInput, SummaryResult } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
++import { resolveCompactSpec, resolveConfig, resolveTargetPolicy } from '@deepseek-ai/dsh-compaction-basic/src/config.ts'
++import LlmRuntime, { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
++import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
++import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
++import TokenMeter from '@deepseek-ai/dsh-token-meter'
++import type { Agent } from '@deepseek-ai/dsh-agent'
++
++/**
++ * Small-window pressure budgets. The 2026-11-23 live incident: a 128K-window
++ * free model (window 131_072, request maxTokens 16_000, ~31.6K incompressible
++ * baseline) compacted after nearly every step and freed only a few thousand
++ * tokens per run, because the window-blind 64K headroom default pinned its
++ * threshold at 49_536 — below the ~50K post-compaction floor of baseline plus
++ * the retained tail. The golden vectors below pin the scaled default, the
++ * untouched large-window default, and the authoritative explicit headroom.
++ */
++
++const MODEL = 'test-model'
++const SIGNAL = new AbortController().signal
++
++/** The routed model of the live incident: 128K window, 16K output reserve. */
++const TRIAL_WINDOW = 131_072
++const TRIAL_RESERVED = 16_000
++
++describe('defaulted headroom scales to the model message budget', () => {
++  it('keeps the 128K free-trial threshold above its post-compaction floor', () => {
++    const policy = resolveTargetPolicy(resolveConfig({}), { provider: 'aishell', model: 'trial' })
++    // messageBudget 115_072, default headroom capped at floor(0.2 × 115_072) = 23_014,
++    // threshold = min(104_857, 115_072 − 23_014).
++    expect(resolveCompactSpec(policy, TRIAL_WINDOW, TRIAL_RESERVED)).toMatchObject({
++      thresholdTokens: 92_058,
++      retainTokens: 18_411,
++    })
++  })
++
++  it('leaves the 1M-window default exactly as before', () => {
++    const policy = resolveTargetPolicy(resolveConfig({}), { provider: MODEL, model: MODEL })
++    // Cap floor(0.2 × 983_040) = 196_608 stays above 65_536, so the default is untouched.
++    expect(resolveCompactSpec(policy, 1_048_576, 65_536)).toMatchObject({
++      thresholdTokens: 838_860,
++      retainTokens: 157_286,
++    })
++  })
++
++  it('tracks whether the service-wide headroom came from the default', () => {
++    expect(resolveConfig({}).headroomDefaulted).toBe(true)
++    expect(resolveConfig({ headroomTokens: 100 }).headroomDefaulted).toBe(false)
++
++    const withOverride = resolveConfig({
++      modelPolicies: [
++        { provider: MODEL, model: MODEL },
++        { provider: MODEL, model: 'explicit', headroomTokens: 600 },
++      ],
++    })
++    expect(resolveTargetPolicy(withOverride, { provider: MODEL, model: MODEL }).headroomDefaulted)
++      .toBe(true)
++    expect(resolveTargetPolicy(withOverride, { provider: MODEL, model: 'explicit' }).headroomDefaulted)
++      .toBe(false)
++  })
++
++  it('never scales an explicitly configured headroom', () => {
++    const explicit = resolveTargetPolicy(resolveConfig({ headroomTokens: 600 }), { provider: MODEL, model: MODEL })
++    expect(resolveCompactSpec(explicit, 1_000, 0)).toMatchObject({ thresholdTokens: 400 })
++  })
++})
++
++/** Captures the summarization envelope and declares one adapter output budget. */
++class CappedScriptedAdapter extends LlmAdapter {
++  lastOptions: GenerateOptions | undefined
++
++  constructor(readonly defaultMaxTokens: number | undefined) {
++    super()
++  }
++
++  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
++    return Promise.resolve({
++      provider,
++      id: model,
++      name: model,
++      context: { contextWindow: TRIAL_WINDOW },
++      ...this.defaultMaxTokens === undefined ? {} : { defaultMaxTokens: this.defaultMaxTokens },
++    })
++  }
++
++  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
++    this.lastOptions = options
++    yield { type: 'block-start', index: 0, blockType: 'text' }
++    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'summary' } }
++    yield { type: 'finish', reason: { kind: 'stop' } }
++  }
++}
++
++class ExposedCompactionEngine extends BasicCompactionEngine {
++  runSummarize(
++    input: SummarizationInput,
++    owner: Agent,
++    signal?: AbortSignal,
++  ): Promise<SummaryResult> {
++    return this.summarize(input, owner, signal)
++  }
++}
++
++async function cappedHarness(
++  defaultMaxTokens: number | undefined,
++  config: BasicCompactionConfig = { auto: false },
++): Promise<{ ctx: Context; adapter: CappedScriptedAdapter; compact: ExposedCompactionEngine }> {
++  const ctx = new Context()
++  await ctx.plugin(LlmRuntime)
++  await ctx.plugin(SessionProjectionRegistry)
++  void new TokenMeter(ctx)
++  const adapter = new CappedScriptedAdapter(defaultMaxTokens)
++  ctx.llm.registerAdapter([MODEL], adapter)
++  const compact = new ExposedCompactionEngine(ctx, config)
++  return { ctx, adapter, compact }
++}
++
++function owner(model = MODEL): Agent {
++  return { session: Session.create(SessionId('small-window-summary')), options: { provider: model, model } } as Agent
++}
++
++function historyInput() {
++  return { messages: [createUserMessage({
++    content: [{ type: 'text', text: 'replayed history' }],
++    source: { kind: 'user' },
++  })] }
++}
++
++describe('summary output reservation follows the adapter output budget', () => {
++  it('clamps the window-blind default cap on the 128K free-trial route', async () => {
++    // The default policy cap inherits the 64K headroom (65_536); the gateway
++    // route declares a 16_000 completion budget for the same model.
++    const { adapter, compact } = await cappedHarness(16_000)
++    const output = await compact.runSummarize(historyInput(), owner(), SIGNAL)
++    expect(adapter.lastOptions?.maxTokens).toBe(16_000)
++    expect(output.maxTokens).toBe(16_000)
++  })
++
++  it('keeps an explicit smaller summary cap', async () => {
++    const { adapter, compact } = await cappedHarness(16_000, { auto: false, maxTokens: 8_000 })
++    await compact.runSummarize(historyInput(), owner(), SIGNAL)
++    expect(adapter.lastOptions?.maxTokens).toBe(8_000)
++  })
++
++  it('keeps the configured cap when the adapter declares no output budget', async () => {
++    const { adapter, compact } = await cappedHarness(undefined)
++    await compact.runSummarize(historyInput(), owner(), SIGNAL)
++    expect(adapter.lastOptions?.maxTokens).toBe(65_536)
++  })
++
++  it('keeps the configured cap and warns when model metadata does not resolve', async () => {
++    const { ctx, adapter, compact } = await cappedHarness(16_000)
++    const warnings: string[] = []
++    ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
++    vi.spyOn(ctx.llm, 'resolveModelInfo').mockRejectedValueOnce('capacity lookup unavailable')
++
++    await compact.runSummarize(historyInput(), owner(), SIGNAL)
++
++    expect(adapter.lastOptions?.maxTokens).toBe(65_536)
++    expect(warnings).toContainEqual(expect.stringContaining('summary cap stays at 65536'))
++  })
++
++  it('lets cancellation win over the clamp lookup', async () => {
++    const { ctx, compact } = await cappedHarness(16_000)
++    const controller = new AbortController()
++    vi.spyOn(ctx.llm, 'resolveModelInfo').mockImplementationOnce(async () => {
++      controller.abort('cancelled during lookup')
++      throw 'cancelled during lookup'
++    })
++
++    await expect(compact.runSummarize(historyInput(), owner(), controller.signal))
++      .rejects.toBe('cancelled during lookup')
++  })
++})
+diff --git a/packages/llm/llm/src/error.ts b/packages/llm/llm/src/error.ts
+index 4714f4ee07..f82e8b367f 100644
+--- a/packages/llm/llm/src/error.ts
++++ b/packages/llm/llm/src/error.ts
+@@ -164,9 +164,10 @@ export function isQuotaExceededError(detail: string): boolean {
+  * Render a thrown value with its full `cause` chain and AggregateError
+  * members, so transport wrappers like undici's `TypeError: fetch failed`
+  * surface the underlying failure instead of masking it. Plain structured
+- * failures render their own data-backed `message`. Diagnostic-surface
+- * rendering only (messages, notices, logs) — never parse the result; route on
+- * {@link HarnessError.code}.
++ * failures render their own data-backed `message`; other non-Error objects
++ * render as JSON when `String` would only say "[object Object]". Diagnostic-
++ * surface rendering only (messages, notices, logs) — never parse the result;
++ * route on {@link HarnessError.code}.
+  * @param value - the caught value (`unknown` in catch clauses).
+  * @returns the outermost message first, each cause appended with `: ` (skipped
+  * when it repeats the wrapper message verbatim), and AggregateError members
+@@ -186,6 +187,18 @@ export function errorChain(value: unknown): string {
+           if (descriptor !== undefined && 'value' in descriptor && typeof descriptor.value === 'string') {
+             return descriptor.value
+           }
++          // A plain object otherwise renders as "[object Object]", hiding every
++          // field a non-Error throw site carried (the live "compaction ended:
++          // [object Object]" class). JSON keeps those fields; Date, array, and
++          // other richer String renders stay untouched, and a circular or
++          // BigInt-bearing object falls back to the String render.
++          const stringified = String(current)
++          if (stringified !== '[object Object]') return stringified
++          try {
++            return JSON.stringify(current) ?? stringified
++          } catch {
++            return stringified
++          }
+         }
+         return String(current)
+       }
+diff --git a/packages/llm/llm/tests/service.spec.ts b/packages/llm/llm/tests/service.spec.ts
+index d4d6ed249f..6058b76fa5 100644
+--- a/packages/llm/llm/tests/service.spec.ts
++++ b/packages/llm/llm/tests/service.spec.ts
+@@ -190,6 +190,20 @@ describe('LlmRuntime', () => {
+     expect(errorChain(wrapped)).toBe('boom')
+   })
+ 
++  it('errorChain renders a plain object as JSON instead of "[object Object]"', () => {
++    // The live "compaction ended: [object Object]" class: a thrown plain object
++    // with no string message hid every field it carried.
++    expect(errorChain({ code: 'OVERFLOW', detail: { window: 128_000 } }))
++      .toBe('{"code":"OVERFLOW","detail":{"window":128000}}')
++  })
++
++  it('errorChain keeps richer String renders and only JSONs the "[object Object]" class', () => {
++    expect(errorChain(['a', 'b'])).toBe('a,b')
++    const circular: Record<string, unknown> = {}
++    circular.self = circular
++    expect(errorChain(circular)).toBe('[object Object]')
++  })
++
+   it('routes stream() to the registered adapter', async () => {
+     const ctx = new Context()
+     await ctx.plugin(LlmRuntime)
