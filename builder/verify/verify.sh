@@ -1141,7 +1141,10 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   # dump ships for the desktop profile, this leg asserts the SELECTION
   # (manifest + row + marker already proven above) and reports SKIP for
   # the composition read rather than faking red on the seal.
-  if cli --profile desktop --dump-config 2>/dev/null | head -c 4096 | grep -q "managed exclusively"; then
+  # The seal error travels on stderr and the preinstall banner fills the
+  # head of stdout, so the probe must merge streams (the leg's own dump
+  # call kept 2>/dev/null and never saw it — live-found on the retry).
+  if cli --profile desktop --dump-config 2>&1 | grep -q "managed exclusively"; then
     skip "market-default: composed-config read unavailable (desktop profile sealed from the CLI)"
   else
   MARKET_ROUTE_BLOCK="$(cli --profile desktop --dump-config 2>/dev/null | awk '/^- id: plugin-market$/{f=1} f&&/^- id:/&&!/^- id: plugin-market$/{exit} f' || true)"
