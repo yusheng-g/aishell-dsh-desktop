@@ -1144,7 +1144,14 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   # The seal error travels on stderr and the preinstall banner fills the
   # head of stdout, so the probe must merge streams (the leg's own dump
   # call kept 2>/dev/null and never saw it — live-found on the retry).
-  if cli --profile desktop --dump-config 2>&1 | grep -q "managed exclusively"; then
+  # File-then-grep, never a live pipe: under set -o pipefail the probe's
+  # grep -q exits on the first match and SIGPIPEs the still-writing
+  # launcher (rc 141) — pipefail turns the whole condition non-zero and
+  # the seal read as absent (live-proven: the same probe took the SKIP
+  # branch without pipefail and the assert branch with it).
+  MARKET_DUMP_LOG="$(mktemp /tmp/aishell-verify-mktdump-XXXXXX)"
+  cli --profile desktop --dump-config >"$MARKET_DUMP_LOG" 2>&1 || true
+  if grep -q "managed exclusively" "$MARKET_DUMP_LOG"; then
     skip "market-default: composed-config read unavailable (desktop profile sealed from the CLI)"
   else
   MARKET_ROUTE_BLOCK="$(cli --profile desktop --dump-config 2>/dev/null | awk '/^- id: plugin-market$/{f=1} f&&/^- id:/&&!/^- id: plugin-market$/{exit} f' || true)"
@@ -1154,6 +1161,7 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
     bad "market-default: composed config missing the seeded index (block: $(printf '%s' "$MARKET_ROUTE_BLOCK" | tr '\n' ' ' | cut -c1-160))"
   fi
   fi
+  rm -f "$MARKET_DUMP_LOG"
   fi
 
   # V-welcome: the official preview-notice dialog ("预览版说明", DeepSeek's
