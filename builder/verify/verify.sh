@@ -678,17 +678,23 @@ else
       env ELECTRON_RUN_AS_NODE=1 "$MARKET_BIN" --expose-internals "$MARKET_PREINSTALL" "$PROFILE" \
       >/dev/null 2>&1 || true
   fi
-  # (a) Fresh-boot end state: the bundle is selected, the marker recorded,
-  #     and the patch layer carries the seed row with the index URL.
+  # (a) Fresh-boot end state: the bundle is selected, the marker AND the v2
+  #     state recorded, and the patch layer carries the seed row with the
+  #     index URL. pluginMarketState=2 is the versioned state machine's gate
+  #     (the 2026-11-23 0.0.8 field defect): a converged profile must
+  #     carry it so a later launch never re-runs the legacy migration.
   MARKET_STATE="$(python3 -c "
 import json
 m = json.load(open('$PROFILE/package.json'))
 p = m.get('dsh',{}).get('profile',{})
 print(' '.join(p.get('bundles',[])))
 print(p.get('pluginMarket','(none)'))
+print(str(p.get('pluginMarketState','(none)')))
 " 2>/dev/null || echo parse-error)"
   MARKET_BUNDLES="${MARKET_STATE%%$'\n'*}"
-  MARKET_MARKER="${MARKET_STATE#*$'\n'}"
+  MARKET_REST="${MARKET_STATE#*$'\n'*}"
+  MARKET_MARKER="${MARKET_REST%%$'\n'*}"
+  MARKET_STATEVER="${MARKET_REST#*$'\n'}"
   if printf '%s' "$MARKET_BUNDLES" | grep -qw "$MARKET_BUNDLE"; then
     ok "market-default: bundle selected in desktop profile bundles"
   else
@@ -699,8 +705,13 @@ print(p.get('pluginMarket','(none)'))
   else
     bad "market-default: marker wrong (got: $MARKET_MARKER)"
   fi
+  if [ "$MARKET_STATEVER" = "2" ]; then
+    ok "market-default: v2 state recorded (pluginMarketState=2)"
+  else
+    bad "market-default: state wrong (got: $MARKET_STATEVER — legacy migration did not converge)"
+  fi
   if grep -q -- '- id: plugin-market' "$PATCH" 2>/dev/null \
-    && grep -A3 -- '- id: plugin-market' "$PATCH" | grep -q "$MARKET_URL"; then
+    && grep -A5 -- '- id: plugin-market' "$PATCH" | grep -q "$MARKET_URL"; then
     ok "market-default: plugin-market row carries the public index URL"
   else
     bad "market-default: seed row missing from the patch layer (see $PATCH)"
@@ -715,14 +726,17 @@ print(p.get('pluginMarket','(none)'))
   else
     bad "market-default: plugin-market entry id gone from the official tree (base rename — re-anchor the row)"
   fi
-  # (b) Opt-out simulation (the state machine's user-OFF leg, driven
+  # (b) Opt-out simulation (the v2 state machine's user-OFF leg, driven
   #     headless the same way the launcher drives the CLI guard: the
   #     packaged binary in Node mode + the preinstall module, real skip
-  #     path, no GUI). Hand-rewrite the manifest to the UI-disable shape
-  #     (bundle dropped, marker + row still ours), run the guard once:
-  #     the writer must record user-off, remove the still-ours row, and
-  #     NOT re-select the bundle. The runtime behavior (marker transitions,
-  #     row surgery, no re-select) is cross-referenced by unit case 4/5 in
+  #     path, no GUI). v2 records user-off from the marker + the bundle's
+  #     absence ALONE — the UI's selectBundle(false) writes no row and no
+  #     marker, so the writer's opt-out detection must not depend on either
+  #     artifact of the disable (the 0.0.8 v1's row requirement missed the
+  #     rowless disable entirely). Hand-rewrite the manifest to exactly the
+  #     UI-disable shape (bundle dropped, everything else kept), run the
+  #     guard once: user-off recorded, NOT re-selected, ours-orphan row
+  #     removed. Cross-referenced by unit case 9 in
   #     builder/preinstall/test-market-default.mjs; this leg proves it on
   #     the REAL artifact's guard chain.
   MARKET_BIN="$APP/@deepseek-aidsh-desktop"
@@ -785,11 +799,11 @@ print('re-selected' if '$MARKET_BUNDLE' in p.get('bundles',[]) else 'off')
     #     reset the marker by hand, then one guard run — State A ("on, row
     #     missing") re-appends the row, so the leg ends in the same state
     #     the first launch converged to. (The full recovery shape — bundle
-    #     absent + marker defaulted + no row → re-selected — is exercised
-    #     live by the restore leg below: its bundle rewrite PLUS the layer
-    #     rename reproduce sanitizeProfile's pair, the reinstall path
-    #     re-selects, and the restore leg's own market assertions pin it;
-    #     unit case 8 covers the pure skip-path shape.)
+    #     absent + versioned defaulted + structural recovered flag — is
+    #     exercised live by the restore leg below: its bundle rewrite PLUS
+    #     the layer rename reproduce sanitizeProfile's pair, the reinstall
+    #     path re-selects, and the restore leg's own market assertions pin
+    #     it; unit case 10 covers the pure skip-path shape.)
     python3 - "$PROFILE/package.json" <<'PYMKT2'
 import json, sys
 p = sys.argv[1]
@@ -804,10 +818,102 @@ PYMKT2
       env ELECTRON_RUN_AS_NODE=1 "$MARKET_BIN" --expose-internals "$MARKET_PREINSTALL" "$PROFILE" \
       >"$MARKET_LOG" 2>&1 || true
     if grep -q -- '- id: plugin-market' "$PROFILE/cordis.patch.yml" 2>/dev/null \
-      && grep -A3 -- '- id: plugin-market' "$PROFILE/cordis.patch.yml" | grep -q "$MARKET_URL"; then
+      && grep -A5 -- '- id: plugin-market' "$PROFILE/cordis.patch.yml" | grep -q "$MARKET_URL"; then
       ok "market-default: state-A heal re-seeded the row (canonical end state restored)"
     else
       bad "market-default: canonical restore incomplete (row missing — see $PROFILE/cordis.patch.yml)"
+    fi
+    # (e) Legacy-migration leg (the 0.0.8 field defect, 2026-11-23 v2):
+    #     doctor the profile into the EXACT v1-bug shape the field VM carried
+    #     (0.0.7 settings row with an EMPTY indexes list — the official
+    #     configEditor.edit persistence form — + v1's erroneous user-off
+    #     marker + NO state field), run the guard once, and assert the
+    #     repair: the repaired-ON log line, the URL seeded into the empty
+    #     list (row shape preserved), the marker back to defaulted, state 2.
+    #     A fresh build migrating a real 0.0.7/0.0.8 profile takes exactly
+    #     this path on its first launch.
+    python3 - "$PROFILE/package.json" <<'PYMKTLEG'
+import json, sys
+p = sys.argv[1]
+m = json.load(open(p))
+b = m['dsh']['profile']['bundles']
+b = [x for x in b if x != '@deepseek-ai/dsh-experimental-plugin-market-bundle']
+m['dsh']['profile']['bundles'] = b
+m['dsh']['profile']['pluginMarket'] = 'user-off'
+m['dsh']['profile'].pop('pluginMarketState', None)
+json.dump(m, open(p, 'w'), indent=2)
+PYMKTLEG
+    python3 - "$PROFILE/cordis.patch.yml" <<'PYMKTLEGROW'
+import sys
+p = sys.argv[1]
+text = open(p).read()
+# strip every plugin-market row block, then append the 0.0.7 settings row
+lines = text.split('\n')
+out, i = [], 0
+while i < len(lines):
+    if lines[i].strip() == '- id: plugin-market':
+        i += 1
+        while i < len(lines) and not lines[i].startswith('- '):
+            i += 1
+        continue
+    out.append(lines[i])
+    i += 1
+text = '\n'.join(out)
+if text and not text.endswith('\n'):
+    text += '\n'
+text += '- id: plugin-market\n'
+text += '  name: "@deepseek-ai/dsh-plugin-market"\n'
+text += '  config:\n'
+text += '    indexes: []\n'
+open(p, 'w').write(text)
+PYMKTLEGROW
+    env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 150 \
+      env ELECTRON_RUN_AS_NODE=1 "$MARKET_BIN" --expose-internals "$MARKET_PREINSTALL" "$PROFILE" \
+      >"$MARKET_LOG" 2>&1 || true
+    if grep -q 'market default restored (legacy user-off marker repaired)' "$MARKET_LOG"; then
+      ok "market-default: legacy v1-bug shape repaired (repaired-ON log line present)"
+    else
+      bad "market-default: legacy repair log line missing (see $MARKET_LOG)"
+    fi
+    # The -A5 window (like every plugin-market grep in this battery): the
+    # filled 0.0.7 settings row keeps its `name:` line, so the URL sits one
+    # line deeper than in the bare seed row.
+    if grep -A5 -- '- id: plugin-market' "$PROFILE/cordis.patch.yml" 2>/dev/null \
+      && grep -A5 -- '- id: plugin-market' "$PROFILE/cordis.patch.yml" | grep -q "$MARKET_URL"; then
+      ok "market-default: URL seeded into the legacy empty source list"
+    else
+      bad "market-default: legacy seed missing (see $PROFILE/cordis.patch.yml)"
+    fi
+    MARKET_LEGACY="$(python3 -c "
+import json
+m = json.load(open('$PROFILE/package.json'))
+p = m.get('dsh',{}).get('profile',{})
+print(p.get('pluginMarket','(none)'))
+print(str(p.get('pluginMarketState','(none)')))
+print('yes' if '@deepseek-ai/dsh-experimental-plugin-market-bundle' in p.get('bundles',[]) else 'no')
+" 2>/dev/null || echo parse-error)"
+    if [ "${MARKET_LEGACY%%$'\n'*}" = "defaulted" ] \
+      && [ "$(printf '%s' "$MARKET_LEGACY" | sed -n 2p)" = "2" ] \
+      && [ "$(printf '%s' "$MARKET_LEGACY" | sed -n 3p)" = "yes" ]; then
+      ok "market-default: legacy migration converged (marker defaulted, state 2, bundle on)"
+    else
+      bad "market-default: legacy migration wrong (got: $(printf '%s' "$MARKET_LEGACY" | tr '\n' ' '))"
+    fi
+    # (f) Leave the profile in the converged canonical state the later
+    #     battery legs (restore/tamper-guard) expect: one more guard run
+    #     after the repair converges writes nothing further.
+    MARKET_G1="$(sha256sum "$PROFILE/package.json" | cut -d' ' -f1)"
+    MARKET_GL1="$(sha256sum "$PROFILE/cordis.patch.yml" | cut -d' ' -f1)"
+    env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 150 \
+      env ELECTRON_RUN_AS_NODE=1 "$MARKET_BIN" --expose-internals "$MARKET_PREINSTALL" "$PROFILE" \
+      >"$MARKET_LOG" 2>&1 || true
+    MARKET_G2="$(sha256sum "$PROFILE/package.json" | cut -d' ' -f1)"
+    MARKET_GL2="$(sha256sum "$PROFILE/cordis.patch.yml" | cut -d' ' -f1)"
+    if [ "$MARKET_G1" = "$MARKET_G2" ] && [ "$MARKET_GL1" = "$MARKET_GL2" ] \
+      && ! grep -q 'aishell preinstall: market' "$MARKET_LOG"; then
+      ok "market-default: post-repair relaunch byte-silent (converged canonical state)"
+    else
+      bad "market-default: post-repair relaunch not silent (see $MARKET_LOG)"
     fi
   else
     bad "market-default: opt-out leg cannot run (binary or preinstall module missing)"
@@ -1725,10 +1831,11 @@ note "== result: $PASS passed, $FAIL failed (cumulative) =="
 # (app-boot profile-sanitize.ts: backup-rename the patch, then rewrite the
 # bundle list). Simulate exactly that pair by hand, relaunch, and assert the
 # preinstaller reinstalls and re-selects the set. The layer rename matters
-# for the market-default leg (2026-11-23): the market writer's opt-out
-# detection keys on its row surviving, so a recovery that keeps the row is
-# not the recovery the official base performs — the leg must exercise the
-# rename or it asserts a half-simulation.
+# for the market-default leg (2026-11-23, v2): the writer's recovery
+# detection is STRUCTURAL (the profile exists but no longer selects the
+# product aggregate) and its re-select seeds the row into the fresh layer,
+# so the leg must exercise the official pair — the bundle rewrite PLUS the
+# rename — or it asserts a half-simulation.
 if [ -f "$PROFILE/package.json" ] && ! gui; then
   skip "restore: GUI relaunch legs skipped (graphics probe failed on this host)"
 elif [ -f "$PROFILE/package.json" ]; then
@@ -1770,26 +1877,39 @@ print('yes' if '@huaweidevtools/aishell-dsh-base' in m.get('dsh',{}).get('profil
   else
     bad "restore: aishell base missing from profile bundles after relaunch"
   fi
-  # Market-default recovery heal (2026-11-23): the marker
-  # `dsh.profile.pluginMarket` SURVIVES the recovery rewrite (every official
-  # manifest writer spread-copies dsh.profile), while the row is gone with
-  # the renamed layer — "marker defaulted + no row + bundle absent" is the
-  # recovery shape, and the writer re-selects the market bundle on the same
-  # relaunch that heals the aggregate (never against a recorded user-off:
-  # that marker survives recovery too and State B keeps the bundle out).
+  # Market-default recovery heal (2026-11-23, v2 structural detection): the
+  # marker and state SURVIVE the recovery rewrite (every official manifest
+  # writer spread-copies dsh.profile), while the row is gone with the renamed
+  # layer. v2 detects recovery STRUCTURALLY at preinstallLocked entry (the
+  # profile exists but no longer selects the product aggregate — covers
+  # recovery and recovery+update alike, digest change or not), so the writer
+  # re-selects the market bundle on the same relaunch that heals the
+  # aggregate (never against a versioned user-off: that marker survives
+  # recovery too and State B keeps the bundle out).
   MARKET_RESTORED="$(python3 -c "
 import json
 m = json.load(open('$PROFILE/package.json'))
 p = m.get('dsh',{}).get('profile',{})
 print('yes' if '@deepseek-ai/dsh-experimental-plugin-market-bundle' in p.get('bundles',[]) else 'no')
-" 2>/dev/null || echo no)"
-  if [ "$MARKET_RESTORED" = "yes" ]; then
+print(str(p.get('pluginMarketState','(none)')))
+" 2>/dev/null || echo 'no'
+)"
+  MARKET_RESTORED_B="${MARKET_RESTORED%%$'
+'*}"
+  MARKET_RESTORED_S="${MARKET_RESTORED#*$'
+'}"
+  if [ "$MARKET_RESTORED_B" = "yes" ]; then
     ok "restore: market bundle re-selected alongside the aishell base (recovery heal)"
   else
     bad "restore: market bundle missing after recovery relaunch (state machine saw the wrong shape)"
   fi
+  if [ "$MARKET_RESTORED_S" = "2" ]; then
+    ok "restore: market v2 state survived the recovery rewrite"
+  else
+    bad "restore: market v2 state lost through recovery (got: $MARKET_RESTORED_S)"
+  fi
   if grep -q -- '- id: plugin-market' "$PROFILE/cordis.patch.yml" 2>/dev/null \
-    && grep -A3 -- '- id: plugin-market' "$PROFILE/cordis.patch.yml" | grep -q 'public.aishell.openbuildlab.com'; then
+    && grep -A5 -- '- id: plugin-market' "$PROFILE/cordis.patch.yml" | grep -q 'public.aishell.openbuildlab.com'; then
     ok "restore: market seed row re-written with the fresh layer"
   else
     bad "restore: market seed row missing after recovery relaunch (see $PROFILE/cordis.patch.yml)"

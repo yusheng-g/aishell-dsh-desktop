@@ -171,34 +171,58 @@ writer (`selectBundle` in boot plugin-manager index.ts,
 `{ ...manifest.dsh?.profile }`, so the key survives every official write
 path including crash recovery.
 
-### The evidence row vs the memory marker
+### A row is NEVER opt-out evidence (the 0.0.8 field defect)
 
-Two different jobs, two different mechanisms:
-- The patch-layer ROW is the one-launch evidence that we once defaulted
-  on (recovery renames the whole layer away; the row is the only witness
-  that distinguishes "user turned it off" from "recovery reset").
-- The manifest MARKER is the permanent memory (survives recovery).
-State machine (the market writer's shape, reusable):
-- selected + row present → heal-missing only, zero writes converged;
-- selected + row absent → re-append the row (user deleted it; bundle on
-  means the row is wanted back);
-- not selected + ours-row present → user UI disable: set marker
-  `user-off`, remove the ours-row, never re-select;
-- not selected + marker `user-off` → settled: nothing, ever;
-- not selected + marker defaulted + NO row → the recovery shape: the
-  layer was renamed away → re-select (recovery heal);
-- "ours-row" = byte-identical to the canonical row the writer appends
-  (`rowIsOurs`); a row whose content differs is USER DATA (an edit made
-  through the official save path rewrites the same row) — never rewrite,
-  never delete, even when orphaned (clobber-guard: a boot warn is
-  cosmetic; a lost user edit is data loss).
+Before inferring USER INTENT from an artifact, enumerate EVERY writer of
+that artifact class — not just "our writer and the user". The 0.0.8
+field defect: v1 treated "bundle absent + a plugin-market row present"
+as proof of a user opt-out. The row on the real profile was written by
+the OFFICIAL settings persistence (configEditor.edit's
+`document.add({id, name, config})` form) in the 0.0.7 era — BEFORE our
+writer existed — because the owner had once used Discover and later
+removed the source. v1 recorded a permanent `user-off` on the first
+launch and the default never happened. Internal suites stayed green:
+fixtures encoded the same wrong premise, so "green" proved only
+internal consistency, not premise correctness.
 
-### Write-order law (manifest first)
+The v2 rules this defect produced:
+- **Opt-out memory = the manifest marker ONLY** (`dsh.profile.<feature>`
+  + a version field `dsh.profile.<feature>State`). A patch-layer row is
+  ordinary settings data; it can predate the writer, and the loader
+  composes last-wins over duplicates. Rows are read for SEEDING
+  decisions (missing row → append seed; empty effective list → fill
+  once during migration), never for opt-out decisions.
+- **Version the state**: profiles written by an earlier writer revision
+  are LEGACY; a legacy first launch migrates (defaults on once, seeds
+  the row), except shapes that prove a real opt-out.
+- **One-time repair of a known-bug signature**: the v1 bug's signature
+  (legacy `user-off` + an empty effective indexes list) is repaired
+  once — a real pre-v2 opt-out that emptied its list is indistinguishable
+  and gets re-enabled once; the user can re-disable, which the versioned
+  state then records permanently. Owner-approved product trade.
+- **Structural recovery detection**: recovery (official
+  disable-third-party flow) rewrites the bundles list and RENAMES the
+  layer away, and can coincide with an update (digest change). Detect it
+  structurally at preinstallLocked entry (profile readable && the
+  product aggregate no longer in `dsh.profile.bundles`) — BEFORE any
+  writer runs — and pass the flag to both call paths. A versioned
+  user-off survives recovery; an unopinionated default is re-selected.
+- **Effective-row semantics**: multiple rows with one id are legal
+  (last-wins per key); the effective row is the LAST top-level row of
+  that id with no `insert:` and no foreign `name`. A row naming another
+  plugin is the loader's to skip — never read, never touched.
+
+### Write-order law (manifest first, state last)
 
 When one decision writes both files, write the manifest FIRST: a
 manifest that fails to parse or write must leave the layer untouched —
 writing the layer first strands a seeded row beside an unwritten
-selection (the half-converged state). Fail-open one log line either way.
+selection (the half-converged state). And when a VERSION field gates
+migration, write it only AFTER the row work it blesses succeeded
+(W1 manifest-selection/marker → W2 row → W1b state): a failed row write
+must leave the profile legacy so the next launch retries, instead of a
+versioned profile whose row never converged. Fail-open one log line
+either way.
 
 ### Log-honesty law (the 2026-11-23 check-agent catch)
 
@@ -210,10 +234,17 @@ lines. One log branch per decision shape, zero lines when converged.
 
 ### Tests required
 
-Unit: every state shape above + user-edited-row clobber-guard + fail-open
-(malformed manifest, missing files, unwritable layer) + idempotence
-(second run byte-identical, mtime untouched). Battery: file-level
-end-state assertions, an opt-out simulation leg driven headless with the
-launcher's own invocation form, a sha256 idempotence comparison, a
+Unit: every decision-table state (selected / versioned opt-out /
+versioned default + off / recovery / legacy migration / legacy repair)
++ real fixture shapes captured from the field (the official settings
+persistence's row form is a parser-fixture law item — copy the real
+bytes, never an invented shape) + user-edited-row clobber-guard +
+fail-open (malformed manifest, missing files, unwritable layer) +
+idempotence (second run byte-identical, mtime untouched) + a
+DELIBERATE-RED proof for any new suite (flip one assertion, watch it
+fail, restore). Battery: file-level end-state assertions, a legacy-
+migration leg that doctors the profile into the field-defect shape
+before the first launch, an opt-out simulation leg driven headless with
+the launcher's own invocation form, a sha256 idempotence comparison, a
 scope-guard tripwire (the writer must NOT touch out-of-scope profiles),
 and a clean-relaunch silence assertion.
