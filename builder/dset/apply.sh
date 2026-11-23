@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare the aishell base worktree: pristine official tag + the twenty D-set patches.
+# Prepare the aishell base worktree: pristine official tag + the twenty-one D-set patches.
 #
 # Usage:
 #   bash builder/dset/apply.sh <base-repo> [--keep <worktree-path>]
@@ -64,7 +64,7 @@ cd "$WORKTREE"
 # logic (the Plugins-page scope filter and the Host write refusals are the same
 # code everywhere); the packaging patches (linux-support, windows-brand) both
 # apply on either chain's worktree, so a single list is correct and cannot drift.
-AISHELL_PATCHES="linux-support home-dir welcome preinstall-entry windows-brand windows-pnpm-js-entry internalize-plugins identity-isolation linux-menu-i18n linux-chrome-theme windows-aishell-command workspace-proxy mandatory-policy-off first-party-update-menu dialog-lifecycle linux-close-quits mac-cross-build settings-update-button deeplink-host-delivery compaction-small-window-headroom"
+AISHELL_PATCHES="linux-support home-dir welcome preinstall-entry windows-brand windows-pnpm-js-entry internalize-plugins identity-isolation linux-menu-i18n linux-chrome-theme windows-aishell-command workspace-proxy mandatory-policy-off first-party-update-menu dialog-lifecycle linux-close-quits mac-cross-build settings-update-button deeplink-host-delivery compaction-small-window-headroom brand-afterpack-swap"
 
 # Idempotency: check each patch individually. A patch whose forward-check
 # succeeds is NOT yet applied → apply it. A patch whose forward-check fails

@@ -468,6 +468,18 @@ arm64 指南 §6 的三条实测教训(payload 同版本重切先 cmp、补丁�
    2026-10-21 起为完整应用内升级链(D15 rev13,§6 表格 #6 的落地记录)
    ——下载/校验在 app 内,挂载/替换/重启由模块 darwin-install 在干净
    退出后完成;"请手动下载"对话框仅在剥离产物(无更新模块)时降级出现。
+5. 品牌门(2026-11-23 起自动化,不再靠手工清单兜底):cli.mjs 的 post-build
+   阶段对每个目标跑 `asar-brand-audit.mjs` 全量归档审计 + `{{dist}}` 戳校验
+   (mac/win 没有 verify.sh 电池,这道门就是它们的电池;0.0.7/0.0.8-test1
+   曾因此整包泄漏官方 `dsh` 品牌串——189 行/56 文件,`aishell --help` 打印
+   的还是 `Usage: dsh [--profile]`)。修复机制:base 补丁 brand-afterpack-swap
+   在 electron-builder 的 afterPack(打包后、签名前)执行 dist 仓的规则表
+   (builder/brand/asar-brand-swap.mjs),mac/arm64 交叉、win、linux 全平台
+   同一张表。手工复验(可选,双保险):挂载 dmg 后
+   `node builder/verify/asar-brand-audit.mjs <挂载点>/AI\ Shell.app/Contents/Resources/app.asar \
+     --asar-lib <worktree>/node_modules/.pnpm/@electron+asar@*/node_modules/@electron/asar`,
+   要求 0 泄漏;红 = 禁发。--fast(resume-post)跑 mac 时门必红(钩子不重
+   触发、`{{dist}}` 戳停在旧 FULL 跑)——按门信息回 FULL 链,勿绕。
 
 真机纪律:原生 UI 行为禁合成事件下结论(memory
 gui-diagnosis-needs-real-machine)——mac 上没有 WSLg 黑屏那类宿主风险,
