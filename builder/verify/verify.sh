@@ -1183,7 +1183,7 @@ print(m.get('devDependencies',{}).get('@huaweidevtools/aishell-dsh-base',''))
     bad "cli: drift self-heal failed (log matched: $(printf '%s' "$DRIFT_LOG" | grep -c 'spec drift'), spec: $REPAIRED)"
   fi
 
-  # V-port (coexistence AC5, found on a real arm64 test machine): the official
+  # V-port (port coexistence, found on a real arm64 test machine): the official
   # web template pins 3080 when --port is absent, and a native dsh sandbox (or
   # anything else) may already hold it. The launcher injects --port 0 (OS
   # picks a free one — the desktop form's own mechanism) unless the user named
@@ -1434,7 +1434,7 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   fi
   fi  # end sdk service gui branch
 
-  # V-coexist (runtime, AC5): relaunch the desktop app, wait for its Host,
+  # V-coexist (runtime coexistence): relaunch the desktop app, wait for its Host,
   # then drive a CLI invocation WHILE it is running — both must stay healthy.
   # The earlier structural assertion (profiles intact) stays below as the
   # post-state check; this block is the running-together evidence.
@@ -1999,8 +1999,7 @@ print(' | '.join(parts))
       # Market-default clean-relaunch silence (the log-position law extended
       # to this writer): the converged profile the restore leg re-selected
       # must print NO market line on a clean relaunch — the writer's healthy
-      # launch is
-      # byte-silent like every other member of the heal chain.
+      # launch is byte-silent like every other member of the heal chain.
       if grep -q 'aishell preinstall: market' "$LOG" 2>/dev/null; then
         bad "market-default: clean relaunch logged a market line (fast-path silence broken, see $LOG)"
       else
@@ -2430,7 +2429,7 @@ CLINJ
   # the tolerance law (no changelog → key absent, update still offered),
   # and the wrapper's sed extraction shape is proven by driving the same
   # pattern against the real module output. The zenity TEXT itself is GUI
-  # verification (VMware, AC9) — no battery leg can see a dialog.
+  # verification (a dialog no battery leg can see — VMware-verified at ship time)
   CL_JSON="$(env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
     timeout 30 env ELECTRON_RUN_AS_NODE=1 "$UPD_BIN" --expose-internals \
