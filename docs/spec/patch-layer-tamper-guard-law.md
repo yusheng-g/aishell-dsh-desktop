@@ -147,3 +147,73 @@ try { defendProductRows(profileDir, log) } catch { log('…launch continues…')
 **Why**: a hand list drifts the day the plugin set changes; a blocking
 "guard" turns a cosmetic attack into a denial-of-service lever against
 every launch.
+
+## 8. Stateful defaults in the every-launch chain (the 2026-11-23 market-default pattern)
+
+An every-launch writer that DEFAULTS something on (a bundle selection, a
+config seed) is not a heal writer: it must remember the user's opt-out
+across launches, or it fights the user (re-enabling what they turned off).
+
+### The marker-location law
+
+The persistent marker MUST NOT live in the patch layer when the writer
+itself removes rows from it. The 2026-11-23 hole (found in design review,
+before any code shipped): user turns the bundle OFF → the writer removes
+its orphan row per the orphan rule → next launch "no row + not selected"
+is indistinguishable from "never touched" → the writer re-enables against
+the user's choice, every launch, forever.
+
+The marker lives in `<profile>/package.json` under
+`dsh.profile.<feature>` (e.g. `dsh.profile.pluginMarket`:
+`'defaulted' | 'user-off'`). Verified property: every official manifest
+writer (`selectBundle` in boot plugin-manager index.ts,
+`writeProfileBundles`, recovery's `sanitizeProfile`) spread-copies
+`{ ...manifest.dsh?.profile }`, so the key survives every official write
+path including crash recovery.
+
+### The evidence row vs the memory marker
+
+Two different jobs, two different mechanisms:
+- The patch-layer ROW is the one-launch evidence that we once defaulted
+  on (recovery renames the whole layer away; the row is the only witness
+  that distinguishes "user turned it off" from "recovery reset").
+- The manifest MARKER is the permanent memory (survives recovery).
+State machine (the market writer's shape, reusable):
+- selected + row present → heal-missing only, zero writes converged;
+- selected + row absent → re-append the row (user deleted it; bundle on
+  means the row is wanted back);
+- not selected + ours-row present → user UI disable: set marker
+  `user-off`, remove the ours-row, never re-select;
+- not selected + marker `user-off` → settled: nothing, ever;
+- not selected + marker defaulted + NO row → the recovery shape: the
+  layer was renamed away → re-select (recovery heal);
+- "ours-row" = byte-identical to the canonical row the writer appends
+  (`rowIsOurs`); a row whose content differs is USER DATA (an edit made
+  through the official save path rewrites the same row) — never rewrite,
+  never delete, even when orphaned (clobber-guard: a boot warn is
+  cosmetic; a lost user edit is data loss).
+
+### Write-order law (manifest first)
+
+When one decision writes both files, write the manifest FIRST: a
+manifest that fails to parse or write must leave the layer untouched —
+writing the layer first strands a seeded row beside an unwritten
+selection (the half-converged state). Fail-open one log line either way.
+
+### Log-honesty law (the 2026-11-23 check-agent catch)
+
+A multi-shape writer must log the action it actually took — a State-A row
+re-seed selects nothing, and a State-B orphan cleanup runs while the
+feature is OFF; logging "default on (selected, seeded)" from those
+branches is three false claims in one line, and field triage reads these
+lines. One log branch per decision shape, zero lines when converged.
+
+### Tests required
+
+Unit: every state shape above + user-edited-row clobber-guard + fail-open
+(malformed manifest, missing files, unwritable layer) + idempotence
+(second run byte-identical, mtime untouched). Battery: file-level
+end-state assertions, an opt-out simulation leg driven headless with the
+launcher's own invocation form, a sha256 idempotence comparison, a
+scope-guard tripwire (the writer must NOT touch out-of-scope profiles),
+and a clean-relaunch silence assertion.

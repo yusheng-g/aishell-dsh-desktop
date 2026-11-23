@@ -240,6 +240,7 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
           try {
             writeCompliancePatch(profileDir)
             defendProductRows(profileDir, log)
+            ensureMarketDefault(profileDir, log)
           } catch (error) {
             log(`aishell preinstall: patch-layer heal failed (launch continues) — ${String(error.message).split('\n')[0]}`)
           }
@@ -426,6 +427,15 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   // between the compliance write and the Host boot, and for the odd case
   // of a preexisting layer the fresh install inherited rows from.
   defendProductRows(profileDir, log)
+  // Market default (2026-11-23), install leg: runs after the last other
+  // writer of both files (writeProfileManifest wrote the manifest above;
+  // writeCompliancePatch/defendProductRows wrote the layer above), so this
+  // writer's own disk reads see the final state — the chain law. A fresh
+  // install is State C (never touched): the bundle is selected and the row
+  // appended here, not inside writeProfileManifest, keeping this feature's
+  // writes isolated and idempotent through the same helper the skip path
+  // uses.
+  ensureMarketDefault(profileDir, log)
 
   // Quarantine release: the product set is installed and the stamp is about
   // to bless this state, so put the user's third-party rows back into the
@@ -1697,6 +1707,216 @@ function basenameOf(p) { return p.split(/[\\/]/).filter(Boolean).pop() ?? p }
 
 /** Promise sleep for lock waits. */
 function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)) }
+
+/**
+ * The official optional bundle that carries the custom plugin indexes UI
+ * (the Plugins page's Discover tab + the plugin-market Host service). The
+ * distribution selects it by default on the desktop profile so the Discover
+ * tab ships with the AI Shell public index preconfigured — the user can
+ * still turn it off in the UI (the selection is a default, never a lock;
+ * see ensureMarketDefault for the opt-out state machine).
+ */
+const MARKET_BUNDLE = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
+
+/** The AI Shell public plugin index the Discover tab ships preconfigured with. */
+const MARKET_INDEX_URL = 'https://public.aishell.openbuildlab.com/dsh/plugins/index.json'
+
+/**
+ * The profile patch-layer row that seeds the plugin-market service's
+ * `indexes` config (the official entry id from the bundle's own
+ * cordis.patch.yml insert row; the config key is the plugin's volatile
+ * `indexes` array — verified against packages/boot/plugin-market Config).
+ */
+const MARKET_ROW = '- id: plugin-market\n'
+  + '  config:\n'
+  + '    indexes:\n'
+  + `      - ${MARKET_INDEX_URL}\n`
+
+/** Whether a profile directory is the desktop profile (the market-default target). */
+function isDesktopProfile(profileDir) {
+  return basename(profileDir) === 'desktop'
+}
+
+/**
+ * The market-bundle default decision for one launch (the state machine both
+ * the skip path and the install path consult — one function, two call sites,
+ * never a second implementation).
+ *
+ * State A "on": the bundle is in `dsh.profile.bundles`. Heal-missing only —
+ * a row the user edited in Discover (the official save path rewrites this
+ * same row through settings.update → configEditor.edit) is NEVER rewritten;
+ * only a missing row is appended.
+ *
+ * State B "user turned it off": the bundle is absent AND the manifest
+ * marker says 'user-off' (set the first time the writer observed its own
+ * row present with the bundle gone — the UI's selectBundle(false) is the
+ * only writer that drops a bundle name besides our own writer). Never
+ * re-select; remove an exactly-ours row (the orphan rule: an id-targeted
+ * config row whose entry is absent warns at boot); keep a user-edited row.
+ *
+ * State C "never touched": the bundle is absent AND no 'user-off' marker —
+ * select the bundle, append the row, set the marker to 'defaulted'. This is
+ * also the state a recovery-deselected profile lands in once recovery has
+ * renamed the layer away (the row is gone with it) — recovery heal wants
+ * the bundle back, so the re-select is correct. A user-off marker survives
+ * recovery (every official manifest writer spread-copies dsh.profile), so
+ * user-off + recovery still lands in State B and stays off.
+ *
+ * The marker lives in `<profile>/package.json` at `dsh.profile.pluginMarket`
+ * — not in the patch-layer row, which this writer itself removes in State B
+ * (a row marker would make "no row + not selected" indistinguishable from
+ * "never touched" one launch later and re-enable against the user's choice).
+ * Verified safe against every official manifest writer: selectBundle and
+ * recovery's writeProfileBundles both spread-copy `{ ...manifest.dsh?.profile }`.
+ *
+ * @param {string} profileDir - the profile directory the guard targets.
+ * @returns {{ select: boolean, writeRow: boolean, removeRow: boolean,
+ *   setMarker: 'defaulted' | 'user-off' | null, bundles: string[],
+ *   marker: string | undefined, row: string | undefined }}
+ *   the launch's decision; `setMarker` names the marker transition to write.
+ */
+export function marketSelection(profileDir) {
+  const manifest = safeJson(join(profileDir, 'package.json')) ?? {}
+  const profile = manifest?.dsh?.profile ?? {}
+  const bundles = Array.isArray(profile?.bundles) ? [...profile.bundles] : []
+  const marker = typeof profile?.pluginMarket === 'string' ? profile.pluginMarket : undefined
+  const layer = existsSync(join(profileDir, 'cordis.patch.yml'))
+    ? readFileSync(join(profileDir, 'cordis.patch.yml'), 'utf8')
+    : ''
+  const row = rowBlockOf(layer, 'plugin-market')
+  if (bundles.includes(MARKET_BUNDLE)) {
+    // State A: heal-missing only. An existing row belongs to the user after
+    // first composition (AC4 — the Discover sources list is user data).
+    return { select: false, writeRow: row === undefined, removeRow: false, setMarker: null, bundles, marker, row }
+  }
+  if (marker === 'user-off') {
+    // State B, settled: the user's choice is recorded; the row (if still
+    // ours) is removed below, never re-selected.
+    return { select: false, writeRow: false, removeRow: rowIsOurs(row), setMarker: null, bundles, marker, row }
+  }
+  if (row !== undefined) {
+    // State B, entry: the row we once wrote is still there and the bundle
+    // is gone — that combination can only arise from a user UI disable,
+    // because this writer never removes the bundle without setting the
+    // marker. Record the choice permanently. The row (not the marker
+    // alone) is the deciding evidence: recovery renames the whole layer
+    // away, so "marker defaulted + NO row" is the recovery shape and
+    // falls through to State C below (the bundle goes back on).
+    return { select: false, writeRow: false, removeRow: rowIsOurs(row), setMarker: 'user-off', bundles, marker, row }
+  }
+  // State C: never touched — default it on.
+  return { select: true, writeRow: true, removeRow: false, setMarker: 'defaulted', bundles, marker, row }
+}
+
+/**
+ * Whether a plugin-market row block is still exactly the one this writer
+ * appends (MARKET_ROW byte-for-byte). A block whose indexes list differs
+ * carries user data (a Discover edit rewrites this same row through the
+ * official save path) — conservative clobber-guard: never touch it, even
+ * when it is an orphan.
+ * @param {string | undefined} row - the row block, or undefined when absent.
+ * @returns {boolean} true when the block is byte-identical to MARKET_ROW.
+ */
+function rowIsOurs(row) {
+  return row !== undefined && row === MARKET_ROW
+}
+
+/**
+ * Default the official plugin-market bundle ON in the desktop profile with
+ * the public index source preconfigured (2026-11-23). Runs on EVERY launch —
+ * skip path included — inside the existing patch-layer heal chain, so the
+ * profile already in the field converges on the first launch after the
+ * upgrade carries this writer (existing users, not only fresh installs).
+ *
+ * Two writes, both byte-compare guarded (a converged launch writes nothing
+ * and logs nothing — the log-position law):
+ *   W1 the manifest: append MARKET_BUNDLE to `dsh.profile.bundles` and set
+ *      `dsh.profile.pluginMarket` per the state machine above;
+ *   W2 the patch layer: append MARKET_ROW when missing (State A/C), remove
+ *      an exactly-ours orphan row (State B).
+ *
+ * Desktop profile only (basename 'desktop'): the web/acp/sdk CLI profiles
+ * are out of scope — the plugin manager UI is a desktop/web surface.
+ *
+ * Fail-open, belt-and-braces: the call sites already sit inside a try/catch
+ * heal chain, but this body swallows its own errors too — a broken manifest
+ * or unwritable layer logs one line and the launch continues. Never throws.
+ *
+ * @param {string} profileDir - the profile directory the guard targets.
+ * @param {(line: string) => void} log - preinstall logger (tamper evidence).
+ */
+export function ensureMarketDefault(profileDir, log) {
+  try {
+    if (!isDesktopProfile(profileDir)) return
+    const manifestPath = join(profileDir, 'package.json')
+    const patchPath = join(profileDir, 'cordis.patch.yml')
+    if (!existsSync(manifestPath)) {
+      // A desktop profile with no package.json is broken (the install path
+      // always has one by the time it calls here); never create one — the
+      // official initProfile owns that file's creation.
+      log('aishell preinstall: market default skipped (no profile manifest)')
+      return
+    }
+    const decision = marketSelection(profileDir)
+    let changed = false
+    // W1, the manifest write FIRST: the manifest is the decision's primary
+    // carrier (the marker + the selection), and a manifest that cannot be
+    // parsed or written must leave the layer untouched too — writing the
+    // layer first would strand a seeded row beside an unwritten selection
+    // (the half-converged state a broken JSON manifest produces).
+    if (decision.select || decision.setMarker !== null) {
+      const raw = readFileSync(manifestPath, 'utf8')
+      const pkg = JSON.parse(raw)
+      pkg.dsh = { ...(pkg.dsh ?? {}), profile: { ...(pkg.dsh?.profile ?? {}) } }
+      if (decision.select && !(pkg.dsh.profile.bundles ?? []).includes(MARKET_BUNDLE)) {
+        pkg.dsh.profile.bundles = [...(pkg.dsh.profile.bundles ?? []), MARKET_BUNDLE]
+      }
+      if (decision.setMarker !== null) pkg.dsh.profile.pluginMarket = decision.setMarker
+      // Same serialization as writeProfileManifest (2-space JSON + trailing
+      // newline) so a converged profile never flip-flops between formats.
+      const next = `${JSON.stringify(pkg, undefined, 2)}\n`
+      if (next !== raw) {
+        writeFileSync(manifestPath, next)
+        changed = true
+      }
+    }
+    // W2, the layer write (rowBlockOf read the file inside the decision;
+    // this write is append-or-remove, never a rewrite of an existing row).
+    if (existsSync(patchPath) || decision.writeRow) {
+      const onDisk = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
+      let next = onDisk
+      if (decision.removeRow) {
+        const { text } = replaceRowBlock(onDisk, 'plugin-market', '')
+        next = text
+      } else if (decision.writeRow && !decision.removeRow) {
+        // appendRowBlock keeps the trailing-newline law on no-newline tails.
+        next = appendRowBlock(onDisk, MARKET_ROW)
+      }
+      if (next !== onDisk) {
+        writeFileSync(patchPath, next)
+        changed = true
+      }
+    }
+    // Tamper-evidence law: exactly one line when anything changed, zero on
+    // a converged launch. The line names the action it actually took — a
+    // State A row re-seed selects nothing, and a State B orphan cleanup
+    // happens while the bundle stays OFF (field triage reads these lines).
+    if (changed) {
+      if (decision.setMarker === 'user-off') {
+        log('aishell preinstall: market bundle user-off recorded (default not re-applied)')
+      } else if (decision.removeRow) {
+        log('aishell preinstall: market bundle stays off — ours-orphan row removed (user-off already recorded)')
+      } else if (decision.select) {
+        log('aishell preinstall: market default on (plugin-market bundle selected, index seeded)')
+      } else {
+        log('aishell preinstall: market seed row re-appended (plugin-market bundle stays selected)')
+      }
+    }
+  } catch (error) {
+    // Fail-open: the market default must never block a launch.
+    log(`aishell preinstall: market default failed (launch continues) — ${String(error.message).split('\n')[0]}`)
+  }
+}
 
 /**
  * The spec the profile manifest carries for a payload plugin — the single
