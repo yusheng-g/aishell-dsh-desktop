@@ -36,3 +36,4 @@ settings-update-button	all	apps/desktop/src/aishell-update-bridge.ts	settings-up
 deeplink-host-delivery	all	apps/desktop/src/aishell-deeplink.ts	(deeplink host delivery): the main-process side of
 compaction-small-window-headroom	all	packages/compaction/compaction-basic/src/config.ts	DEFAULT_HEADROOM_BUDGET_SHARE
 brand-afterpack-swap	all	apps/desktop/scripts/electron-builder-config.mjs	brand-afterpack-swap): the official base's own
+quit-confirmation-owner-check	all	apps/desktop/src/quit-confirmation.ts	ownerLive?: () => boolean

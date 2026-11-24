@@ -1,0 +1,107 @@
+diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confirmation.ts
+--- a/apps/desktop/src/quit-confirmation.ts
++++ b/apps/desktop/src/quit-confirmation.ts
+@@ -29,6 +29,19 @@
+   readonly show: (options: MessageBoxOptions) => Promise<MessageBoxReturnValue>
+   /** Bring the open confirmation to the front when quit is requested again while it is open. */
+   readonly focus: () => void
++  /**
++   * AI Shell distribution (quit-confirmation owner check): whether the
++   * application's main window is still alive when a decision wants to ask.
++   * The Linux close-to-quit route (the distribution's D17) fires app.quit()
++   * from the window's own close event, so by the time a failed inspection
++   * escalates to a prompt the owner window is destroyed — a native box
++   * without an owner is unreachable there (nothing can focus or answer it,
++   * headless display users and crash-recovery paths alike), and the quit
++   * stalls forever holding every child process. When the owner is gone the
++   * decision returns true (the user already chose to close the window); an
++   * omitted collaborator keeps the official ask-anyway behavior.
++   */
++  readonly ownerLive?: () => boolean
+   readonly platform?: NodeJS.Platform
+   /** Application icon for the Windows task dialog; macOS composes the app icon onto its warning icon itself. */
+   readonly icon?: NativeImage
+@@ -74,6 +87,13 @@
+     }))
+     if (this.disposed) return false
+     if (prompt === undefined) return true
++    // AI Shell distribution (quit-confirmation owner check): a prompt with
++    // no live owner window cannot be answered — proceed with the quit the
++    // window close already requested instead of opening an unreachable box.
++    if (this.options.ownerLive !== undefined && !this.options.ownerLive()) {
++      console.warn('desktop quit: owner window gone, proceeding without asking')
++      return true
++    }
+     const { messages } = this.options.locale()
+     const windows = (this.options.platform ?? process.platform) === 'win32'
+     // Button order follows each platform: macOS lays buttons out right-to-left from index 0, so
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -1783,6 +1783,13 @@
+   const quitConfirmation = new DesktopQuitConfirmation({
+     locale: () => locale,
+     inspect: () => backend.host?.inspectQuit(),
++    // AI Shell distribution (quit-confirmation owner check): the Linux
++    // close-to-quit route fires app.quit() from the window's close event,
++    // so an inspection that escalates to a prompt arrives after the owner
++    // window is destroyed. Answering "is it safe to quit?" with a box
++    // nobody can reach stalls the whole application; this collaborator
++    // lets the confirmation proceed instead (see quit-confirmation.ts).
++    ownerLive: () => mainWindow !== undefined && !mainWindow.isDestroyed(),
+     // No owner window: a hidden window stays hidden and the native box is its own top-level window.
+     show: options => dialog.showMessageBox(options),
+     // macOS raises the open alert with the application; Electron exposes no handle to the Windows task
+diff --git a/apps/desktop/tests/quit-confirmation.spec.ts b/apps/desktop/tests/quit-confirmation.spec.ts
+--- a/apps/desktop/tests/quit-confirmation.spec.ts
++++ b/apps/desktop/tests/quit-confirmation.spec.ts
+@@ -6,7 +6,7 @@
+ 
+ afterEach(() => { vi.restoreAllMocks() })
+ 
+-function setup(platform: NodeJS.Platform, inspect: () => Promise<DesktopQuitInspection> | undefined, locale = 'zh') {
++function setup(platform: NodeJS.Platform, inspect: () => Promise<DesktopQuitInspection> | undefined, locale = 'zh', ownerLive?: () => boolean) {
+   const shown: MessageBoxOptions[] = []
+   let answer: MessageBoxReturnValue = { response: 0, checkboxChecked: false }
+   const focus = vi.fn()
+@@ -14,6 +14,7 @@
+   const confirmation = new DesktopQuitConfirmation({
+     locale: () => resolveDesktopLocale(locale), inspect, focus, platform, icon,
+     show: async (options) => { shown.push(options); return answer },
++    ...(ownerLive === undefined ? {} : { ownerLive }),
+   })
+   return { confirmation, shown, focus, icon, answer: (value: number) => { answer = { response: value, checkboxChecked: false } } }
+ }
+@@ -111,3 +112,32 @@
+     expect(await pending).toBe(false)
+   })
+ })
++
++
++describe('DesktopQuitConfirmation owner check (AI Shell distribution)', () => {
++  it('proceeds without asking when the owner window is gone and the inspection fails', async () => {
++    const f = setup('linux', async () => { throw new Error('desktop quit: inspection timed out') }, 'zh', () => false)
++    expect(await f.confirmation.confirm()).toBe(true)
++    expect(f.shown).toEqual([])
++  })
++
++  it('proceeds without asking when the owner window is gone even with active tasks', async () => {
++    const f = setup('linux', async () => ({ activeTasks: true, scheduledTasks: true }), 'zh', () => false)
++    expect(await f.confirmation.confirm()).toBe(true)
++    expect(f.shown).toEqual([])
++  })
++
++  it('asks anyway while the owner window is alive', async () => {
++    const f = setup('linux', async () => ({ activeTasks: true, scheduledTasks: false }), 'zh', () => true)
++    f.answer(0)
++    expect(await f.confirmation.confirm()).toBe(true)
++    expect(f.shown.length).toBe(1)
++  })
++
++  it('keeps the official ask-anyway behavior when no ownerLive collaborator is provided', async () => {
++    const f = setup('linux', async () => { throw new Error('desktop quit: inspection timed out') })
++    f.answer(0)
++    expect(await f.confirmation.confirm()).toBe(true)
++    expect(f.shown.length).toBe(1)
++  })
++})
