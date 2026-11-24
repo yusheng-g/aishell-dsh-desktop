@@ -72,6 +72,24 @@ diff --git a/apps/desktop/tests/quit-confirmation.spec.ts b/apps/desktop/tests/q
    })
    return { confirmation, shown, focus, icon, answer: (value: number) => { answer = { response: value, checkboxChecked: false } } }
  }
+@@ -43,7 +44,7 @@
+     const f = setup('darwin', async () => ({ activeTasks: true, scheduledTasks: true }))
+     expect(await f.confirmation.confirm()).toBe(true)
+     expect(f.shown).toEqual([{
+-      type: 'warning', title: 'DeepSeek Harness', message: '退出 DeepSeek Harness？',
++      type: 'warning', title: 'AI Shell', message: '退出 AI Shell？',
+       detail: '当前正在运行的任务将会中断，且应用关闭期间，定时任务不会运行',
+       buttons: ['退出', '取消'], defaultId: 0, cancelId: 1, noLink: true,
+     }])
+@@ -54,7 +55,7 @@
+     f.answer(1)
+     expect(await f.confirmation.confirm()).toBe(false)
+     expect(f.shown).toEqual([{
+-      type: 'none', icon: f.icon, title: 'DeepSeek Harness', message: 'Quit DeepSeek Harness?',
++      type: 'none', icon: f.icon, title: 'AI Shell', message: 'Quit AI Shell?',
+       detail: 'Scheduled tasks will not run while the app is closed.',
+       buttons: ['Quit', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true,
+     }])
 @@ -111,3 +112,32 @@
      expect(await pending).toBe(false)
    })
