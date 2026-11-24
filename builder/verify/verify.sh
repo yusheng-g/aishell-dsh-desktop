@@ -175,7 +175,25 @@ stop() {
     kill -KILL -- -"$VERIFY_APP_PGID" 2>/dev/null || true
   fi
 }
-trap stop EXIT
+# Silent-death self-report (2026-11-24, the PORT_URL lesson): a non-zero
+# exit with ZERO FAILs means the script died OUTSIDE its assertions — set -e
+# swallowed a failing command (the live case: an unguarded `VAR=$(grep ...)`
+# assignment killed the whole battery mid-run with zero FAIL lines and RED
+# output that named nothing). The trap fires on every exit path, so the
+# verdict is read there: normal ends exit 0, assertion failures carry
+# FAIL>0 — anything else is a silent death, and the log tail (captured to
+# the global LOG) is the only evidence, so it gets printed loudly and the
+# next round starts at bash -x instead of guessing.
+trap 'silent_death_check' EXIT
+silent_death_check() {
+  local rc=$?
+  stop || true
+  if [ "$rc" != 0 ] && [ "${FAIL:-0}" = 0 ]; then
+    echo "verify: DIED OUTSIDE ASSERTIONS (rc=$rc, FAIL=0) — set -e swallowed a command; rerun with bash -x. Log tail:" >&2
+    tail -20 "${LOG:-/dev/null}" 2>/dev/null >&2 || true
+  fi
+  return "$rc"
+}
 
 note "== verify: app $APP home $HOME_DIR offline=$OFFLINE =="
 
@@ -2307,7 +2325,22 @@ PYCLOSE
             echo "app log tail:"
             tail -12 "$LOG"
           } >> /tmp/aishell-close-survivors.txt
-          bad "close: $REMAIN process(es) still alive 60s after close (D17 regression?) — survivor dump: /tmp/aishell-close-survivors.txt"
+          # (2026-11-24, the five-round misattribution lesson) the dump above
+          # answers "what are the survivors waiting on" — use it instead of
+          # guessing. Event-loop idles (poll/epoll/futex) + an inspection
+          # timeout in the log tail = the quit chain parked on an unreachable
+          # prompt (the D25 shape); lock-fd waits = a teardown deadlock; GPU
+          # lines = the graphics-stack class. Name the triage in the FAIL line
+          # so the next round starts at the mechanism, not at the environment.
+          CLOSE_TRIAGE=""
+          if grep -q "inspection timed out" "$LOG" 2>/dev/null \
+            && ps -eo wchan:24,args= 2>/dev/null | grep -F "$APP/@deepseek-aidsh-desktop" | grep -qvE "lock|futex.*wait" \
+            && ! grep -q "GPU process" /tmp/aishell-close-survivors.txt; then
+            CLOSE_TRIAGE=" [triage: quit chain parked on an unreachable prompt — see the inspection-timeout line in the dump; the D25 ownerLive fix owns this shape]"
+          elif grep -q "GPU process launch failed" "$LOG" 2>/dev/null; then
+            CLOSE_TRIAGE=" [triage: GPU/X init failure class — graphics stack, not the quit chain]"
+          fi
+          bad "close: $REMAIN process(es) still alive 60s after close (D17 regression?) — survivor dump: /tmp/aishell-close-survivors.txt${CLOSE_TRIAGE}"
           break
         fi
         sleep 2
