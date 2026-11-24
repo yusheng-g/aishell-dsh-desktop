@@ -2293,6 +2293,17 @@ PYCLOSE
           {
             echo "close survivors detail (processes + wait channels):"
             ps -eo pid,ppid,stat,wchan:24,args= | grep -F "$APP/@deepseek-aidsh-desktop" | grep -v grep
+            # (2026-11-24, quit-chain triage) per-survivor kernel stack + JS
+            # heap snapshot trigger are overkill; the cheap decisive reads:
+            # the Host child's last stderr lines and each survivor's open
+            # fds pointing at the single-instance lock (the quit-path hang's
+            # fingerprint vs a Chromium-teardown hang).
+            echo "--- per-survivor /proc/<pid>/cmdline (first 120 chars) + lock fd:"
+            for _sp in $(pgrep -f "$APP/@deepseek-aidsh-desktop" 2>/dev/null); do
+              printf "pid %s: " "$_sp"
+              tr '\0' ' ' < "/proc/$_sp/cmdline" 2>/dev/null | head -c 120; echo
+              ls -l "/proc/$_sp/fd" 2>/dev/null | grep -ci "Singleton" | sed 's/^/  SingletonLock fds: /'
+            done
             echo "app log tail:"
             tail -12 "$LOG"
           } >> /tmp/aishell-close-survivors.txt
