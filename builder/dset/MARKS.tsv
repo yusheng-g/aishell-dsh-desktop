@@ -37,3 +37,4 @@ deeplink-host-delivery	all	apps/desktop/src/aishell-deeplink.ts	(deeplink host d
 compaction-small-window-headroom	all	packages/compaction/compaction-basic/src/config.ts	DEFAULT_HEADROOM_BUDGET_SHARE
 brand-afterpack-swap	all	apps/desktop/scripts/electron-builder-config.mjs	brand-afterpack-swap): the official base's own
 quit-confirmation-owner-check	all	apps/desktop/src/quit-confirmation.ts	ownerLive?: () => boolean
+triage-log-anchors	all	apps/desktop/src/quit-confirmation.ts	quit confirmation dialog opened, waiting on the user

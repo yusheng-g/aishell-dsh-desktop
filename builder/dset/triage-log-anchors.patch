@@ -1,0 +1,47 @@
+diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confirmation.ts
+--- a/apps/desktop/src/quit-confirmation.ts
++++ b/apps/desktop/src/quit-confirmation.ts
+@@ -98,6 +98,17 @@
+     const windows = (this.options.platform ?? process.platform) === 'win32'
+     // Button order follows each platform: macOS lays buttons out right-to-left from index 0, so
+     // "Quit" sits right of "Cancel"; the Windows task dialog keeps array order, "Quit" left of "Cancel".
++    // AI Shell distribution (quit-wait visibility): the dialog wait is the
++    // one quit-chain step that is invisible from outside — the process sits
++    // in a native message pump with no state change and no log line, so a
++    // hung quit looked identical to a healthy one (the 2026-11-24
++    // five-round triage: survivors idled in event loops while the chain was
++    // parked on a box nobody could see). One identity-string line before the
++    // wait gives any future triage the anchor the timeout line already gave
++    // the other half of the chain: grep "quit confirmation dialog opened"
++    // and the chain reached the box; absence of the answer line below means
++    // it is still parked there.
++    console.warn('desktop quit: quit confirmation dialog opened, waiting on the user')
+     const result = await this.options.show({
+       type: windows ? 'none' : 'warning',
+       ...(windows && this.options.icon !== undefined ? { icon: this.options.icon } : {}),
+@@ -111,6 +122,7 @@
+     })
+     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A bypassing quit can dispose while the box is open.
+     if (this.disposed) return false
++    console.warn(`desktop quit: quit confirmation answered (response=${result.response})`)
+     return result.response === 0
+   }
+ }
+diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
+--- a/apps/desktop/src/host-process.ts
++++ b/apps/desktop/src/host-process.ts
+@@ -336,6 +336,14 @@
+     }
+     signal?.throwIfAborted()
+     const requestId = this.nextControlId++
++    // AI Shell distribution (control-wait visibility): the control channel
++    // logs its failures (deadlineMessage below) but never its entry, so a
++    // hang had a half anchor — the triage saw the timeout AFTER the fact
++    // with no line saying the request went out at all (2026-11-24, the
++    // quit-inspection five-round triage). One identity-string line pairs
++    // with the existing failure text: grep "control request sent" for the
++    // entry half, the deadline message names the abandoned half.
++    console.warn(`desktop control: control request sent (type=${request.type}, id=${requestId}, deadlineMs=${deadlineMs})`)
+     let timer: ReturnType<typeof setTimeout> | undefined
+     const abort = (): void => {
+       if (request.type === 'file-drag-resource' && child.connected) child.send({ type: 'file-drag-cancel', requestId }, (_error) => {
