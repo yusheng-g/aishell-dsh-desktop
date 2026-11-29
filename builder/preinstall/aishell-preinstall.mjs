@@ -805,7 +805,20 @@ export function writeCompliancePatch(profileDir) {
   // provides, so with the entry closed it stays PENDING forever and the
   // built-in plugin page reports "waiting for activation" — dead code,
   // disabled with the rest.
-  const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account', 'ui-account-notifications'])
+  // ui-settings-session-log (2026-11-29, same closure's missed companion,
+  // found by an end user in the 0.0.8 settings page): the general-settings
+  // row "Upload Session Log when using the official model API / help
+  // improve DeepSeek models and products" (8 locales). Its upload fires
+  // ONLY on official-model-API requests — with the account entry closed
+  // the function is dead, but the consent row still renders. The row goes
+  // with the closure. session-log-deepseek (the executor) is disabled TOO
+  // (product decision
+  // 2026-11-29: the built-in plugin list must carry no DeepSeek-named entry
+  // either): verified before flipping — every other
+  // reference to it in the tree is a typert schema TYPE-declaration string
+  // and the session-format migrators' defensive branches (event absent →
+  // no-op), so the row's absence breaks nothing at runtime.
+  const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account', 'ui-account-notifications', 'ui-settings-session-log', 'session-log-deepseek'])
   const onDisk = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
   // The official template's empty layer is a bare '[]' line; appending rows
   // after it is invalid YAML ("a document separator is expected"). Drop it —
