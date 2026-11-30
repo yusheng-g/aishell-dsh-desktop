@@ -30,7 +30,16 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.39 line (team/main @ aa6613b, 2026-11-24): FOURTEEN
+Current pin — the 0.0.40 line (team/main @ d1f9311, 2026-11-30): FOURTEEN
+registry tarballs, sha1-verified against `npm view dist.shasum` per package
+on registry.npmjs.org (the tgz provenance law). One commit over 0.0.39:
+44897a0 (credentials) opens the login page directly when the staging tab
+is refused; d1f9311 is the bump itself. All fourteen tarballs were
+fetched from registry.npmjs.org directly at pin time (no mirror
+dependence). The MCP server pin stays 0.0.6 (npm latest formal
+unchanged).
+
+Previous pin — the 0.0.39 line (team/main @ aa6613b, 2026-11-24): FOURTEEN
 registry tarballs, sha1-verified against `npm view dist.shasum` per package
 on registry.npmjs.org (the tgz provenance law). Three commits over 0.0.38:
 2a6a85a (brand) retitles the hero tagline to "Agent for shipping and
@@ -555,12 +564,12 @@ to the OBS channel.
 
 | Package | Version | File |
 |---|---|---|
-| @huaweidevtools/aishell-dsh-base | 0.0.39 | huaweidevtools-aishell-dsh-base-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-brand | 0.0.39 | huaweidevtools-aishell-dsh-brand-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-client-credentials | 0.0.39 | huaweidevtools-aishell-dsh-client-credentials-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-credentials-store | 0.0.39 | huaweidevtools-aishell-dsh-credentials-store-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-deeplink | 0.0.39 | huaweidevtools-aishell-dsh-deeplink-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-deploy | 0.0.39 | huaweidevtools-aishell-dsh-deploy-0.0.39.tgz |
+| @huaweidevtools/aishell-dsh-base | 0.0.40 | huaweidevtools-aishell-dsh-base-0.0.40.tgz |
+| @huaweidevtools/aishell-dsh-brand | 0.0.40 | huaweidevtools-aishell-dsh-brand-0.0.40.tgz |
+| @huaweidevtools/aishell-dsh-client-credentials | 0.0.40 | huaweidevtools-aishell-dsh-client-credentials-0.0.40.tgz |
+| @huaweidevtools/aishell-dsh-credentials-store | 0.0.40 | huaweidevtools-aishell-dsh-credentials-store-0.0.40.tgz |
+| @huaweidevtools/aishell-dsh-deeplink | 0.0.40 | huaweidevtools-aishell-dsh-deeplink-0.0.40.tgz |
+| @huaweidevtools/aishell-dsh-deploy | 0.0.40 | huaweidevtools-aishell-dsh-deploy-0.0.40.tgz |
 | @huaweidevtools/aishell-dsh-e2b | 0.0.39 | huaweidevtools-aishell-dsh-e2b-0.0.39.tgz |
 | @huaweidevtools/aishell-dsh-handbook | 0.0.39 | huaweidevtools-aishell-dsh-handbook-0.0.39.tgz |
 | @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.39 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.39.tgz |
