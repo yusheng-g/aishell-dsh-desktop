@@ -92,8 +92,16 @@ export function detailFromRawLine(line) {
  * Reset semantics: phase 'start' opens a new run — UNLESS the current file is
  * already in 'check' (release.sh emits start→check, then cli.mjs's header
  * re-emits 'start'; the check minutes must not be lost from the run clock).
+ *
+ * History dedupe: one run may legitimately reach a terminal phase twice with
+ * the same startedAt (cli.mjs's `done:` then release.sh's spot-checks-green
+ * done) — append history only on the first terminal write of that run.
+ *
+ * replay=true (watch.mjs --from-start --once replaying a finished log) rewrites
+ * the disposable status card but MUST NOT append history — replaying 0.0.1's
+ * logs after the fact is how fake durationSec:0 history lines were born.
  */
-export function emitStatus({ dist, target, phase, detail, error, mode, artifact, sha }) {
+export function emitStatus({ dist, target, phase, detail, error, mode, artifact, sha, replay = false }) {
   try {
     if (dist === undefined || target === undefined) return
     mkdirSync(STATUS_DIR, { recursive: true })
@@ -125,21 +133,25 @@ export function emitStatus({ dist, target, phase, detail, error, mode, artifact,
 
     writeFileSync(file, `${JSON.stringify(status, null, 2)}\n`)
 
-    if (TERMINAL.has(status.phase)) {
-      const startedAt = Date.parse(status.startedAt)
-      appendFileSync(HISTORY, `${JSON.stringify({
-        dist,
-        target,
-        phase: status.phase,
-        mode: status.mode,
-        detail: status.detail ?? null,
-        error: status.error ?? null,
-        artifact: status.artifact ? status.artifact.split('/').pop() : null,
-        sha: status.sha ?? null,
-        startedAt: status.startedAt,
-        endedAt: now,
-        durationSec: Number.isFinite(startedAt) ? Math.max(0, Math.round((Date.parse(now) - startedAt) / 1000)) : null,
-      })}\n`)
+    if (TERMINAL.has(status.phase) && !replay) {
+      const alreadyLogged = TERMINAL.has(cur.phase) && cur.phase === status.phase
+        && cur.startedAt === status.startedAt
+      if (!alreadyLogged) {
+        const startedAt = Date.parse(status.startedAt)
+        appendFileSync(HISTORY, `${JSON.stringify({
+          dist,
+          target,
+          phase: status.phase,
+          mode: status.mode,
+          detail: status.detail ?? null,
+          error: status.error ?? null,
+          artifact: status.artifact ? status.artifact.split('/').pop() : null,
+          sha: status.sha ?? null,
+          startedAt: status.startedAt,
+          endedAt: now,
+          durationSec: Number.isFinite(startedAt) ? Math.max(0, Math.round((Date.parse(now) - startedAt) / 1000)) : null,
+        })}\n`)
+      }
     }
   } catch { /* telemetry law: never propagate */ }
 }

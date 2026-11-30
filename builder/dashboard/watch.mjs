@@ -11,6 +11,11 @@
  * child lines cli.mjs passes through unrecorded (electron-builder bullets,
  * release-pack counts — detailFromRawLine).
  *
+ * Replay mode (--once without --from-end: walk a finished log once) carries
+ * replay=true so emitStatus rebuilds the disposable status card WITHOUT
+ * appending history.jsonl — a replayed done: line is not a real run and must
+ * not mint a fake history row.
+ *
  * Use cases:
  *  1. LIVE: a build started before the instrumentation existed, or a lane the
  *     emitter cannot see (a manual cli.mjs run with output redirected).
@@ -46,6 +51,8 @@ if (!dist || !target || !logFile) {
 const mode = get('--mode') ?? 'full'
 const fromEnd = has('--from-end')
 const once = has('--once')
+// --once from the start = replaying a (finished) log, not observing a live run.
+const replay = once && !fromEnd
 
 let fd = -1
 let offset = 0
@@ -55,16 +62,16 @@ let emittedDone = false
 function feedLine(line) {
   const rec = phaseFromRecordLine(line)
   if (rec !== null) {
-    emitStatus({ dist, target, mode, ...rec })
+    emitStatus({ dist, target, mode, replay, ...rec })
     if (rec.phase === 'done') emittedDone = true
     return
   }
   if (line.startsWith('aishell-builder:')) return // start already handled above
   const raw = detailFromRawLine(line)
-  if (raw !== null) emitStatus({ dist, target, mode, ...raw })
+  if (raw !== null) emitStatus({ dist, target, mode, replay, ...raw })
   if (/^(error: |✘|Command failed|builder\/cli\.mjs failed|EISDIR|ENOENT.*aishell)/.test(line.trim())
     && !emittedDone) {
-    emitStatus({ dist, target, mode, phase: 'failed', error: line.trim().slice(0, 200) })
+    emitStatus({ dist, target, mode, replay, phase: 'failed', error: line.trim().slice(0, 200) })
     emittedDone = true
   }
 }
