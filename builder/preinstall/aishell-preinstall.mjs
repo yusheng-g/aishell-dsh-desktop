@@ -826,7 +826,17 @@ export function writeCompliancePatch(profileDir) {
   // and the precedent's premise no longer holds. Disabling is
   // side-effect-free: the registry service simply never registers, and
   // nothing injects it.
-  const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account', 'ui-account-notifications', 'ui-settings-session-log', 'session-log-deepseek', 'deepseek-llm-api-extensions'])
+  // plugin-package-inventory-deepseek (2026-11-30, product decision): the
+  // plugin-list report to DeepSeek — it registers the user's installed
+  // plugin inventory into deepseekLlmApiExtensions, which the official API
+  // request carries as the dsh_plugin_packages field (tells DeepSeek's
+  // servers what the user has installed). Same privacy class as the
+  // session-log upload; and with the registry disabled above it injects a
+  // service that never exists, so it sits PENDING forever in the built-in
+  // plugin list. Disabled with the closure and hidden (see the
+  // AISHELL_HIDDEN mirror in builder/brand/asar-brand-swap.mjs — keep both
+  // lists in sync).
+  const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account', 'ui-account-notifications', 'ui-settings-session-log', 'session-log-deepseek', 'deepseek-llm-api-extensions', 'plugin-package-inventory-deepseek'])
   const onDisk = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
   // The official template's empty layer is a bare '[]' line; appending rows
   // after it is invalid YAML ("a document separator is expected"). Drop it —
