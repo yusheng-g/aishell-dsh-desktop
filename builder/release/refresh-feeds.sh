@@ -50,9 +50,50 @@ PYEOF
 FEED="$REWRITTEN"
 trap 'rm -f "$REWRITTEN"' EXIT
 
+BASE="https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg"
 # Sweep every version dir currently on the bucket:
+#   - HISTORICAL dirs take the rewritten feed wholesale (they only point at
+#     the release dir — one entry suffices, matching every other historical
+#     dir).
+#   - The RELEASE dir itself ($V) MERGES instead of being skipped. The old
+#     skip assumed it "already carries the feed" — but the feed it carries
+#     is whichever single-platform feed the FIRST machine to publish left
+#     there (each machine's builder/out/$V/update.json holds only its own
+#     target). Skipping meant the dir never gained the other platforms'
+#     entries: 0.0.5 lost win-x64 for a day's manual-test window, 0.0.9
+#     shipped with only the two Linux entries until a manual merge fixed
+#     it. The merge keeps every existing entry byte-as-is and lets THIS
+#     machine's rewritten entries win only for THIS machine's target(s) —
+#     the same pull-merge-push law the latest/ feed obeys.
 for d in $(hcloud obs ls obs://aishell/pkg/ 2>/dev/null | grep -oE 'pkg/[0-9][^/]+/' | sed 's|pkg/||;s|/||' | sort -u); do
-  [ "$d" = "$V" ] && continue   # the release dir itself already carries the feed
+  if [ "$d" = "$V" ]; then
+    MERGED=$(mktemp /tmp/aishell-feed-merge-XXXXXX.json)
+    curl -s --max-time 30 "$BASE/$d/update.json" -o "$MERGED" 2>/dev/null || echo '{}' > "$MERGED"
+    REWRITTEN_COPY=$(mktemp /tmp/aishell-feed-myside-XXXXXX.json)
+    cp "$FEED" "$REWRITTEN_COPY"
+    python3 - "$MERGED" "$REWRITTEN_COPY" <<'PYMERGE'
+import json, sys
+remote_path, mine_path = sys.argv[1], sys.argv[2]
+try:
+    remote = json.load(open(remote_path))
+except Exception:
+    remote = {"format": 1, "channel": None, "version": None, "targets": {}}
+mine = json.load(open(mine_path))
+remote.setdefault('targets', {})
+for name, target in mine.get('targets', {}).items():
+    remote['targets'][name] = target
+remote['format'] = mine.get('format', 1)
+remote['version'] = mine.get('version')
+remote['channel'] = mine.get('version')
+remote['releasedAt'] = mine.get('releasedAt')
+remote['changelog'] = mine.get('changelog')
+json.dump(remote, open(remote_path, 'w'), indent=2, ensure_ascii=False)
+PYMERGE
+    hcloud obs cp "$MERGED" "obs://aishell/pkg/$d/update.json" -f -acl=public-read >/dev/null
+    rm -f "$MERGED" "$REWRITTEN_COPY"
+    echo "merged $d (kept existing entries, added this machine's)"
+    continue
+  fi
   hcloud obs cp "$FEED" "obs://aishell/pkg/$d/update.json" -f -acl=public-read >/dev/null
   echo "refreshed $d"
 done
@@ -65,7 +106,6 @@ done
 # sweep copies ONE feed to every dir, so all dirs show the same target set;
 # assert that set version-by-version, self-relative for latest/$V and
 # root-relative for historical dirs, per target.
-BASE="https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg"
 FAIL=0
 check_dir() {
   local d="$1" got targets t u shape
@@ -82,21 +122,25 @@ except Exception:
     "$V "*) ;;
     *) echo "  $d → $targets ✗"; FAIL=1; return ;;
   esac
-  case "$d" in latest|"$V") shape=self-relative ;; *) shape=release-dir ;; esac
+  case "$d" in latest) shape=self-relative ;; "$V") shape=self-or-own-dir ;; *) shape=release-dir ;; esac
   for t in ${targets#"$V "}; do
-    # url shape assert, arch-agnostic: self-relative = no leading slash
-    # (latest/$V — their own dirs carry the matching bytes); root-relative
-    # = /pkg/<V>/ prefix (historical dirs resolve to the release dir).
+    # url shape assert, arch-agnostic: latest = self-relative only (its own
+    # bytes); the RELEASE dir = self-relative OR root-relative pointing at
+    # ITSELF ("/pkg/<V>/..." — both resolve to this same dir, and the merge
+    # branch rewrites this machine's entries in the root-relative shape, so
+    # asserting self-relative-only fake-red the very entries the merge had
+    # just written); historical dirs = root-relative to the release dir.
     u="$(printf '%s' "$got" | python3 -c "import json,sys; print(json.load(sys.stdin)['targets']['$t']['url'])" 2>/dev/null || echo BAD)"
     case "$u" in
       BAD|'') echo "  $d/$t url unreadable ✗"; FAIL=1 ;;
       /*) case "$shape" in
              self-relative) echo "  $d/$t url '$u' not self-relative ✗"; FAIL=1 ;;
+             self-or-own-dir) case "$u" in "/pkg/$V/"*) ;; *) echo "  $d/$t url '$u' neither self-relative nor own-dir ✗"; FAIL=1 ;; esac ;;
              release-dir) case "$u" in "/pkg/$V/"*) ;; *) echo "  $d/$t url '$u' not release-dir ✗"; FAIL=1 ;; esac ;;
            esac ;;
       *) case "$shape" in
            release-dir) echo "  $d/$t url '$u' not release-dir (expected /pkg/$V/ prefix) ✗"; FAIL=1 ;;
-           self-relative) ;; # no leading slash — the self-relative shape itself
+           self-relative|self-or-own-dir) ;; # no leading slash — the self-relative shape
          esac ;;
     esac
   done
