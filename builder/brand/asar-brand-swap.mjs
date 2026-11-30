@@ -508,6 +508,20 @@ export const brandRules = [
   // rc.3's api-remotes bundles the same update-eligibility describe into
   // its minified single-line client (the commit-pin compatibility text).
   { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'the running DSH accepts it', replace: 'the running AI Shell accepts it', expect: 1, hard: true },
+  // Built-in plugin page: HIDE the account-closure modules (2026-11-30,
+  // end-user report: "Settings → built-in plugins" lists the disabled
+  // rows as '已停用' — the page enumerates EVERY registered loader entry,
+  // and patch-layer disable only skips startup, it never removes the
+  // entry; the loader registry has no delete semantics). The closure's
+  // rows therefore stay visible as dead entries. This surgery injects a
+  // module-name filter into the page's enumeration (both compiled
+  // copies of readPluginInventory): the hidden list mirrors the
+  // preinstaller's DISABLE_IDS_ACCOUNT closure set plus the two
+  // official adapters the aggregate layer disables — module NAMES, not
+  // row ids (entry.options.name carries the yml `name:` value).
+  // Keep the two lists in sync when the closure changes.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-host-plugin-inventory/lib/index.js', find: 'async function readPluginInventory(ctx) {\n\tconst entries = [];\n\tconst packages = ctx.get("pluginPackages");\n\tfor (const entry of ctx.loader.entries()) {', replace: 'async function readPluginInventory(ctx) {\n\tconst entries = [];\n\tconst packages = ctx.get("pluginPackages");\n\tconst AISHELL_HIDDEN = new Set(["@deepseek-ai/dsh-client-ui-settings-account", "@deepseek-ai/dsh-deepseek-account", "@deepseek-ai/dsh-client-ui-account-notifications", "@deepseek-ai/dsh-client-ui-settings-session-log", "@deepseek-ai/dsh-session-log-deepseek", "@deepseek-ai/dsh-deepseek-llm-api-extensions", "@deepseek-ai/dsh-llm-deepseek-api-key", "@deepseek-ai/dsh-llm-deepseek-account"]);\n\tfor (const entry of ctx.loader.entries()) {\n\t\tif (AISHELL_HIDDEN.has(entry.options.name)) continue;', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-host-plugin-inventory/lib/types/index.js', find: 'export async function readPluginInventory(ctx) {\n    const entries = [];\n    const packages = ctx.get(\'pluginPackages\');\n    for (const entry of ctx.loader.entries()) {', replace: 'export async function readPluginInventory(ctx) {\n    const entries = [];\n    const packages = ctx.get(\'pluginPackages\');\n    const AISHELL_HIDDEN = new Set(["@deepseek-ai/dsh-client-ui-settings-account", "@deepseek-ai/dsh-deepseek-account", "@deepseek-ai/dsh-client-ui-account-notifications", "@deepseek-ai/dsh-client-ui-settings-session-log", "@deepseek-ai/dsh-session-log-deepseek", "@deepseek-ai/dsh-deepseek-llm-api-extensions", "@deepseek-ai/dsh-llm-deepseek-api-key", "@deepseek-ai/dsh-llm-deepseek-account"]);\n    for (const entry of ctx.loader.entries()) {\n        if (AISHELL_HIDDEN.has(entry.options.name))\n            continue;', expect: 1, hard: true },
 ]
   // Anchor-INSERT rules (brand-sweep task, 2026-10-29): content ADDITION,
   // not replacement — the launcher help's Examples block has no acp row and
