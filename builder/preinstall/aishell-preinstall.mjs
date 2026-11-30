@@ -795,11 +795,7 @@ export function writeCompliancePatch(profileDir) {
   // no route this distribution offers — the aishell gateway is the model
   // path. Closing the ENTRY, not the plumbing: the rows below are the
   // user-facing surfaces (account settings page, its API controller,
-  // the sign-in platform binding). deepseek-llm-api-extensions is
-  // DELIBERATELY kept — it is a request-layer extension on the LLM seam,
-  // not an entry surface, and disabling it would touch the model-request
-  // path the aishell route composes with; its own UI is unreachable once
-  // the account page is gone. ui-account-notifications (new in the
+  // the sign-in platform binding). ui-account-notifications (new in the
   // 0.2.2-rc.3 base) is the account page's notification satellite: its
   // client half waits on the accountUi service ui-settings-account
   // provides, so with the entry closed it stays PENDING forever and the
@@ -812,13 +808,25 @@ export function writeCompliancePatch(profileDir) {
   // ONLY on official-model-API requests — with the account entry closed
   // the function is dead, but the consent row still renders. The row goes
   // with the closure. session-log-deepseek (the executor) is disabled TOO
-  // (product decision
-  // 2026-11-29: the built-in plugin list must carry no DeepSeek-named entry
-  // either): verified before flipping — every other
+  // (product decision 2026-11-29: the built-in plugin list must carry no
+  // DeepSeek-named entry either): verified before flipping — every other
   // reference to it in the tree is a typert schema TYPE-declaration string
   // and the session-format migrators' defensive branches (event absent →
   // no-op), so the row's absence breaks nothing at runtime.
-  const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account', 'ui-account-notifications', 'ui-settings-session-log', 'session-log-deepseek'])
+  // deepseek-llm-api-extensions (2026-11-30, closes the last official-route
+  // row the plugin list still shows): the request-extension registry for
+  // the official adapter. Its only consumer path was the official
+  // adapter — the aggregate layer already disables llm-deepseek and
+  // llm-deepseek-account, and a full-tree search finds ZERO importers of
+  // the package (the llm main chain and the aishell route never touch it;
+  // the official adapter reaches it by service injection, not import, and
+  // that adapter no longer mounts). The old "plumbing, keep" precedent
+  // predates the aggregate disabling the adapters themselves — with the
+  // consumers gone the row is a dead entry in the built-in plugin list,
+  // and the precedent's premise no longer holds. Disabling is
+  // side-effect-free: the registry service simply never registers, and
+  // nothing injects it.
+  const DISABLE_IDS_ACCOUNT = new Set(['ui-settings-account', 'account-controller', 'deepseek-account', 'ui-account-notifications', 'ui-settings-session-log', 'session-log-deepseek', 'deepseek-llm-api-extensions'])
   const onDisk = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
   // The official template's empty layer is a bare '[]' line; appending rows
   // after it is invalid YAML ("a document separator is expected"). Drop it —
