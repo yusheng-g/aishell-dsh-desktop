@@ -1819,7 +1819,13 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   else
     bad "perm: trailing equals form never became ready (see $PERM_TR_LOG)"
   fi
-  if grep -q 'aishell: warning:' "$PERM_TR_LOG"; then
+  # (2026-11-30, the registry-disable round) the launcher's own warnings
+  # are the ONLY thing this leg forbids — the official loader also warns
+  # "N entry did not activate" for plugin rows this distribution disables
+  # on purpose (the account-closure set: a disabled dependency leaves its
+  # consumer pending), and that line is the product working as designed.
+  # Grep the launcher's danger-notice signature, not any warning.
+  if grep -q 'aishell: warning: --' "$PERM_TR_LOG"; then
     bad "perm: safe value warned (workspace-write must stay silent)"
   else
     ok "perm: safe value prints no warning"
