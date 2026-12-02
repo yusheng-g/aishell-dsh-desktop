@@ -4,12 +4,15 @@
 #
 # Usage: export.sh <base-repo> <patch-name|--all> [--keep <worktree>]
 #
-# Method (chain-checkpoint generation): patch i's content is the diff from
-# the checkpoint after patches 1..i-1 to the keep worktree, restricted to
-# patch i's file set. The checkpoint is a throwaway worktree of the pinned
-# tag with the prefix chain applied. After every export the full chain is
-# replayed on a fresh throwaway and must be byte-identical to the keep
-# worktree on every patch file - a mismatch aborts.
+# Method (per-patch snapshots): patch i's content is the diff between two
+# consecutive chain states, both built inside ONE throwaway worktree:
+#   treeA = patch 1..i-1 applied, treeB = patch 1..i applied.
+# The diff is restricted to patch i's file set, so a later patch touching the
+# same file can never leak into an earlier patch (the 2026-12-02 regression:
+# linux-support and brand share package.json, and the old checkpoint->keep
+# diff absorbed the brand edit into linux-support, breaking welcome replay).
+# After every export the full chain is replayed on a fresh throwaway and must
+# be byte-identical to the keep worktree on every patch file - a mismatch aborts.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -43,40 +46,62 @@ else
 fi
 
 files_of() {
-  grep '^+++ b/' "$HERE/$1.patch" | sed 's|^+++ b/||'
+  grep '^+++ b/' "$HERE/$1.patch" | sed 's|^+++ b/||' | awk '!seen[$0]++'
+}
+
+want() {
+  for p in $TO_CUT; do [ "$p" = "$1" ] && return 0; done
+  return 1
 }
 
 SCRATCH="$(mktemp -d /tmp/dset-export-XXXXXX)"
-trap 'rm -rf "$SCRATCH"' EXIT
+CH="$SCRATCH/chain"
+VF="$SCRATCH/verify"
+cleanup() {
+  git -C "$BASE_REPO" worktree remove --force "$CH" >/dev/null 2>&1 || true
+  git -C "$BASE_REPO" worktree remove --force "$VF" >/dev/null 2>&1 || true
+  rm -rf "$SCRATCH"
+}
+trap cleanup EXIT
 
-for PATCH in $TO_CUT; do
-  # checkpoint: pinned tag + every chain patch BEFORE this one
-  CP="$SCRATCH/cp"
-  rm -rf "$CP"
-  git -C "$BASE_REPO" worktree add --detach "$CP" "$TAG" >/dev/null
-  for p in $CHAIN; do
-    if [ "$p" = "$PATCH" ]; then break; fi
-    git -C "$CP" apply "$HERE/$p.patch"
+# One chain worktree. For each patch, rebuild the prefix from the already
+# re-cut patches (1..i-1), snapshot treeA, apply the outgoing patch i, snapshot
+# treeB. Rebuilding the prefix keeps every re-cut patch consistent with the
+# patches before it; the old single-pass loop kept applying outgoing patches
+# onto a tree built from pre-fix versions.
+git -C "$BASE_REPO" worktree add --detach "$CH" "$TAG" >/dev/null
+
+for PATCH in $CHAIN; do
+  git -C "$CH" checkout -f -q "$TAG"
+  git -C "$CH" clean -fdq
+  for q in $CHAIN; do
+    [ "$q" = "$PATCH" ] && break
+    git -C "$CH" apply "$HERE/$q.patch"
   done
-  # generate: checkpoint -> keep worktree, this patch's files only
-  OUT="$SCRATCH/out.patch"
-  : > "$OUT"
-  for f in $(files_of "$PATCH"); do
-    if [ -f "$KEEP/$f" ] && ! cmp -s "$CP/$f" "$KEEP/$f"; then
-      git -C "$CP" diff --no-index -- "$CP/$f" "$KEEP/$f" \
-        | node "$HERE/export-rewrite-paths.mjs" "$f" >> "$OUT" || true
+  git -C "$CH" add -A
+  BEFORE="$(git -C "$CH" write-tree)"
+  if ! git -C "$CH" apply "$HERE/$PATCH.patch"; then
+    echo "apply failed on the chain: $PATCH" >&2
+    exit 1
+  fi
+  git -C "$CH" add -A
+  AFTER="$(git -C "$CH" write-tree)"
+  if want "$PATCH"; then
+    OUT="$SCRATCH/out.patch"
+    : > "$OUT"
+    for f in $(files_of "$PATCH"); do
+      git -C "$CH" diff --no-ext-diff "$BEFORE" "$AFTER" -- "$f" >> "$OUT"
+    done
+    if [ -s "$OUT" ]; then
+      cp "$OUT" "$HERE/$PATCH.patch"
+      echo "re-cut $PATCH.patch"
+    else
+      echo "WARNING: $PATCH.patch came out EMPTY - worktree matches the checkpoint; not overwriting (retirement is a MANIFEST conversation, not a silent empty file)" >&2
     fi
-  done
-  if [ -s "$OUT" ]; then
-    cp "$OUT" "$HERE/$PATCH.patch"
-    echo "re-cut $PATCH.patch"
-  else
-    echo "WARNING: $PATCH.patch came out EMPTY - worktree matches the checkpoint; not overwriting (retirement is a MANIFEST conversation, not a silent empty file)" >&2
   fi
 done
 
 # hard verify: fresh tag worktree, full chain, byte-compare every patch file
-VF="$SCRATCH/verify"
 git -C "$BASE_REPO" worktree add --detach "$VF" "$TAG" >/dev/null
 for p in $CHAIN; do
   git -C "$VF" apply "$HERE/$p.patch" || { echo "VERIFY FAILED at $p" >&2; exit 1; }
