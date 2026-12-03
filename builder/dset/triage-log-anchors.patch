@@ -1,7 +1,8 @@
 diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confirmation.ts
+index 0817139def3..87e3a909760 100644
 --- a/apps/desktop/src/quit-confirmation.ts
 +++ b/apps/desktop/src/quit-confirmation.ts
-@@ -98,6 +98,17 @@
+@@ -98,6 +98,17 @@ export class DesktopQuitConfirmation {
      const windows = (this.options.platform ?? process.platform) === 'win32'
      // Button order follows each platform: macOS lays buttons out right-to-left from index 0, so
      // "Quit" sits right of "Cancel"; the Windows task dialog keeps array order, "Quit" left of "Cancel".
@@ -19,7 +20,7 @@ diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confi
      const result = await this.options.show({
        type: windows ? 'none' : 'warning',
        ...(windows && this.options.icon !== undefined ? { icon: this.options.icon } : {}),
-@@ -111,6 +122,7 @@
+@@ -111,6 +122,7 @@ export class DesktopQuitConfirmation {
      })
      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A bypassing quit can dispose while the box is open.
      if (this.disposed) return false
@@ -28,9 +29,10 @@ diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confi
    }
  }
 diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
+index 661143b1e5a..78f6b1435bb 100644
 --- a/apps/desktop/src/host-process.ts
 +++ b/apps/desktop/src/host-process.ts
-@@ -336,6 +336,14 @@
+@@ -336,6 +336,14 @@ export class DesktopHostProcess {
      }
      signal?.throwIfAborted()
      const requestId = this.nextControlId++

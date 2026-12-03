@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index 0c90226f33..0247d59d97 100644
+index 2712ca4d10a..affa86692fa 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
 @@ -38,6 +38,9 @@
@@ -13,7 +13,7 @@ index 0c90226f33..0247d59d97 100644
      "upload:mac:arm64": "tsx scripts/upload-target.ts mac-arm64",
      "upload:mac:x64": "tsx scripts/upload-target.ts mac-x64",
 diff --git a/apps/desktop/scripts/desktop-auto-update-environment.d.mts b/apps/desktop/scripts/desktop-auto-update-environment.d.mts
-index c58df5a048..4a726eba24 100644
+index c58df5a048b..4a726eba243 100644
 --- a/apps/desktop/scripts/desktop-auto-update-environment.d.mts
 +++ b/apps/desktop/scripts/desktop-auto-update-environment.d.mts
 @@ -5,7 +5,7 @@ export const DESKTOP_AUTO_UPDATE_ENV: 'DSH_DESKTOP_AUTO_UPDATE_ENV'
@@ -26,7 +26,7 @@ index c58df5a048..4a726eba24 100644
  /**
   * Name the fixed installer object shared by uploading and cache refresh.
 diff --git a/apps/desktop/scripts/desktop-auto-update-environment.mjs b/apps/desktop/scripts/desktop-auto-update-environment.mjs
-index 24aaa0ea2c..981d1824ad 100644
+index 24aaa0ea2c2..981d1824add 100644
 --- a/apps/desktop/scripts/desktop-auto-update-environment.mjs
 +++ b/apps/desktop/scripts/desktop-auto-update-environment.mjs
 @@ -33,7 +33,7 @@ const UPDATE_ENVIRONMENTS = {
@@ -75,7 +75,7 @@ index 24aaa0ea2c..981d1824ad 100644
   */
  export function resolveDesktopUploadConfig(env, platform, arch) {
 diff --git a/apps/desktop/scripts/desktop-build-paths.d.mts b/apps/desktop/scripts/desktop-build-paths.d.mts
-index 910f3032ee..3367ce3a2e 100644
+index 910f3032ee4..3367ce3a2e9 100644
 --- a/apps/desktop/scripts/desktop-build-paths.d.mts
 +++ b/apps/desktop/scripts/desktop-build-paths.d.mts
 @@ -46,7 +46,7 @@ export function desktopTargetBuildPaths(target: DesktopAutoUpdateTarget, environ
@@ -88,7 +88,7 @@ index 910f3032ee..3367ce3a2e 100644
  }
  
 diff --git a/apps/desktop/scripts/desktop-build-paths.mjs b/apps/desktop/scripts/desktop-build-paths.mjs
-index edfd9cdf78..311778c714 100644
+index edfd9cdf782..311778c7144 100644
 --- a/apps/desktop/scripts/desktop-build-paths.mjs
 +++ b/apps/desktop/scripts/desktop-build-paths.mjs
 @@ -4,14 +4,14 @@ import { isAbsolute, join, resolve } from 'node:path'
@@ -138,7 +138,7 @@ index edfd9cdf78..311778c714 100644
    return targets[target]
  }
 diff --git a/apps/desktop/scripts/desktop-package-environment.d.mts b/apps/desktop/scripts/desktop-package-environment.d.mts
-index ec9da721f1..76c07e5e48 100644
+index ec9da721f17..76c07e5e483 100644
 --- a/apps/desktop/scripts/desktop-package-environment.d.mts
 +++ b/apps/desktop/scripts/desktop-package-environment.d.mts
 @@ -20,7 +20,7 @@ export function localMacOSPackageEnvironment(environment?: NodeJS.ProcessEnv): N
@@ -159,7 +159,7 @@ index ec9da721f1..76c07e5e48 100644
    options?: { unsigned?: boolean, prepareOnly?: boolean, skipNotarization?: boolean },
  ): void
 diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
-index 83e9dbbc0f..dd039ccff8 100644
+index 83e9dbbc0f8..dd039ccff8a 100644
 --- a/apps/desktop/scripts/desktop-package-environment.mjs
 +++ b/apps/desktop/scripts/desktop-package-environment.mjs
 @@ -28,7 +28,7 @@ const AMBIENT_RELEASE_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|MANDA
@@ -181,7 +181,7 @@ index 83e9dbbc0f..dd039ccff8 100644
      if (preset !== 'test' && preset !== 'production') throw new Error('desktop package: preset must be test or production')
      const root = environment.DSH_PACKAGING_CONFIG_DIR
 diff --git a/apps/desktop/scripts/desktop-toolchain-preflight.ts b/apps/desktop/scripts/desktop-toolchain-preflight.ts
-index ff855cfd09..08c8dc1fca 100644
+index ff855cfd097..08c8dc1fcae 100644
 --- a/apps/desktop/scripts/desktop-toolchain-preflight.ts
 +++ b/apps/desktop/scripts/desktop-toolchain-preflight.ts
 @@ -75,7 +75,7 @@ async function probeWindowsInstallerToolchain(environment: NodeJS.ProcessEnv): P
@@ -203,7 +203,7 @@ index ff855cfd09..08c8dc1fca 100644
  ): Promise<void> {
    const failures = await probeDesktopToolchain(platform, environment)
 diff --git a/apps/desktop/scripts/desktop-upload-plan.ts b/apps/desktop/scripts/desktop-upload-plan.ts
-index 39ff954bf5..c33f0e1821 100644
+index 39ff954bf5a..c33f0e18211 100644
 --- a/apps/desktop/scripts/desktop-upload-plan.ts
 +++ b/apps/desktop/scripts/desktop-upload-plan.ts
 @@ -21,6 +21,8 @@ const TARGETS = {
@@ -216,7 +216,7 @@ index 39ff954bf5..c33f0e1821 100644
    readonly platform: NodeJS.Platform
    readonly arch: string
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index d5522e3da9..7008ac747f 100644
+index d5522e3da9d..7008ac747f7 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -64,6 +64,9 @@ export function createElectronBuilderConfig(
@@ -230,7 +230,7 @@ index d5522e3da9..7008ac747f 100644
    const packagesWindows = resolvedPlatform === 'win32'
    const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index b6bc6efb63..ff06e47158 100644
+index b6bc6efb637..ff06e47158b 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -48,14 +48,14 @@ const DESKTOP_UPLOAD_CREDENTIAL_ENV_NAMES = new Set([
@@ -296,7 +296,7 @@ index b6bc6efb63..ff06e47158 100644
    if (!invocation.directory && !invocation.unsigned && !invocation.skipNotarization) {
      writeReleaseRecord(target, electronBuilderEnv, buildPaths.artifacts)
 diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
-index d2b9e14200..ad60996b4a 100644
+index d2b9e14200c..ad60996b4ad 100644
 --- a/apps/desktop/scripts/prepare-cli.ts
 +++ b/apps/desktop/scripts/prepare-cli.ts
 @@ -8,10 +8,10 @@ import { join } from 'node:path'
@@ -313,7 +313,7 @@ index d2b9e14200..ad60996b4a 100644
 +  if (platform !== 'win32') chmodSync(command, 0o755)
  }
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index a069888036..48bc8362cc 100644
+index a069888036a..48bc8362ccf 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
 @@ -44,7 +44,7 @@ const STORE_ROOT = BUILD_PATHS.pnpmStore
@@ -326,7 +326,7 @@ index a069888036..48bc8362cc 100644
  
  function manifestVersion(path: string, subject: string): string {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 4e33853272..9188c0910e 100644
+index 4e338532721..9188c0910eb 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
 @@ -27,7 +27,7 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
@@ -339,7 +339,7 @@ index 4e33853272..9188c0910e 100644
      encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
    }).trim()
 diff --git a/apps/desktop/scripts/retain-desktop-ci.ts b/apps/desktop/scripts/retain-desktop-ci.ts
-index e672274992..0dca410818 100644
+index e672274992a..0dca4108181 100644
 --- a/apps/desktop/scripts/retain-desktop-ci.ts
 +++ b/apps/desktop/scripts/retain-desktop-ci.ts
 @@ -34,6 +34,14 @@ export function desktopReleasesRoot(env: NodeJS.ProcessEnv): string {
@@ -373,7 +373,7 @@ index e672274992..0dca410818 100644
    const windows = target === 'win-x64'
    const platform = windows ? 'win32' : 'darwin'
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 6c3c12c857..88d772fc7e 100644
+index 6c3c12c8572..88d772fc7e4 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -12,10 +12,15 @@ const { values } = parseArgs({ options: { unsigned: { type: 'boolean', default:
@@ -396,7 +396,7 @@ index 6c3c12c857..88d772fc7e 100644
    resolveDesktopPackageTarget(target))
  if (windows && !values.unsigned) await verifyWindowsCode(application)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 8f9cd823a5..62c06e2ea7 100644
+index 8f9cd823a54..62c06e2ea76 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -529,7 +529,7 @@ async function main(): Promise<void> {
@@ -462,7 +462,7 @@ index 8f9cd823a5..62c06e2ea7 100644
  
  if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
 diff --git a/apps/desktop/src/mandatory-update-policy.ts b/apps/desktop/src/mandatory-update-policy.ts
-index 44777281ab..4ae99006ca 100644
+index 44777281ab6..4ae99006ca1 100644
 --- a/apps/desktop/src/mandatory-update-policy.ts
 +++ b/apps/desktop/src/mandatory-update-policy.ts
 @@ -6,7 +6,7 @@ import { platformClientHeaders } from '@deepseek-ai/dsh-deepseek-account/client-
@@ -475,7 +475,7 @@ index 44777281ab..4ae99006ca 100644
    readonly arch: 'x64' | 'arm64'
    readonly channel: 'nightly' | 'stable'
 diff --git a/apps/desktop/src/platform-view.ts b/apps/desktop/src/platform-view.ts
-index 7cc85e8cf6..fcdcc25369 100644
+index 7cc85e8cf60..fcdcc25369d 100644
 --- a/apps/desktop/src/platform-view.ts
 +++ b/apps/desktop/src/platform-view.ts
 @@ -55,7 +55,7 @@ export class DesktopPlatformView {
@@ -488,7 +488,7 @@ index 7cc85e8cf6..fcdcc25369 100644
    /** @param next - private Host credentials; identity enrichment preserves an already open temporary document. */
    setSession(next: PlatformSession | null): void {
 diff --git a/packages/credentials/deepseek-account/src/client-metadata.ts b/packages/credentials/deepseek-account/src/client-metadata.ts
-index 76583ca318..0f2482d92a 100644
+index 76583ca3181..0f2482d92a2 100644
 --- a/packages/credentials/deepseek-account/src/client-metadata.ts
 +++ b/packages/credentials/deepseek-account/src/client-metadata.ts
 @@ -23,7 +23,7 @@ export function mergePlatformCookies(base: string, override: string): string {

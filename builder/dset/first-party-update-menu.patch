@@ -1,5 +1,5 @@
 diff --git a/apps/desktop-host/src/update-tasks.ts b/apps/desktop-host/src/update-tasks.ts
-index 6e37a8aed8..ef3a21008b 100644
+index 6e37a8aed84..ef3a21008ba 100644
 --- a/apps/desktop-host/src/update-tasks.ts
 +++ b/apps/desktop-host/src/update-tasks.ts
 @@ -5,6 +5,13 @@ import type {} from '@deepseek-ai/dsh-agent'
@@ -62,7 +62,7 @@ index 6e37a8aed8..ef3a21008b 100644
        if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded')
 diff --git a/apps/desktop-host/tests/update-tasks.spec.ts b/apps/desktop-host/tests/update-tasks.spec.ts
 new file mode 100644
-index 0000000000..d82887eeff
+index 00000000000..d82887eeffb
 --- /dev/null
 +++ b/apps/desktop-host/tests/update-tasks.spec.ts
 @@ -0,0 +1,130 @@
@@ -198,7 +198,7 @@ index 0000000000..d82887eeff
 +})
 \ No newline at end of file
 diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
-index 8e26fb8d47..0dc5afaa38 100644
+index 8e26fb8d474..0dc5afaa389 100644
 --- a/apps/desktop/src/host-process.ts
 +++ b/apps/desktop/src/host-process.ts
 @@ -276,7 +276,11 @@ export class DesktopHostProcess {
@@ -215,7 +215,7 @@ index 8e26fb8d47..0dc5afaa38 100644
      return response.active
    }
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 4ea5b94fb8..d65a6291c2 100644
+index 4ea5b94fb8f..d65a6291c2f 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
 @@ -190,6 +190,15 @@ export const en = {
@@ -315,7 +315,7 @@ index 4ea5b94fb8..d65a6291c2 100644
  
  const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 2ca91fb983..fc83342676 100644
+index 2ca91fb9830..fc833426763 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -9,7 +9,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
@@ -731,7 +731,7 @@ index 2ca91fb983..fc83342676 100644
      ...development ? [
        { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
 diff --git a/apps/desktop/tests/expected/about-panel.json b/apps/desktop/tests/expected/about-panel.json
-index 8dc6ee9063..de5b50ea47 100644
+index 8dc6ee90632..de5b50ea47f 100644
 --- a/apps/desktop/tests/expected/about-panel.json
 +++ b/apps/desktop/tests/expected/about-panel.json
 @@ -1,11 +1,15 @@
@@ -811,7 +811,7 @@ index 8dc6ee9063..de5b50ea47 100644
        "version": "",
        "copyright": "",
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index c2b3dc3bb4..a3d1e42218 100644
+index c2b3dc3bb49..a3d1e422180 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -4,6 +4,7 @@ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'

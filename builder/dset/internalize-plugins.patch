@@ -1,5 +1,5 @@
 diff --git a/apps/cli/src/plugin.ts b/apps/cli/src/plugin.ts
-index baad6e32f5..80e5b4fc6e 100644
+index baad6e32f51..80e5b4fc6e5 100644
 --- a/apps/cli/src/plugin.ts
 +++ b/apps/cli/src/plugin.ts
 @@ -14,6 +14,42 @@ function requireDesktopProfile(dir: string): void {
@@ -63,7 +63,7 @@ index baad6e32f5..80e5b4fc6e 100644
        process.stderr.write(`dsh: ${String(error)}\n`)
 diff --git a/apps/cli/tests/plugin-scope.spec.ts b/apps/cli/tests/plugin-scope.spec.ts
 new file mode 100644
-index 0000000000..916c4d0182
+index 00000000000..916c4d01820
 --- /dev/null
 +++ b/apps/cli/tests/plugin-scope.spec.ts
 @@ -0,0 +1,110 @@
@@ -178,7 +178,7 @@ index 0000000000..916c4d0182
 +  expect(stdout).not.toHaveBeenCalled()
 +})
 diff --git a/packages/boot/plugin-manager/src/index.ts b/packages/boot/plugin-manager/src/index.ts
-index a2cdc5e01a..acb4ea708a 100644
+index a2cdc5e01a0..acb4ea708a3 100644
 --- a/packages/boot/plugin-manager/src/index.ts
 +++ b/packages/boot/plugin-manager/src/index.ts
 @@ -88,6 +88,9 @@ export interface Config {
@@ -240,7 +240,7 @@ index a2cdc5e01a..acb4ea708a 100644
      const previous = bundleSelection(manifest)
      if (enabled || !previous.includes(name)) {
 diff --git a/packages/boot/plugin-manager/src/operations.ts b/packages/boot/plugin-manager/src/operations.ts
-index 945c20d078..1d7c606916 100644
+index 945c20d0784..1d7c606916b 100644
 --- a/packages/boot/plugin-manager/src/operations.ts
 +++ b/packages/boot/plugin-manager/src/operations.ts
 @@ -597,6 +597,28 @@ export async function runProfilePnpm(
@@ -273,7 +273,7 @@ index 945c20d078..1d7c606916 100644
    await mkdir(dir, { recursive: true })
    return withFileLock(join(dir, 'package.json'), async () => {
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-index 53f0b7d67b..8b2de90889 100644
+index 53f0b7d67b0..8b2de90889c 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 @@ -22,6 +22,9 @@ import {

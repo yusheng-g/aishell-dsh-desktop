@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index c61de6cc5e..9eba2e26a7 100644
+index c61de6cc5ef..9eba2e26a7e 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -199,7 +199,19 @@ export function resolveDesktopPackageTarget(
@@ -24,7 +24,7 @@ index c61de6cc5e..9eba2e26a7 100644
    if (name === 'mac-x64' && hostArch !== 'arm64' && hostArch !== 'x64') {
      throw new Error('desktop package: mac-x64 requires an Intel Mac or Apple Silicon with Rosetta')
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index 48bc8362cc..e60ae2bffb 100644
+index 48bc8362ccf..e60ae2bffb5 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
 @@ -46,6 +46,10 @@ const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
@@ -112,7 +112,7 @@ index 48bc8362cc..e60ae2bffb 100644
      }
    } catch (error) {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 9188c0910e..b1a5c1a36c 100644
+index 9188c0910eb..b1a5c1a36ce 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
 @@ -1,9 +1,10 @@
@@ -154,7 +154,7 @@ index 9188c0910e..b1a5c1a36c 100644
      encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
    }).trim()
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 7715ee75c5..bfa15adebf 100644
+index 7715ee75c56..bfa15adebf9 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -23,5 +23,13 @@ const executable = windows ? join(application, 'AI Shell.exe')

@@ -1,6 +1,6 @@
 diff --git a/apps/desktop/src/aishell-update-bridge.ts b/apps/desktop/src/aishell-update-bridge.ts
 new file mode 100644
-index 0000000000..ec5e6b64de
+index 00000000000..ec5e6b64de3
 --- /dev/null
 +++ b/apps/desktop/src/aishell-update-bridge.ts
 @@ -0,0 +1,378 @@
@@ -384,7 +384,7 @@ index 0000000000..ec5e6b64de
 +}
 diff --git a/apps/desktop/tests/aishell-update-bridge.spec.ts b/apps/desktop/tests/aishell-update-bridge.spec.ts
 new file mode 100644
-index 0000000000..833589b80a
+index 00000000000..833589b80a5
 --- /dev/null
 +++ b/apps/desktop/tests/aishell-update-bridge.spec.ts
 @@ -0,0 +1,268 @@
@@ -657,7 +657,7 @@ index 0000000000..833589b80a
 +  })
 +})
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index a2e621b..dcbc976 100644
+index 29ab6f85fcc..bb7f9c24e21 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -45,6 +45,7 @@ import type { DesktopMessages } from './locale.ts'
@@ -668,7 +668,7 @@ index a2e621b..dcbc976 100644
  import { prepareDesktopUpdateWindow } from './update-window.ts'
  import { DesktopCommandManager } from './command-management.ts'
  import { serveWebDocument, authenticateWebHost, forwardWebRequest, removeLegacyHostCookies } from './web-document.ts'
-@@ -1000,6 +1001,75 @@ async function main(): Promise<void> {
+@@ -1013,6 +1014,75 @@ async function main(): Promise<void> {
      return state
    }
  
@@ -744,7 +744,7 @@ index a2e621b..dcbc976 100644
    const readWelcomeState = async (): Promise<WelcomeState> => {
      // AI Shell distribution (D3 welcome retirement, 0.2.2): the boot's
      // welcome wire-read drags the whole desktop down when the web listener
-@@ -1283,7 +1353,10 @@ async function main(): Promise<void> {
+@@ -1296,7 +1366,10 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
      assertProductSender(event)
@@ -756,7 +756,7 @@ index a2e621b..dcbc976 100644
    })
    ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
      assertProductSender(event)
-@@ -1309,6 +1382,14 @@ async function main(): Promise<void> {
+@@ -1322,6 +1395,14 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
      assertProductSender(event)
@@ -771,7 +771,7 @@ index a2e621b..dcbc976 100644
      await openUpdatePrompt()
    })
  
-@@ -1495,10 +1576,16 @@ async function main(): Promise<void> {
+@@ -1508,10 +1589,16 @@ async function main(): Promise<void> {
  
    const automaticCheck = (): void => {
      if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
@@ -789,7 +789,7 @@ index a2e621b..dcbc976 100644
      updateSchedule.dispose()
      powerMonitor.off('resume', automaticCheck)
      updates.dispose()
-@@ -1969,6 +2056,10 @@ async function main(): Promise<void> {
+@@ -1982,6 +2069,10 @@ async function main(): Promise<void> {
    if (window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
      window.webContents.openDevTools({ mode: 'detach' })
    }

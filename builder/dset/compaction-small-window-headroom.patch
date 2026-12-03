@@ -1,5 +1,5 @@
 diff --git a/packages/compaction/compaction-basic/src/config.ts b/packages/compaction/compaction-basic/src/config.ts
-index 3792d9694a..3b9bed7f0f 100644
+index 3792d9694a5..3b9bed7f0fd 100644
 --- a/packages/compaction/compaction-basic/src/config.ts
 +++ b/packages/compaction/compaction-basic/src/config.ts
 @@ -22,6 +22,18 @@ const DEFAULT_THRESHOLD_RATIO = 0.8
@@ -73,7 +73,7 @@ index 3792d9694a..3b9bed7f0f 100644
        + 'compaction headroomTokens, or configure a larger adapter model contextWindow',
      )
 diff --git a/packages/compaction/compaction-basic/src/summarizer.ts b/packages/compaction/compaction-basic/src/summarizer.ts
-index 6220a53b25..2f7a14e851 100644
+index 6220a53b255..2f7a14e851d 100644
 --- a/packages/compaction/compaction-basic/src/summarizer.ts
 +++ b/packages/compaction/compaction-basic/src/summarizer.ts
 @@ -8,7 +8,8 @@ import type { Context } from '@deepseek-ai/cordis'
@@ -151,7 +151,7 @@ index 6220a53b25..2f7a14e851 100644
    }
  }
 diff --git a/packages/compaction/compaction-basic/src/types.ts b/packages/compaction/compaction-basic/src/types.ts
-index 23e195aab7..596404e57e 100644
+index 23e195aab78..596404e57ee 100644
 --- a/packages/compaction/compaction-basic/src/types.ts
 +++ b/packages/compaction/compaction-basic/src/types.ts
 @@ -16,7 +16,7 @@ import type { LlmCallConfig } from '@deepseek-ai/dsh-llm'
@@ -182,7 +182,7 @@ index 23e195aab7..596404e57e 100644
    readonly contextWindow: number
    readonly thresholdTokens: number
 diff --git a/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts b/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
-index cf6780933d..fc4dfce8c8 100644
+index cf6780933d9..fc4dfce8c80 100644
 --- a/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
 +++ b/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
 @@ -314,6 +314,7 @@ describe('compact configuration and defaults', () => {
@@ -195,7 +195,7 @@ index cf6780933d..fc4dfce8c8 100644
        summarizationModel: '',
 diff --git a/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts b/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts
 new file mode 100644
-index 0000000000..4fa848bac0
+index 00000000000..4fa848bac07
 --- /dev/null
 +++ b/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts
 @@ -0,0 +1,179 @@
@@ -379,7 +379,7 @@ index 0000000000..4fa848bac0
 +  })
 +})
 diff --git a/packages/llm/llm/src/error.ts b/packages/llm/llm/src/error.ts
-index 4714f4ee07..f82e8b367f 100644
+index 4714f4ee07b..f82e8b367f8 100644
 --- a/packages/llm/llm/src/error.ts
 +++ b/packages/llm/llm/src/error.ts
 @@ -164,9 +164,10 @@ export function isQuotaExceededError(detail: string): boolean {
@@ -416,7 +416,7 @@ index 4714f4ee07..f82e8b367f 100644
          return String(current)
        }
 diff --git a/packages/llm/llm/tests/service.spec.ts b/packages/llm/llm/tests/service.spec.ts
-index d4d6ed249f..6058b76fa5 100644
+index d4d6ed249f3..6058b76fa56 100644
 --- a/packages/llm/llm/tests/service.spec.ts
 +++ b/packages/llm/llm/tests/service.spec.ts
 @@ -190,6 +190,20 @@ describe('LlmRuntime', () => {

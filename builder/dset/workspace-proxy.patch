@@ -1,5 +1,5 @@
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index e842d8e3e1..54e36c586e 100644
+index e842d8e3e1a..54e36c586e4 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
 @@ -243,6 +243,9 @@
@@ -13,7 +13,7 @@ index e842d8e3e1..54e36c586e 100644
      # Raw Blob and ReadableStream uploads run independently of Connection's
      # RPC and generation service.
 diff --git a/packages/bundle/web-app/src/startup.ts b/packages/bundle/web-app/src/startup.ts
-index 3152e085fb..2633e331c8 100644
+index 3152e085fb5..2633e331c80 100644
 --- a/packages/bundle/web-app/src/startup.ts
 +++ b/packages/bundle/web-app/src/startup.ts
 @@ -37,6 +37,8 @@ export interface WebStartupValues {
@@ -50,7 +50,7 @@ index 3152e085fb..2633e331c8 100644
    })
    parseCmdline(ctx, program)
 diff --git a/packages/bundle/web-app/tests/startup.spec.ts b/packages/bundle/web-app/tests/startup.spec.ts
-index 9a7a01a5cb..34c272b34d 100644
+index 9a7a01a5cbf..34c272b34db 100644
 --- a/packages/bundle/web-app/tests/startup.spec.ts
 +++ b/packages/bundle/web-app/tests/startup.spec.ts
 @@ -66,6 +66,7 @@ export const apply = ctx => globalThis.__webStartupApply(ctx)
@@ -101,7 +101,7 @@ index 9a7a01a5cb..34c272b34d 100644
      expect(observed.exits).toEqual([])
    })
 diff --git a/packages/client/connection/src/api-request-trust.ts b/packages/client/connection/src/api-request-trust.ts
-index a2fb78ec6c..9970baae88 100644
+index a2fb78ec6cf..9970baae88c 100644
 --- a/packages/client/connection/src/api-request-trust.ts
 +++ b/packages/client/connection/src/api-request-trust.ts
 @@ -116,6 +116,7 @@ function isBindAddressAuthority(hostUrl: URL, bindHost: string | undefined): boo
@@ -132,7 +132,7 @@ index a2fb78ec6c..9970baae88 100644
    // every fetch; an explicit cross-site marker is refused regardless of Origin.
    if (header(request.headers, 'sec-fetch-site') === 'cross-site') return false
 diff --git a/packages/client/connection/src/browser-auth.ts b/packages/client/connection/src/browser-auth.ts
-index 5c8594df6f..342c607b45 100644
+index 5c8594df6f6..342c607b456 100644
 --- a/packages/client/connection/src/browser-auth.ts
 +++ b/packages/client/connection/src/browser-auth.ts
 @@ -206,14 +206,18 @@ async function initializeSecret(credentials: CredentialProvider): Promise<Buffer
@@ -182,7 +182,7 @@ index 5c8594df6f..342c607b45 100644
    }
  
 diff --git a/packages/client/connection/src/client/index.ts b/packages/client/connection/src/client/index.ts
-index 501b7280ad..87648ba226 100644
+index 501b7280adb..87648ba2261 100644
 --- a/packages/client/connection/src/client/index.ts
 +++ b/packages/client/connection/src/client/index.ts
 @@ -123,6 +123,8 @@ export interface ClientTransportHooks {
@@ -204,7 +204,7 @@ index 501b7280ad..87648ba226 100644
        getSnapshot: () => generation,
        subscribe: (listener) => {
 diff --git a/packages/client/connection/src/index.ts b/packages/client/connection/src/index.ts
-index d563cd40e8..9081842bed 100644
+index d563cd40e83..9081842bed4 100644
 --- a/packages/client/connection/src/index.ts
 +++ b/packages/client/connection/src/index.ts
 @@ -107,6 +107,15 @@ export interface ConnectionConfig {
@@ -256,7 +256,7 @@ index d563cd40e8..9081842bed 100644
      const fetchHandler = connection.createSharedFetchHandler(API_PATH)
      const route: WebRoute = {
 diff --git a/packages/client/connection/src/rpc-host.ts b/packages/client/connection/src/rpc-host.ts
-index 88e7b48baa..65a7add9f2 100644
+index 88e7b48baa5..65a7add9f28 100644
 --- a/packages/client/connection/src/rpc-host.ts
 +++ b/packages/client/connection/src/rpc-host.ts
 @@ -83,11 +83,13 @@ export class HostConnectionService extends Service implements HostConnectionHand
