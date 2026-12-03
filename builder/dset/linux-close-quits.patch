@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index fc833426763..29ab6f85fcc 100644
+index fc833426763ababb4c69b13f1316b4af5ebb5262..29ab6f85fccf9fee9fcc0103fc148ad41f111a62 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -1697,8 +1697,16 @@ async function main(): Promise<void> {
@@ -20,7 +20,7 @@ index fc833426763..29ab6f85fcc 100644
        if (updateDialog.isOpen) { updateDialog.focus(); return }
        const hide = (): void => {
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index a3d1e422180..69ab17da8e3 100644
+index a3d1e422180ceff7372c6311bc693bf8235baafd..69ab17da8e34885e9564e2f2a1786edc0a757ed0 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -5,7 +5,7 @@ import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'

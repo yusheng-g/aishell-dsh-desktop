@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 62c06e2ea76..34a71336a54 100644
+index 62c06e2ea766a0e27fa31379cc9467d0be7b56c0..34a71336a541ef804f34a27328694f840db1aa97 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -50,7 +50,7 @@ import { OperationJournal } from './operation-journal.ts'
@@ -50,7 +50,7 @@ index 62c06e2ea76..34a71336a54 100644
    ipcMain.on(DESKTOP_IPC.onboardingActive, (event, active: unknown) => {
      const window = mainWindow
 diff --git a/apps/desktop/src/welcome-api.ts b/apps/desktop/src/welcome-api.ts
-index c693f385d68..13ab27e7a99 100644
+index c693f385d684aa5b2ea671c5cc3d99209b78dcc0..13ab27e7a992f80f90b43102dd76af4c26275edf 100644
 --- a/apps/desktop/src/welcome-api.ts
 +++ b/apps/desktop/src/welcome-api.ts
 @@ -70,6 +70,9 @@ export interface WelcomeAuthentication {
@@ -66,7 +66,7 @@ index c693f385d68..13ab27e7a99 100644
 +  return false
  }
 diff --git a/apps/desktop/src/welcome-backend.ts b/apps/desktop/src/welcome-backend.ts
-index 93648f7101a..63e7a436940 100644
+index 93648f7101a336dd556c1de6dc3102d6cfd62ac9..63e7a4369405215dc43c330ceaaaa5d314b7bd25 100644
 --- a/apps/desktop/src/welcome-backend.ts
 +++ b/apps/desktop/src/welcome-backend.ts
 @@ -25,6 +25,8 @@ export interface DesktopWelcomeBackend {
@@ -101,7 +101,7 @@ index 93648f7101a..63e7a436940 100644
        if (!/^[\x21-\x7e]+$/.test(apiKey)) return { ok: false }
        try {
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 17e16cec09c..34fd91509ee 100644
+index 17e16cec09cfcc11a409e21d5b9f85317e0de148..34fd91509ee8d53eb28da9e78193cbe8c0cdbe43 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -423,6 +423,15 @@ vi.mock('../src/welcome-backend.ts', () => ({
@@ -121,7 +121,7 @@ index 17e16cec09c..34fd91509ee 100644
        save: async () => ({ ok: true }),
        account: { watch: harness.watchAccount, state: async () => ({ status: 'signed-out', attempt: null }) },
 diff --git a/apps/desktop/tests/welcome-host.spec.ts b/apps/desktop/tests/welcome-host.spec.ts
-index 5f96a75bd82..f2287f94948 100644
+index 5f96a75bd82f29fd9eb5a961d857b918f628a791..f2287f949485a6432599640ec8c8de1a798ddaab 100644
 --- a/apps/desktop/tests/welcome-host.spec.ts
 +++ b/apps/desktop/tests/welcome-host.spec.ts
 @@ -113,6 +113,23 @@ describe('desktop welcome Web operations', () => {

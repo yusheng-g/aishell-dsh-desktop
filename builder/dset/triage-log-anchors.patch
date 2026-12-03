@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confirmation.ts
-index 0817139def3..87e3a909760 100644
+index 0817139def35e568c3bc56808b27feae9714793b..87e3a909760786a5c59003e9f15ac112c52145a5 100644
 --- a/apps/desktop/src/quit-confirmation.ts
 +++ b/apps/desktop/src/quit-confirmation.ts
 @@ -98,6 +98,17 @@ export class DesktopQuitConfirmation {
@@ -29,7 +29,7 @@ index 0817139def3..87e3a909760 100644
    }
  }
 diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
-index 661143b1e5a..78f6b1435bb 100644
+index 661143b1e5affc3953195062cf208494e29d162a..78f6b1435bbe6194cc7e2373f5392eff2c593984 100644
 --- a/apps/desktop/src/host-process.ts
 +++ b/apps/desktop/src/host-process.ts
 @@ -336,6 +336,14 @@ export class DesktopHostProcess {

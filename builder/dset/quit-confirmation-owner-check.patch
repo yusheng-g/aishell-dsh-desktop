@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confirmation.ts
-index 25c97ad9e5d..0817139def3 100644
+index 25c97ad9e5ddd439186ce1bd8cf62c9e074c0a79..0817139def35e568c3bc56808b27feae9714793b 100644
 --- a/apps/desktop/src/quit-confirmation.ts
 +++ b/apps/desktop/src/quit-confirmation.ts
 @@ -29,6 +29,19 @@ export interface DesktopQuitConfirmationOptions {
@@ -37,7 +37,7 @@ index 25c97ad9e5d..0817139def3 100644
      const windows = (this.options.platform ?? process.platform) === 'win32'
      // Button order follows each platform: macOS lays buttons out right-to-left from index 0, so
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 791f9cc9115..18d5bcf36dc 100644
+index 791f9cc911522455a90049af85d25e5261175fa2..18d5bcf36dcc49f5ea176e32ef062539937036dc 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -1783,6 +1783,13 @@ async function main(): Promise<void> {
@@ -55,7 +55,7 @@ index 791f9cc9115..18d5bcf36dc 100644
      show: options => dialog.showMessageBox(options),
      // macOS raises the open alert with the application; Electron exposes no handle to the Windows task
 diff --git a/apps/desktop/tests/quit-confirmation.spec.ts b/apps/desktop/tests/quit-confirmation.spec.ts
-index e7843f6b712..b63fec3b231 100644
+index e7843f6b7120a073716d5c99629923f0b1adf118..b63fec3b231c335e906c7e1cafca0d7652f10821 100644
 --- a/apps/desktop/tests/quit-confirmation.spec.ts
 +++ b/apps/desktop/tests/quit-confirmation.spec.ts
 @@ -6,7 +6,7 @@ import { DesktopQuitConfirmation, resolveDesktopQuitPrompt } from '../src/quit-c

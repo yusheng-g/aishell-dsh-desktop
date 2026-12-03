@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
-index 9e96b912375..56423d8c00c 100644
+index 9e96b9123750ed8b65b356fa72846e051995af10..56423d8c00c6ae4669c7aca412a1ee721303be88 100644
 --- a/apps/desktop/src/project-manager.ts
 +++ b/apps/desktop/src/project-manager.ts
 @@ -14,6 +14,7 @@ import {

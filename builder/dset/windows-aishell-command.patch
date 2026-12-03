@@ -1,6 +1,6 @@
 diff --git a/apps/desktop/installer/aishell-path.nsh b/apps/desktop/installer/aishell-path.nsh
 new file mode 100644
-index 00000000000..e0598d64072
+index 0000000000000000000000000000000000000000..e0598d64072297105fc6fc37919106d4bc1a595e
 --- /dev/null
 +++ b/apps/desktop/installer/aishell-path.nsh
 @@ -0,0 +1,209 @@
@@ -214,7 +214,7 @@ index 00000000000..e0598d64072
 +
 +!endif ; AISHELL_PATH_NSH
 diff --git a/apps/desktop/installer/window-frame.cpp b/apps/desktop/installer/window-frame.cpp
-index 67ec64ce40e..e5d1a68a433 100644
+index 67ec64ce40e487182b879a6eca5fd57cb72d83e6..e5d1a68a433c09a4fd10edb10d62292e1acb9717 100644
 --- a/apps/desktop/installer/window-frame.cpp
 +++ b/apps/desktop/installer/window-frame.cpp
 @@ -93,6 +93,41 @@ extern "C" __declspec(dllexport) DWORD __cdecl UninstallRemoveEmptyParents(LPCWS
@@ -260,7 +260,7 @@ index 67ec64ce40e..e5d1a68a433 100644
  // Returns 0 while running, 1 when absent, and -1 if the process list cannot be read.
  extern "C" __declspec(dllexport) int __cdecl InstallerFindProcess(LPCWSTR executable) {
 diff --git a/apps/desktop/scripts/installer-directories.nsh b/apps/desktop/scripts/installer-directories.nsh
-index e189f787f82..3ddeea3ae20 100644
+index e189f787f8219a1180353d4ef34f6a92a4357ed3..3ddeea3ae20d5a3fbe6a0c6e297567ce9433be85 100644
 --- a/apps/desktop/scripts/installer-directories.nsh
 +++ b/apps/desktop/scripts/installer-directories.nsh
 @@ -36,6 +36,27 @@ Var dshRecoveryStopped
@@ -292,7 +292,7 @@ index e189f787f82..3ddeea3ae20 100644
      FileOpen $2 "$PLUGINSDIR\directory-operations.log" a
      ${IfNot} ${Errors}
 diff --git a/apps/desktop/scripts/installer.nsh b/apps/desktop/scripts/installer.nsh
-index 219522f1eea..ed8430d4240 100644
+index 219522f1eea85ea5dacf804994daeda857860c37..ed8430d42404d2c5aa028e16ce6321c8fa02d740 100644
 --- a/apps/desktop/scripts/installer.nsh
 +++ b/apps/desktop/scripts/installer.nsh
 @@ -3,6 +3,8 @@
@@ -387,7 +387,7 @@ index 219522f1eea..ed8430d4240 100644
      SetErrors
    ${Else}
 diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
-index ad60996b4ad..7cf16d9a015 100644
+index ad60996b4adfab4db24cc7f584429438ba740e40..7cf16d9a015ec738798669e3138ba128bd992366 100644
 --- a/apps/desktop/scripts/prepare-cli.ts
 +++ b/apps/desktop/scripts/prepare-cli.ts
 @@ -9,7 +9,7 @@ import { join } from 'node:path'
@@ -400,7 +400,7 @@ index ad60996b4ad..7cf16d9a015 100644
    mkdirSync(join(destination, 'bin'), { recursive: true })
    copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index aee770113a8..2ca91fb9830 100644
+index aee770113a8e198a9f226b033c758501bbaf2f55..2ca91fb9830003ef4e60772b5e8ea11c16f4bcad 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -1229,8 +1229,6 @@ async function main(): Promise<void> {
@@ -413,7 +413,7 @@ index aee770113a8..2ca91fb9830 100644
      ...development ? [
        { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
 diff --git a/apps/desktop/tests/expected/application-menu-en-US.json b/apps/desktop/tests/expected/application-menu-en-US.json
-index 71b281c6b2e..7fb3e25bf63 100644
+index 71b281c6b2eb3015a302a4e234f9e29b01c2363b..7fb3e25bf635c5ccd8037d7027f2d9a20de0760b 100644
 --- a/apps/desktop/tests/expected/application-menu-en-US.json
 +++ b/apps/desktop/tests/expected/application-menu-en-US.json
 @@ -1,7 +1,6 @@
@@ -453,7 +453,7 @@ index 71b281c6b2e..7fb3e25bf63 100644
    }
  ]
 diff --git a/apps/desktop/tests/expected/application-menu-zh-CN.json b/apps/desktop/tests/expected/application-menu-zh-CN.json
-index 472aa48a8ea..abf1dcc3117 100644
+index 472aa48a8ea303b2e6861bda10c70c3a976bab7b..abf1dcc3117dc354cefc7b574d392e1fb36c4268 100644
 --- a/apps/desktop/tests/expected/application-menu-zh-CN.json
 +++ b/apps/desktop/tests/expected/application-menu-zh-CN.json
 @@ -1,7 +1,6 @@

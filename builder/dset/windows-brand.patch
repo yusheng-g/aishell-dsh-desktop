@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/installer/extract-report.h b/apps/desktop/installer/extract-report.h
-index cdfbbad22b3..6a50e10199a 100644
+index cdfbbad22b339d208f548b8542c432ad2efa7492..6a50e10199a2a6a6a65220554a65bd091f2d643d 100644
 --- a/apps/desktop/installer/extract-report.h
 +++ b/apps/desktop/installer/extract-report.h
 @@ -114,7 +114,7 @@ inline std::wstring Headline(int code, const std::wstring& output, const std::ws
@@ -12,7 +12,7 @@ index cdfbbad22b3..6a50e10199a 100644
      report += L"Result: " + DescribeResult(code) + L"\r\n";
      report += L"Archive: " + archive + L"\r\n";
 diff --git a/apps/desktop/installer/locales/de_DE.json b/apps/desktop/installer/locales/de_DE.json
-index 595002b284f..627bd6be8b4 100644
+index 595002b284f34d95c8e52c03f698c803802c01d7..627bd6be8b4aed18699003b33cba9ed73a6ab644 100644
 --- a/apps/desktop/installer/locales/de_DE.json
 +++ b/apps/desktop/installer/locales/de_DE.json
 @@ -12,16 +12,16 @@
@@ -36,7 +36,7 @@ index 595002b284f..627bd6be8b4 100644
      "INSTALLER_DISK_SPACE": "Es ist nicht genügend freier Speicherplatz vorhanden. Wählen Sie einen anderen Standort.",
      "INSTALLER_PER_USER": "Dieses Installationsprogramm unterstützt nur den aktuellen Benutzer. Deinstallieren Sie zunächst die vorhandene All-User-Installation.",
 diff --git a/apps/desktop/installer/locales/en_US.json b/apps/desktop/installer/locales/en_US.json
-index 73af2ede5e3..590efba7689 100644
+index 73af2ede5e37bcf90043c8b82778e5c9c21d8d73..590efba76892b28d07fc7654ef9075b22a0139ff 100644
 --- a/apps/desktop/installer/locales/en_US.json
 +++ b/apps/desktop/installer/locales/en_US.json
 @@ -12,16 +12,16 @@
@@ -60,7 +60,7 @@ index 73af2ede5e3..590efba7689 100644
      "INSTALLER_DISK_SPACE": "There is not enough free disk space. Choose another location.",
      "INSTALLER_PER_USER": "This installer supports the current user only. Uninstall the existing all-users installation first.",
 diff --git a/apps/desktop/installer/locales/es_ES.json b/apps/desktop/installer/locales/es_ES.json
-index 99e5abe63e0..7c2d93f37b7 100644
+index 99e5abe63e00972140ccb5eb1f2f22bc6c623692..7c2d93f37b7d9c2c6b6a140a974253d4339e7ad1 100644
 --- a/apps/desktop/installer/locales/es_ES.json
 +++ b/apps/desktop/installer/locales/es_ES.json
 @@ -12,16 +12,16 @@
@@ -84,7 +84,7 @@ index 99e5abe63e0..7c2d93f37b7 100644
      "INSTALLER_DISK_SPACE": "No hay suficiente espacio libre en disco. Elija otra ubicación.",
      "INSTALLER_PER_USER": "Este instalador solo admite el usuario actual. Primero desinstale la instalación existente para todos los usuarios.",
 diff --git a/apps/desktop/installer/locales/fr_FR.json b/apps/desktop/installer/locales/fr_FR.json
-index 167922256b1..0a9c115acfe 100644
+index 167922256b1cbbe1687c681a6e82b2a57eaab4a9..0a9c115acfe57d273cb418e7ccd7deaaf32b8f02 100644
 --- a/apps/desktop/installer/locales/fr_FR.json
 +++ b/apps/desktop/installer/locales/fr_FR.json
 @@ -12,16 +12,16 @@
@@ -108,7 +108,7 @@ index 167922256b1..0a9c115acfe 100644
      "INSTALLER_DISK_SPACE": "Il n'y a pas assez d'espace disque libre. Choisissez un autre emplacement.",
      "INSTALLER_PER_USER": "Ce programme d'installation prend en charge uniquement l'utilisateur actuel. Désinstallez d’abord l’installation existante pour tous les utilisateurs.",
 diff --git a/apps/desktop/installer/locales/ja_JP.json b/apps/desktop/installer/locales/ja_JP.json
-index 72ef1cc6418..a23941b54b0 100644
+index 72ef1cc64182f2e45b3a79d1608751504d7da336..a23941b54b0e4673a19f5e8e97319a259f0661d4 100644
 --- a/apps/desktop/installer/locales/ja_JP.json
 +++ b/apps/desktop/installer/locales/ja_JP.json
 @@ -12,16 +12,16 @@
@@ -132,7 +132,7 @@ index 72ef1cc6418..a23941b54b0 100644
      "INSTALLER_DISK_SPACE": "ディスクの空き容量が不足しています。別の場所を選択してください。",
      "INSTALLER_PER_USER": "このインストーラーは現在のユーザーのみを対象としています。先にすべてのユーザー向けの既存のインストールを削除してください。",
 diff --git a/apps/desktop/installer/locales/pt_BR.json b/apps/desktop/installer/locales/pt_BR.json
-index 93aacd5dc84..b8a10bb9f9f 100644
+index 93aacd5dc8497086e7a33731f0f975a745e0efc7..b8a10bb9f9f07d8b80d620d7013388f848bec3e5 100644
 --- a/apps/desktop/installer/locales/pt_BR.json
 +++ b/apps/desktop/installer/locales/pt_BR.json
 @@ -12,16 +12,16 @@
@@ -156,7 +156,7 @@ index 93aacd5dc84..b8a10bb9f9f 100644
      "INSTALLER_DISK_SPACE": "Não há espaço livre suficiente em disco. Escolha outro local.",
      "INSTALLER_PER_USER": "Este instalador oferece suporte apenas ao usuário atual. Desinstale primeiro a instalação existente para todos os usuários.",
 diff --git a/apps/desktop/installer/locales/ru_RU.json b/apps/desktop/installer/locales/ru_RU.json
-index 20345ea37ce..4c8bbdac232 100644
+index 20345ea37cec14655dac960117eee3f300a32f33..4c8bbdac2323a2df5a3fc1101342051dc7581d0d 100644
 --- a/apps/desktop/installer/locales/ru_RU.json
 +++ b/apps/desktop/installer/locales/ru_RU.json
 @@ -12,16 +12,16 @@
@@ -180,7 +180,7 @@ index 20345ea37ce..4c8bbdac232 100644
      "INSTALLER_DISK_SPACE": "Недостаточно свободного места на диске. Выберите другое место.",
      "INSTALLER_PER_USER": "Этот установщик поддерживает только текущего пользователя. Сначала удалите существующую установку для всех пользователей.",
 diff --git a/apps/desktop/installer/locales/zh_CN.json b/apps/desktop/installer/locales/zh_CN.json
-index 7951f343404..52461c5199a 100644
+index 7951f34340456b1db1b93060ea3bcf40852e24af..52461c5199a2fdc1bd3ef4859b1ca8957da460d0 100644
 --- a/apps/desktop/installer/locales/zh_CN.json
 +++ b/apps/desktop/installer/locales/zh_CN.json
 @@ -12,16 +12,16 @@
@@ -204,7 +204,7 @@ index 7951f343404..52461c5199a 100644
      "INSTALLER_DISK_SPACE": "此磁盘的可用空间不足，请选择其他位置。",
      "INSTALLER_PER_USER": "此安装程序仅支持当前用户。请先卸载已有的所有用户安装版本。",
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index affa86692fa..6b6046c7fb1 100644
+index affa86692fae297b6441223d91c49546ded1a1ad..6b6046c7fb18fd879b754129d487e440de99c35b 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
 @@ -1,6 +1,6 @@
@@ -216,7 +216,7 @@ index affa86692fa..6b6046c7fb1 100644
    "private": true,
    "license": "MIT",
 diff --git a/apps/desktop/renderer/assets/welcome-brand.svg b/apps/desktop/renderer/assets/welcome-brand.svg
-index 67c917d0bc6..f6e9ef9aca5 100644
+index 67c917d0bc664fe7d1b0cb30c4f2712d87587daf..f6e9ef9aca515f83b402c86237d2a6719637c563 100644
 --- a/apps/desktop/renderer/assets/welcome-brand.svg
 +++ b/apps/desktop/renderer/assets/welcome-brand.svg
 @@ -1,44 +1,19 @@
@@ -280,7 +280,7 @@ index 67c917d0bc6..f6e9ef9aca5 100644
 +<text class="wordmark" x="205" y="21">AI Shell</text>
  </svg>
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 7008ac747f7..dec95133035 100644
+index 7008ac747f7bee716e41143995e0fe6056866a6e..dec951330351f796331e3f4e6113e9164766a26c 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -111,7 +111,7 @@ export function createElectronBuilderConfig(
@@ -302,7 +302,7 @@ index 7008ac747f7..dec95133035 100644
      copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 88d772fc7e4..7715ee75c56 100644
+index 88d772fc7e464d62673e217f9948192f8c407c22..7715ee75c56e84bcf88b5b5d099947f131ccce08 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
 @@ -16,11 +16,11 @@ const linux = target === 'linux-x64' || target === 'linux-arm64'
@@ -321,7 +321,7 @@ index 88d772fc7e4..7715ee75c56 100644
    resolveDesktopPackageTarget(target))
  if (windows && !values.unsigned) await verifyWindowsCode(application)
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 3e2db64e249..4ea5b94fb8f 100644
+index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c2dc39554 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
 @@ -31,19 +31,19 @@ export const en = {

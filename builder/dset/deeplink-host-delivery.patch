@@ -1,6 +1,6 @@
 diff --git a/apps/desktop-host/src/deep-links.ts b/apps/desktop-host/src/deep-links.ts
 new file mode 100644
-index 00000000000..c1eb7181f1a
+index 0000000000000000000000000000000000000000..c1eb7181f1a0f8a6e7e4d34ef6bdea1b8986cf27
 --- /dev/null
 +++ b/apps/desktop-host/src/deep-links.ts
 @@ -0,0 +1,86 @@
@@ -91,7 +91,7 @@ index 00000000000..c1eb7181f1a
 +  return `family=${family}`
 +}
 diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
-index 966e51a3641..b166824bc69 100644
+index 966e51a364149c0a00fe33d124aa7f17c88e16d3..b166824bc69cfac35502b50fae7bed296d048411 100644
 --- a/apps/desktop-host/src/index.ts
 +++ b/apps/desktop-host/src/index.ts
 @@ -15,6 +15,7 @@ import { installDesktopUpdateTaskControl } from './update-tasks.ts'
@@ -140,7 +140,7 @@ index 966e51a3641..b166824bc69 100644
    })
 diff --git a/apps/desktop-host/tests/deep-links.spec.ts b/apps/desktop-host/tests/deep-links.spec.ts
 new file mode 100644
-index 00000000000..0b8fd173454
+index 0000000000000000000000000000000000000000..0b8fd173454102a6b40e7c0e43a0731b25411743
 --- /dev/null
 +++ b/apps/desktop-host/tests/deep-links.spec.ts
 @@ -0,0 +1,90 @@
@@ -235,7 +235,7 @@ index 00000000000..0b8fd173454
 +  })
 +})
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 5882dabb0dc..afbe41ec3f8 100644
+index 5882dabb0dcca17df88dc91cfdaca740a7dc4582..afbe41ec3f89aafae72553165fb7a36fa41a2d8b 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -111,7 +111,14 @@ export function createElectronBuilderConfig(
@@ -256,7 +256,7 @@ index 5882dabb0dc..afbe41ec3f8 100644
        dshDesktopUpdateChannel: update?.channel ?? 'nightly',
 diff --git a/apps/desktop/src/aishell-deeplink.ts b/apps/desktop/src/aishell-deeplink.ts
 new file mode 100644
-index 00000000000..7dd0cfdcda6
+index 0000000000000000000000000000000000000000..7dd0cfdcda6dcc2cf8324719dd8715f03c5d3995
 --- /dev/null
 +++ b/apps/desktop/src/aishell-deeplink.ts
 @@ -0,0 +1,226 @@
@@ -487,7 +487,7 @@ index 00000000000..7dd0cfdcda6
 +  }
 +}
 diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
-index 0dc5afaa389..661143b1e5a 100644
+index 0dc5afaa38937abbc99c374fa382234f830e9c49..661143b1e5affc3953195062cf208494e29d162a 100644
 --- a/apps/desktop/src/host-process.ts
 +++ b/apps/desktop/src/host-process.ts
 @@ -296,6 +296,22 @@ export class DesktopHostProcess {
@@ -514,7 +514,7 @@ index 0dc5afaa389..661143b1e5a 100644
     * @param address - Session-scoped file reference.
     * @param signal - preparation cancellation.
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index bb7f9c24e21..791f9cc9115 100644
+index bb7f9c24e2122d50c35864f67f36ed4e6627be53..791f9cc911522455a90049af85d25e5261175fa2 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -43,6 +43,9 @@ import { readDeviceInfo } from './device-info.ts'
@@ -749,7 +749,7 @@ index bb7f9c24e21..791f9cc9115 100644
  if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
    const message = error instanceof Error ? error.message : String(error)
 diff --git a/apps/desktop/src/single-instance.ts b/apps/desktop/src/single-instance.ts
-index 7911b46c5bc..20fc76e0215 100644
+index 7911b46c5bca48d18c695a0952a41f092442c6b8..20fc76e0215da38490353205f2476051b7b40fd3 100644
 --- a/apps/desktop/src/single-instance.ts
 +++ b/apps/desktop/src/single-instance.ts
 @@ -3,24 +3,38 @@
@@ -798,7 +798,7 @@ index 7911b46c5bc..20fc76e0215 100644
  }
 diff --git a/apps/desktop/tests/aishell-deeplink.spec.ts b/apps/desktop/tests/aishell-deeplink.spec.ts
 new file mode 100644
-index 00000000000..a6e2158ab28
+index 0000000000000000000000000000000000000000..a6e2158ab28b013765f62c6dc150d0b9404cdb3b
 --- /dev/null
 +++ b/apps/desktop/tests/aishell-deeplink.spec.ts
 @@ -0,0 +1,309 @@
@@ -1112,7 +1112,7 @@ index 00000000000..a6e2158ab28
 +  })
 +})
 diff --git a/apps/desktop/tests/single-instance.spec.ts b/apps/desktop/tests/single-instance.spec.ts
-index 220f0d5a30e..7cb24a03100 100644
+index 220f0d5a30e5f362f6f936d079820326d79f491f..7cb24a03100bbb320919a31fee6a680e68c27f3b 100644
 --- a/apps/desktop/tests/single-instance.spec.ts
 +++ b/apps/desktop/tests/single-instance.spec.ts
 @@ -2,31 +2,41 @@ import { describe, expect, it, vi } from 'vitest'

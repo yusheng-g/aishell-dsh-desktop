@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index afbe41ec3f8..22ab8831299 100644
+index afbe41ec3f89aafae72553165fb7a36fa41a2d8b..22ab8831299acf61deb294f944f77126a139cb4c 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -1,10 +1,10 @@
@@ -38,7 +38,7 @@ index afbe41ec3f8..22ab8831299 100644
        const resourcesDir = context.packager.getResourcesDir(context.appOutDir)
        if (resolvedPlatform === 'darwin' && update !== undefined) {
 diff --git a/apps/desktop/scripts/verify-runtime-archive.ts b/apps/desktop/scripts/verify-runtime-archive.ts
-index 9ee06a49edb..2d1a905bdb5 100644
+index 9ee06a49edb0e2ed4aadb3431dd9dd46aa41ba1d..2d1a905bdb5c9a37f456a80f1a6054ad77d15b54 100644
 --- a/apps/desktop/scripts/verify-runtime-archive.ts
 +++ b/apps/desktop/scripts/verify-runtime-archive.ts
 @@ -13,8 +13,28 @@ import type { DesktopRuntimeDescriptor, DesktopRuntimeFile } from '../src/runtim

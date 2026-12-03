@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 4996517e9d9..aee770113a8 100644
+index 4996517e9d9a55db9ae4f5fd54f7f33adee2fdf7..aee770113a8e198a9f226b033c758501bbaf2f55 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -6,7 +6,9 @@ import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-
@@ -53,7 +53,7 @@ index 4996517e9d9..aee770113a8 100644
        assertDesktopSender(event, ['app'])
        if (mainWindow === undefined || event.sender !== mainWindow.webContents
 diff --git a/apps/desktop/src/preload-windows.ts b/apps/desktop/src/preload-windows.ts
-index 5b9ed75661c..e163c04eb4b 100644
+index 5b9ed75661ccc406c1530ed746cd41ade9e27e5b..e163c04eb4b617b3dd9c2870a38a00a3b3bd3054 100644
 --- a/apps/desktop/src/preload-windows.ts
 +++ b/apps/desktop/src/preload-windows.ts
 @@ -1,12 +1,12 @@
@@ -73,7 +73,7 @@ index 5b9ed75661c..e163c04eb4b 100644
      const root = document.documentElement
      root.dataset.windowsTitlebar = ''
 diff --git a/apps/desktop/src/windows-layout.ts b/apps/desktop/src/windows-layout.ts
-index 0ba4ad5c7e4..f46dbfd23f8 100644
+index 0ba4ad5c7e49d91be0bd51e56e047e94e73b3e92..f46dbfd23f854421ff78afd866f0c7416ef8b429 100644
 --- a/apps/desktop/src/windows-layout.ts
 +++ b/apps/desktop/src/windows-layout.ts
 @@ -1,4 +1,16 @@
@@ -96,7 +96,7 @@ index 0ba4ad5c7e4..f46dbfd23f8 100644
 +  return process.platform === 'win32' || process.platform === 'linux'
 +}
 diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/tests/preload-windows.client.spec.ts
-index e59b7ebbeb8..fa413560eea 100644
+index e59b7ebbeb877227dfdbe2aace7652ad697de469..fa413560eea255deaaaee49978dcdd1e1e4523b6 100644
 --- a/apps/desktop/tests/preload-windows.client.spec.ts
 +++ b/apps/desktop/tests/preload-windows.client.spec.ts
 @@ -17,13 +17,25 @@ afterEach(() => {
@@ -128,7 +128,7 @@ index e59b7ebbeb8..fa413560eea 100644
    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
    vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 34fd91509ee..c2b3dc3bb49 100644
+index 34fd91509ee8d53eb28da9e78193cbe8c0cdbe43..c2b3dc3bb496189335b6763f45cb8e1a9eb2d9b4 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -1165,17 +1165,16 @@ describe('desktop main startup', () => {
