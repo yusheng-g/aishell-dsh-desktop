@@ -60,6 +60,12 @@ the file count does not move; the stamp grew to 21 lines), re-measured
 on the rc.5 keep worktree with `git add -N` after the 21/21 idempotent
 replay and the export.sh full-chain byte-compare (fresh tag worktree,
 21/21 applied, byte-identical to the keep worktree on every patch file).
+`export.sh` carries two modes: the default/`--all` chain normalization
+(per-patch snapshots, later patches cannot leak into an earlier patch)
+and `--absorb <patch>`, which folds worktree edits into one patch; a file
+also edited by a later patch keeps its stored hunk instead of absorbing
+an edit whose diff would not apply at this chain position. Both modes end
+at the same full-chain byte compare.
 Then the D15 rev17 round (2026-11-23, the Windows 下载更新 dead-click fix):
 D15's win32 handoff now drains only admitted writes and caps the drain at
 `DESKTOP_UPDATE_DRAIN_DEADLINE_MS` (5 s) so the deeplink package's permanent
