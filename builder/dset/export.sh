@@ -87,15 +87,16 @@ trap cleanup EXIT
 
 git -C "$BASE_REPO" worktree add --detach "$CH" "$TAG" >/dev/null
 
-reset_prefix() {  # apply the already re-cut patches before <target>
-  local target=$1 q
+reset_prefix() {  # apply the already re-cut patches before <target>; optional "add" stages them
+  local target=$1 stage=${2:-}
   git -C "$CH" checkout -f -q "$TAG"
   git -C "$CH" clean -fdq
   for q in $CHAIN; do
     [ "$q" = "$target" ] && break
     git -C "$CH" apply "$HERE/$q.patch"
   done
-  git -C "$CH" add -A
+  [ "$stage" = "add" ] && git -C "$CH" add -A
+  return 0
 }
 
 write_patch() {  # <patch> <diff-file>
@@ -110,7 +111,7 @@ write_patch() {  # <patch> <diff-file>
 
 if [ "$ABSORB" = 0 ]; then
   for PATCH in $(expand_cut "$TARGET_PATCH"); do
-    reset_prefix "$PATCH"
+    reset_prefix "$PATCH" add
     BEFORE="$(git -C "$CH" write-tree)"
     git -C "$CH" apply "$HERE/$PATCH.patch"
     git -C "$CH" add -A
@@ -125,32 +126,31 @@ if [ "$ABSORB" = 0 ]; then
 else
   PATCH="$TARGET_PATCH"
   FILES="$(files_of "$PATCH")"
-  SKIP_FILES=""
-  for f in $FILES; do
-    later="$(later_patches_with "$PATCH" "$f")"
-    reset_prefix "$PATCH"
-    if [ -n "$later" ]; then
-      echo "WARNING: --absorb $PATCH keeps the stored hunk for $f: a later patch edits it, so an absorb diff based on the later state would no longer apply at this chain position. Worktree edits in $f are NOT absorbed." >&2
-      SKIP_FILES="$SKIP_FILES $f"
-      continue
-    fi
-    if [ -f "$CH/$f" ]; then cp "$CH/$f" "$SCRATCH/base_$(echo "$f" | tr '/' '_')"; else : > "$SCRATCH/missing_$(echo "$f" | tr '/' '_')"; fi
-  done
-
-  skipped() { case " $SKIP_FILES " in *" $1 "*) return 0 ;; esac; return 1; }
-
-  reset_prefix "$PATCH"
-  for f in $FILES; do
-    skipped "$f" && continue
-    b="$SCRATCH/base_$(echo "$f" | tr '/' '_')"
-    if [ -f "$b" ]; then cp "$b" "$CH/$f"; else rm -f "$CH/$f"; fi
-  done
-  git -C "$CH" add -A
+  reset_prefix "$PATCH" add
   TREE_BASE="$(git -C "$CH" write-tree)"
 
   for f in $FILES; do
-    skipped "$f" && continue
+    reset_prefix "$PATCH"
     if [ -f "$KEEP/$f" ]; then cp "$KEEP/$f" "$CH/$f"; else rm -f "$CH/$f"; fi
+    git -C "$CH" reset -q
+    later="$(later_patches_with "$PATCH" "$f")"
+    # Strip the later patches in REVERSE chain order: each one's post-image is the
+    # state the next-later patch already produced, so the last patch must go first.
+    for j in $(echo $later | awk '{for(i=NF;i>=1;i--) print $i}'); do
+      if ! git -C "$CH" apply -R --include="$f" "$HERE/$j.patch" 2>>"$SCRATCH/absorb.err"; then
+        echo "ERROR: --absorb $PATCH cannot strip $j.patch from $f: the worktree edit touches a hunk owned by that later patch (adjacent or overlapping context). Refusing to ship a contaminated patch." >&2
+        tail -6 "$SCRATCH/absorb.err" >&2 || true
+        exit 1
+      fi
+    done
+    key=$(echo "$f" | tr '/' '_')
+    if [ -f "$CH/$f" ]; then cp "$CH/$f" "$SCRATCH/post_$key"; else : > "$SCRATCH/postgone_$key"; fi
+  done
+
+  reset_prefix "$PATCH"
+  for f in $FILES; do
+    key=$(echo "$f" | tr '/' '_')
+    if [ -f "$SCRATCH/post_$key" ]; then cp "$SCRATCH/post_$key" "$CH/$f"; else rm -f "$CH/$f"; fi
   done
   git -C "$CH" add -A
   TREE_END="$(git -C "$CH" write-tree)"
@@ -158,11 +158,7 @@ else
   OUT="$SCRATCH/out.patch"
   : > "$OUT"
   for f in $FILES; do
-    if skipped "$f"; then
-      awk -v f="$f" 'BEGIN{a="a/" f} /^diff --git /{p=($3==a)} p{print}' "$HERE/$PATCH.patch" >> "$OUT"
-    else
-      git -C "$CH" -c core.abbrev=40 diff --no-ext-diff "$TREE_BASE" "$TREE_END" -- "$f" >> "$OUT"
-    fi
+    git -C "$CH" -c core.abbrev=40 diff --no-ext-diff "$TREE_BASE" "$TREE_END" -- "$f" >> "$OUT"
   done
   write_patch "$PATCH" "$OUT"
 fi
