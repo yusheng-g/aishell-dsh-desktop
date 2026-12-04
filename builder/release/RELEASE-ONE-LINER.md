@@ -90,6 +90,20 @@ bash builder/release/refresh-feeds.sh <VERSION>
 # d) verify from the public URL: latest feed's this-target sha ==
 #    sidecar == this build's sha; latest AND every historical dir
 #    advertise <VERSION>.
+# e) DOMAIN FEED AUDIT — two run points, both mandatory (born from two
+#    live incidents: the sweep dropped the release dir's mac/win entries;
+#    win/mac artifacts rode previous-release bytes with self-consistent
+#    feeds — only the cross-version view exposes that):
+#    e1) PRE-SWEEP, BEFORE step c (old feeds still live — the
+#        stale-artifact check only has data here):
+bash builder/release/audit-feeds.sh <VERSION> --pre-sweep
+#    e2) POST-SWEEP, after step c (domain-wide BAD check — every entry's
+#        sha equals the sidecar of the dir it resolves to):
+bash builder/release/audit-feeds.sh <VERSION>
+#    Any BAD/STALE line: fix before calling the release done (merge
+#    missing entries from the dir's own sidecars; a STALE entry means
+#    that platform's artifact was never rebuilt — flag it to the owning
+#    machine, never overwrite another platform's sha).
 ```
 
 ## Other targets (run ON that machine — no cross-compilation, ever)
