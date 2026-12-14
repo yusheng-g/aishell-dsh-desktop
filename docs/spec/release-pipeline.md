@@ -1,9 +1,9 @@
 # Release Pipeline (release.sh) — Code-Spec
 
-> The unified release entry point: `builder/release/release.sh`, five
-> subcommands wrapping the existing chain (cli.mjs / verify.sh /
-> refresh-feeds.sh / hcloud obs / curl). Wrap-only law: the script CALLS
-> those tools, never modifies them. Operations walkthrough for humans:
+> The unified release entry point: `builder/release/release.sh` — the
+> `check` / `build` / `battery` / `all` subcommands wrapping the existing
+> chain (cli.mjs / verify.sh). Wrap-only law: the script CALLS those
+> tools, never modifies them. Operations walkthrough for humans:
 > [docs/release-runbook.md](../../../docs/release-runbook.md) — this spec
 > is the executable contract for anyone extending or auditing the script.
 
@@ -24,14 +24,21 @@
 bash builder/release/release.sh <subcommand> [flags]
 
 check              no version argument
-build <V>          [--target X] [--fast|--full] [--force]
-battery <V>        [--target X]
-publish <V>        [--target X] [--yes]
-all <V>            [--target X] [--skip-battery] [--yes] [--fast] [--force]
+build <V>          [--target X] [--fast|--full] [--force] [--tag]
+battery <V>        [--target X] [--skip-upgrade-leg]
+all <V>            [--target X] [--skip-battery] [--fast] [--force]
 
---target <linux-x64|linux-arm64|win-x64>   default linux-x64
+--target <linux-x64|linux-arm64|win-x64|mac-x64|mac-arm64>   default linux-x64
 -h | --help                                usage, exit 2
 ```
+
+`publish <V>` was REMOVED 2026-11-11 (owner decision): a green-battery
+session ran it as a staging step and it flipped `latest/` before the
+hand test — the formal release is the manual four steps in
+[builder/release/RELEASE-ONE-LINER.md](../../../builder/release/RELEASE-ONE-LINER.md),
+on the owner's 传latest word alone; the version-dir staging is plain
+`hcloud obs cp`. Passing `publish` as a subcommand exits 2 with that
+message (release.sh usage block names it).
 
 Exit codes: `0` green / manual-mode print; `1` guarded failure (red gate,
 bad precondition); `2` usage error (unknown flag, unknown subcommand,
@@ -58,18 +65,16 @@ release law; changing one is a release decision, not a refactor):
   `--update` validates (`<root>/pkg/latest/update.json`).
 - tarball inner dir is ALWAYS `linux-unpacked/` (cli.mjs renameArtifact
   normalizes arm64's `linux-arm64-unpacked` — install.sh contract).
-- `--yes` (non-interactive) or typing the exact version on a TTY are the
-  only two legitimate publish approvals; non-TTY without `--yes` refuses.
 - `--fast` = `--resume-post` = operator's ASSERTION that asar-compiled
   content is unchanged (the script cannot detect this; full chain is the
   default). `--force` wipes an existing `builder/out/<V>/` for rebuilds.
 - **Own-target law** (owner decision 2026-10-20, the alpha.34 arm64
-  incident): a publish uploads ONLY its own target's tar + sidecar plus
-  the (merged) feed to `<V>/` and `latest/` — never another platform's
+  incident): an upload puts ONLY its own target's tar + sidecar plus the
+  (merged) feed onto `<V>/` and `latest/` — never another platform's
   artifact files. The merged feed keeps the channel coherent across
   arches; "helpfully" re-uploading a file the machine did not build is
   how latest/ ended up advertising the new x64 sha over the old x64
-  bytes (the arm64 publisher merged the feed, was interrupted before
+  bytes (the arm64 uploader merged the feed, was interrupted before
   uploading the x64 tar it did not own). Publish your own build; leave
   every other file you did not build alone.
 - **Plugins team-line pre-build sync** (owner decision 2026-10-21, the
@@ -103,21 +108,15 @@ release law; changing one is a release decision, not a refactor):
   "latest stays untouched" freezes versioned ARTIFACTS, never the
   entry-point scripts. If you ever find an installer script under a
   version dir, delete it — the root copy is the only legitimate one.
-  ENFORCEMENT (owner decision, same day): `build` and `publish` each
-  run the full check gate before doing any work — the guard runs
-  because the entry points refuse to proceed without it, not because
-  anyone remembers to. Verified by red-item simulation (stale root
-  install.sh -> publish stops, nothing uploaded).
-  EXECUTOR (2026-10-30): publish now runs an installer root-sync BEFORE
-  its check gate — bucket-root install.sh/uninstall.sh are compared
-  against `builder/install/` and the repo version uploaded to the ROOT
-  on any difference, then re-pulled from the public URL and
-  byte-verified; a failed sync fails the publish before the feed flip.
-  The stopped-line guard remains (check item 11), but it now guards a
-  sync FAILURE, not operator memory — a red item 11 at publish time
-  means the sync could not run or could not verify. Ordering law: the
-  sync must precede the check gate; after it, check-11's freshness
-  verdict deadlocks the very upload that would green it.
+  ENFORCEMENT (owner decision, same day): `build` runs the full check
+  gate before doing any work — the guard runs because the entry point
+  refuses to proceed without it, not because anyone remembers to.
+  Verified by red-item simulation (stale root install.sh -> stopped,
+  nothing uploaded). With publish removed, the installer root-sync that
+  publish used to perform rides the manual staging upload steps
+  (RELEASE-ONE-LINER.md) — a red check item 11 during staging means the
+  sync could not run or could not be verified; investigate, it is no
+  longer "someone forgot to upload".
 
 ## 4. Validation & Error Matrix
 
@@ -126,22 +125,22 @@ release law; changing one is a release decision, not a refactor):
 | proxy var lower/upper case disagree, or `all_proxy` endpoint dead | check FAIL naming the exact variable/endpoint |
 | `ELECTRON_RUN_AS_NODE` set | check FAIL (kills packaged Electron) |
 | mirror unreachable | WARN (warm cache may carry the build) |
-| `hcloud obs ls obs://aishell/pkg/` fails | check FAIL (publish-critical) |
+| `hcloud obs ls obs://aishell/pkg/` fails | check FAIL (release-side; WARN in build scope) |
 | public channel `$OBS_PUBLIC/latest/update.json` not HTTP 200 (check 4b) | check FAIL — stale-repo guard: unsynced machine fails BEFORE building (channel migration 2026-10-19) |
 | worktree HEAD ≠ pinned tag / no D-set diff | check FAIL; file-count vs MANIFEST mismatch → WARN |
-| version not semver-shaped | build/publish/battery exit 1 |
+| version not semver-shaped | build/battery exit 1 |
 | `builder/out/<V>/` already carries the artifact | build refuses without `--force` |
 | spot a/b/c/d any red (version stamp, asar base version, `dshMandatoryUpdatePolicy` present, update module missing, sidecar mismatch) | build aborts after a "successful" cli.mjs run — log success ≠ artifact correct |
-| OBS version dir carries a feed with targets absent locally | publish refuses (dual-arch stranding guard, arm64 guide §9) |
-| local sidecar ≠ feed sha ≠ recomputed bytes | publish refuses BEFORE any upload |
-| any single `hcloud obs cp` fails | publish aborts, counts failures loudly (no silent half-upload) |
-| pull-back HTTP ≠ 200 / size mismatch / gzip magic wrong / three-way sha mismatch | publish FAIL for that dir |
-| `refresh-feeds.sh` non-zero | publish FAIL (feed sweep incomplete) |
+| OBS version dir carries a feed with targets absent locally | the staging upload must not blind-copy over it (dual-arch stranding guard, arm64 guide §9) |
+| local sidecar ≠ feed sha ≠ recomputed bytes | the upload is not allowed BEFORE this is fixed |
+| any single `hcloud obs cp` fails | abort the manual staging steps, count failures loudly (no silent half-upload) |
+| pull-back HTTP ≠ 200 / size mismatch / gzip magic wrong / three-way sha mismatch | the staging step is not done for that dir until the pull-back matches |
+| `refresh-feeds.sh` non-zero | the release flip is incomplete — rerun it (idempotent) |
 | plugins repo missing / no `team` remote / `git fetch team` fails / local main behind team/main / any `in/` plugin tgz version ≠ team/main's declaration | check item 10 FAIL — NEVER build on a stale plugins checkout (the 0.0.6 incident); merge `--ff-only team/main` and re-pin per PAYLOAD-IN.md, then re-check |
 | tag `v<V>` missing, or points at a commit ≠ the build HEAD | build FAIL at entry — tag first (or pass `--tag`); checkout the tagged commit or re-tag (release-tag law) |
-| any OTHER target in the merged feed has no `latest/` sidecar, or its sidecar sha ≠ the feed entry's sha | publish FAIL (cross-target gate) — the channel advertises bytes it does not carry; fix by uploading that target's artifact from the machine that built it (the alpha.34 arm64 incident class) |
-| a second arch blind-copies its single-platform update.json over the VERSION DIR's existing multi-platform feed | channel coherence incident (the alpha.38 win incident, 2026-10-22: three platforms wiped from the version dir's feed until manual restore) — the version-dir upload must MERGE (pull remote feed, swap this target's entry, keep the others) exactly like latest/; publish's dual-arch merge does this, but any manual/`ps1` upload path must implement it too |
-| battery/publish for win-x64 | exit 1 (M1.5 pending, Windows release unscheduled) |
+| any OTHER target in the merged feed has no `latest/` sidecar, or its sidecar sha ≠ the feed entry's sha | the latest flip is not done — the channel advertises bytes it does not carry; fix by uploading that target's artifact from the machine that built it (the alpha.34 arm64 incident class) |
+| a second arch blind-copies its single-platform update.json over the VERSION DIR's existing multi-platform feed | channel coherence incident (the alpha.38 win incident, 2026-10-22: three platforms wiped from the version dir's feed until manual restore) — the version-dir upload must MERGE (pull remote feed, swap this target's entry, keep the others) exactly like latest/; any manual/`ps1` upload path must implement it too |
+| battery for win-x64 | exit 1 (M1.5 pending, Windows release unscheduled) |
 | arm64 build/battery on x64 host | manual-mode print (build) / exit 1 (battery) — no cross-compilation, verify.sh's update scenario is x64-only today |
 | `xvfb-run` missing on a linux target | check item 7 FAIL — the battery must never draw real windows on the host GPU (WSLg black-screen class); battery is wrapped `xvfb-run -a` for BOTH linux targets since 2026-10-18 |
 | `python3 -c 'import Xlib'` fails on a linux target | check item 7 FAIL — V-close leg's hard dependency; missing surfaces only mid-battery with the update scenario skipped entirely (verify.sh exits at its close section), so it is gated in check instead (2026-10-18 cold-session drill finding) |
@@ -152,12 +151,12 @@ release law; changing one is a release decision, not a refactor):
 ## 5. Good/Base/Bad Cases
 
 - **Good**: `all 0.0.1-alpha.28` on a clean x64 shell → check green →
-  full build → spot checks green → battery 45/45 → interactive
-  version-typing → six uploads with per-cp exit checks → two-dir
-  pull-back three-way MATCH → feed sweep all-green.
+  full build → spot checks green → battery 45/45 → the manual staging
+  uploads with per-cp exit checks → two-dir pull-back three-way MATCH →
+  feed sweep all-green (RELEASE-ONE-LINER.md steps).
 - **Base**: `check --target linux-arm64` on x64 without
   `AISHELL_ARM64_HOST` → runs everything else, WARN on the remote probe.
-- **Bad**: `publish <V>` from `/tmp` with relative-path assumptions →
+- **Bad**: running the release from `/tmp` with relative-path assumptions →
   the script anchors everything at `$DIST_REPO` (absolute paths; the
   refresh-feeds call is `(cd "$DIST_REPO" && …)` because that script
   resolves its feed input CWD-relative — live-proven 2026-10-18).
@@ -168,8 +167,11 @@ Manual gate matrix (no CI in this task's scope — non-goal C1):
 - `bash -n` after every edit.
 - Dirty-env traps: mixed-case proxies, dead `all_proxy`,
   `ELECTRON_RUN_AS_NODE=1` → FAIL naming the item, exit 1.
-- Guards: same-version rebuild refusal, non-TTY publish refusal (zero
-  uploads), missing-version battery refusal, win-x64 battery/publish exit 1.
+- Guards: same-version rebuild refusal, non-TTY staging refusal (the
+  approval gate lives in the manual steps' instructions; zero
+  uploads without it), missing-version battery refusal, win-x64
+  battery exit 1, `publish` subcommand rejection with the removal
+  message.
 - Spot checks against a REAL artifact (a/b/c/d) — never a fixture.
 - Battery: verify.sh 45/45 incl. the update scenario (x64 only), under
   `xvfb-run -a` (virtual display — the V-close WM_DELETE_WINDOW delivery
@@ -202,7 +204,7 @@ grep -aqF aishell-update "$spot/main.js" && tar member check
 sha256sum "$tar" == sidecar first field
 ```
 
-### Wrong — publish then discover the feed is inconsistent
+### Wrong — upload then discover the feed is inconsistent
 ```bash
 hcloud obs cp ... # upload first, check local coherence later
 ```

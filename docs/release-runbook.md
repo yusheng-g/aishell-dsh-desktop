@@ -1,4 +1,4 @@
-# Release runbook — one entry point, five subcommands
+# Release runbook — one entry point, four subcommands
 
 > Audience: any session or teammate driving an AI Shell release from this
 > repo. This page is the ONLY document you need to read before releasing;
@@ -12,7 +12,7 @@
 bash builder/release/release.sh all 0.0.1-alpha.27
 ```
 
-Runs the whole line and stops at the first red step:
+Runs the scripted lane and stops at the first red step:
 
 1. `check` — environment self-check (the recorded field traps as gates)
 2. `build` — full official chain → `builder/out/<V>/` (~45 min cold /
@@ -20,17 +20,19 @@ Runs the whole line and stops at the first red step:
 3. `battery` — full verify suite incl. the update scenario vs a local
    OBS-shaped stand-in (~3 min warm / ~25 min cold-ish; see the battery
    section — it rides a virtual display, no host windows)
-4. `publish` — upload to OBS (version dir + latest), public pull-back
-   three-way sha check, then the feed sweep
 
-Every step prints its verdict; a failure prints `STOPPED AT <step>`.
-Pure version-bump release (see "skipping the battery" below):
+The scripted lane ENDS at the green battery. Everything after it — the
+version-dir staging uploads, the release tag push, and on the owner's
+"传latest" word the latest flip + feed sweep — is the manual owner-only
+sequence in [builder/release/RELEASE-ONE-LINER.md](../builder/release/RELEASE-ONE-LINER.md).
+Every scripted step prints its verdict; a failure prints `STOPPED AT
+<step>`. Pure version-bump release (see "skipping the battery" below):
 
 ```bash
-bash builder/release/release.sh all 0.0.1-alpha.27 --skip-battery --fast --yes
+bash builder/release/release.sh all 0.0.1-alpha.27 --skip-battery --fast
 ```
 
-## The five commands
+## The four commands
 
 ### `check [--target X]`
 
@@ -43,7 +45,7 @@ deliberately). Gated items, in order:
 | 1 | proxy six-variable sweep — FAIL only on upper/lower case disagreement or a dead `all_proxy` endpoint; consistently-set proxies are noted, not failed | FAIL on disagreement / dead endpoint |
 | 2 | `ELECTRON_RUN_AS_NODE` unset (kills the packaged Electron) | FAIL |
 | 3 | electron mirror (`ELECTRON_MIRROR`, default npmmirror) + huaweicloud node mirror reachability | WARN (warm cache may carry the build) |
-| 4 | `hcloud obs ls obs://aishell/pkg/` works (publish path) | FAIL |
+| 4 | `hcloud obs ls obs://aishell/pkg/` works (release/staging path) | FAIL |
 | 4b | public channel live: `$OBS_PUBLIC/latest/update.json` answers HTTP 200 (stale-repo guard — unsynced machine fails before building) | FAIL |
 | 5 | base worktree at the keep path, HEAD == `dsh-v0.2.1-alpha.1`, D-set diff present; file-count vs MANIFEST.md audit line | FAIL on missing/tag mismatch; WARN on count mismatch |
 | 6 | payload pins (`builder/payload/in/*.tgz` + out manifest) | WARN (build regenerates) |
@@ -97,7 +99,7 @@ matching 动词. Never mix dev commit jargon (feat:/fix:) into user copy.
 Bullet ORDER (owner-reviewed 2026-10-23): bullets are ordered by class
 — Added first, then Fixed, Improved, Changed, Removed — same-class items
 adjacent, most user-relevant first within a class. The mechanism accepts
-any order (each surface renders the block verbatim; publish merges whole
+any order (each surface renders the block verbatim; the feed merge keeps whole
 blocks, never mixes per-bullet), so the deterministic layout is a
 drafting convention, not a runtime rule: git-log order is commit
 chronology, not user relevance — reorder when drafting.
@@ -109,7 +111,7 @@ does the user perceive DIFFERENTLY from the previous one? Ships in the
 package (asar application behavior, upgrade-chain experience, bundled
 plugin content, package metadata) → in. Repo-internal tooling —
 builder/ build/release/battery/check work, docs for this repo's own
-process — → out, however substantial. "The publish gate stopped wiping
+process — → out, however substantial. "The gate stopped wiping
 other platforms' feed entries" is real engineering but zero user-perceived
 change; it belongs in git history, not in the dialog. Placeholder lines
 ("Removed: nothing this cycle") are forbidden — the five classes are a
@@ -144,7 +146,7 @@ deleting it removes the field.
 Coverage audit (the alpha.39 lesson, gate added 2026-10-26): the
 changelog is drafted from the git log at draft time, and later fixes can
 keep landing for hours after — alpha.39 shipped 62 commits on a 3-line
-changelog. The check gate (item 9b, fed the version by build/publish)
+changelog. The check gate (item 9b, fed the version by build)
 now counts fix/feat commits since the last tag against the md's bullet
 count; a gap over 6 WARNs (never fails — same philosophy as the
 missing-md path: an emergency release is never blocked by copywriting).
@@ -244,43 +246,57 @@ they are the post-mortem evidence (same law as the kept stand-in). Expect
 is no longer needed, and `rm -rf /tmp/aishell-release-battery` after a RED
 post-mortem.
 
-### `publish <V> [--target X] [--yes]`
+### `publish <V>` — REMOVED (owner decision 2026-11-11)
 
-Preconditions (FAIL): `builder/out/<V>/` carries tar + sidecar +
-`update.json`; feed version == V; feed has an entry for the target.
+The subcommand no longer exists: a green-battery session ran it as a
+staging step and it flipped `latest/` before the hand test. Passing
+`publish` exits 2 with the removal message. Its former duties live on
+as the manual, owner-gated sequence in
+[builder/release/RELEASE-ONE-LINER.md](../builder/release/RELEASE-ONE-LINER.md):
 
-Approval gate — OBS upload needs explicit user instruction (standing
-team rule). Either pass `--yes`, or run without it on a terminal and type
-the exact version number when prompted. Neither → exit 1, nothing uploaded.
+- version-dir staging (three `hcloud obs cp` lines, the hand-test area)
+  and the release-tag push — build-time acts after a green battery;
+- the formal release on the owner's "传latest" word: latest/ upload
+  (own-target law), latest feed merge, historical-feed sweep
+  (`refresh-feeds.sh`), public pull-back verify, domain feed audit
+  (`audit-feeds.sh` pre-sweep and post-sweep).
 
-**Installer root-sync (automatic, 2026-10-30)**: before the check gate,
-publish compares the bucket-root `install.sh` / `uninstall.sh` against
-`builder/install/` and uploads the repo version to the ROOT whenever
-they differ (or the root copy is missing), then re-pulls from the public
-URL and byte-verifies. Byte-identical scripts skip. A failed sync upload
-or verify fails the publish before any feed flip — the one-click entry
-never outlives its fix session. This is the placement law's executor:
-install.sh is never a versioned artifact, and its upload rides the same
-publish that ships the change (the alpha.34 incident's class). A
-red check item 11 at publish time therefore means the sync could not
-run or could not verify — investigate; it is no longer "someone forgot
-to upload".
+The knowledge the old section carried (approval gate, installer
+root-sync, upload discipline, own-arch responsibility, bucket policy
+guard, multipart trap, pull-back standard, dual-arch merge) still
+applies — to those manual steps. It is restated inline in
+RELEASE-ONE-LINER.md's manual blocks and in the sections below; read
+it there before the first `hcloud` command after a green battery.
 
-Upload: `hcloud obs cp` each of tar / sidecar / feed to the version dir
-AND `latest/` (`-f -acl=public-read`; obsutil and SDK are forbidden). Every
-cp's exit code is checked individually — a half-uploaded release never
-passes silently (a real incident: a cp run under a relative path failed
-entirely with zero successes and zero loud errors).
+**Installer root-sync (2026-10-30, now a manual-steps duty)**: the
+bucket-root `install.sh` / `uninstall.sh` are compared against
+`builder/install/` and the repo version uploaded to the ROOT whenever
+they differ (or the root copy is missing), then re-pulled from the
+public URL and byte-verified; byte-identical scripts skip. A failed
+sync upload or verify stops the staging sequence before any feed flip —
+the one-click entry never outlives its fix session. This is the
+placement law's executor: install.sh is never a versioned artifact,
+and its upload rides the same session that ships the change (the
+alpha.34 incident's class). A red check item 11 therefore means the
+sync could not run or could not verify — investigate; it is no longer
+"someone forgot to upload".
+
+Upload: `hcloud obs cp` each of tar / sidecar / feed (`-f
+-acl=public-read`; obsutil and SDK are forbidden; the version-dir
+staging lines are in RELEASE-ONE-LINER.md). Every cp's exit code is
+checked individually — a half-uploaded release never passes silently
+(a real incident: a cp run under a relative path failed entirely with
+zero successes and zero loud errors).
 
 **Own-arch responsibility (owner model, 2026-10-20)**: each build machine
-publishes ONLY its own arch's three files (tar/sidecar/feed-merge) to the
+uploads ONLY its own arch's three files (tar/sidecar/feed-merge) to the
 version dir and latest — never the counterpart's files, and never on its
 behalf. The dual-arch merge already makes this safe from either side:
-whichever publish runs second absorbs the remote feed's targets and
-uploads the MERGED feed (first publisher's releasedAt kept), so each side
-writes its own bytes and the feed converges. If your counterpart arch has
-not published yet, latest simply carries a single-arch feed until they do
-(pinned-channel users of that arch are unaffected; they read their own
+whichever arch runs second absorbs the remote feed's targets and
+uploads the MERGED feed (first uploader's releasedAt kept), so each side
+writes its own bytes and the feed converges. If your counterpart arch
+has not uploaded yet, latest simply carries a single-arch feed until they
+do (pinned-channel users of that arch are unaffected; they read their own
 version dirs). Do NOT "help" by uploading the counterpart's tarball from
 another machine — the coordination cost exceeds the problem (design tried
 and reverted 2026-10-20: backfill + flags + feed variants, three layers
@@ -288,8 +304,8 @@ to answer one edge case).
 
 **Bucket policy guard (2026-10-19, after the 403-feed incident)**: the
 aishell bucket carries a Deny policy — any PutObject without
-`-acl=public-read` is rejected server-side with 403 AccessDenied. A
-publisher who forgets the flag now fails AT THE UPLOAD, loud, instead of
+`-acl=public-read` is rejected server-side with 403 AccessDenied. An
+uploader who forgets the flag fails AT THE UPLOAD, loud, instead of
 shipping an unreadable feed that surfaces as "exit 1" in a user's update
 dialog three days later. The policy lives on the bucket (not in this
 repo); view it with `hcloud obs bucketpolicy obs://aishell -method=get`.
@@ -321,18 +337,20 @@ flipped last. Idempotent by construction (fixed filenames, OBS overwrite).
 
 Dual-arch note: `latest/` and the version-dir feed are SHARED channels.
 `cli.mjs` writes a single-target feed and merges only from local disk, so
-publishing the second arch of a version from a machine that holds only that
+staging the second arch of a version from a machine that holds only that
 arch's artifact would overwrite the merged feed and strand the first arch.
-`publish` guards this: it refuses (naming the stranded targets) when the
-OBS version dir already carries a feed with targets the local feed lacks —
-follow the [arm64 guide §9](arm64-build-guide.md) merge recipe (pull the
-remote feed, absorb its targets, upload the merged feed) before retrying.
+The manual merge recipe is the guard now (the scripted guard died with
+`publish`): when the OBS version dir already carries a feed with targets
+the local feed lacks, follow the [arm64 guide §9](arm64-build-guide.md)
+merge recipe (pull the remote feed, absorb its targets, upload the merged
+feed) before uploading.
 
-### `all <V> [--target X] [--skip-battery] [--yes] [--fast] [--force]`
+### `all <V> [--target X] [--skip-battery] [--fast] [--force]`
 
-check → build → battery → publish, `[n/4]`-prefixed verdicts, `STOPPED AT
-<step>` on any red. `--yes` passes through to publish; `--fast`/`--force`
-pass through to build.
+check → build → battery, `[n/3]`-prefixed verdicts, `STOPPED AT
+<step>` on any red. The lane ends at the battery on purpose (the
+staging and the latest flip are the owner's manual steps,
+RELEASE-ONE-LINER.md). `--fast`/`--force` pass through to build.
 
 ## When the battery may be skipped
 
@@ -353,15 +371,15 @@ Rationale and incident history:
 | proxy case mismatch, dead all_proxy, mirror timeouts, cold-cache fetch deaths, `ELECTRON_RUN_AS_NODE` | [builder/BUILD-LINUX.md](../builder/BUILD-LINUX.md) — mirror prefetch recipe + proxy trap list |
 | arm64 build dies (node/libnspr/xvfb/musl/wheel variants/payload pins) | [docs/arm64-build-guide.md](arm64-build-guide.md) — environment table + closure-gap flow |
 | battery fails with no `FAIL:` line | verify.sh's own health, not the artifact (unbound variable / syntax = script; see arm64 guide §7) |
-| publish upload fails / half-uploaded | this script never passes it silently; rerun `publish` (idempotent) after fixing `hcloud` auth or the network |
+| staging upload fails / half-uploaded | every manual cp's exit is checked; fix `hcloud` auth or the network and rerun the same lines (idempotent overwrites) |
 | pinned users don't see the new version | feed sweep — `refresh-feeds.sh <V>` must have run (uniform-switch law) |
 
 ## Platforms
 
 ### linux-x64 (the default)
 
-Full automation: `all <V>` end-to-end. Build on the x64 host; battery and
-publish run there too.
+Scripted-lane automation: `all <V>` runs check → build → battery. Build on
+the x64 host; battery and the manual staging steps run there too.
 
 ### linux-arm64 (manual mode)
 
@@ -371,28 +389,29 @@ No cross-compilation — build on the native arm64 machine. On the x64 host,
 block (environment prep → plugins `pnpm install` → dset apply →
 `node builder/cli.mjs --dist V --target linux-arm64`) and exits 0. Then
 `battery` must run on the arm machine too (verify.sh executes the artifact
-binary; the x64 host refuses with exit 1). Copy `builder/out/<V>/` back to
-the x64 host and run `publish` there — or publish on the arm machine
-directly; either way, read the dual-arch note in the publish section first
-(never overwrite the other arch's feed entries). Full field walkthrough:
-[docs/arm64-build-guide.md](arm64-build-guide.md).
+binary; the x64 host refuses with exit 1). Run the manual staging steps on
+the arm machine directly, or copy `builder/out/<V>/` back to the x64 host
+and stage from there; either way, read the dual-arch note in the own-arch
+section above first (never overwrite the other arch's feed entries). Full
+field walkthrough: [docs/arm64-build-guide.md](arm64-build-guide.md).
 
 ### win-x64 (evidence-build status: M1.5 pending)
 
 The Windows chain (NSIS `.exe`, sealed artifact) has no historical green
 run yet — the evidence build is the M1.5 milestone's business. `check`
 always WARNs; `build` prints the on-machine command and exits 0;
-`battery` exits 1 (no Windows battery); `publish` exits 1 (Windows release
-unscheduled). Design: [docs/windows-build-design.md](windows-build-design.md).
+`battery` exits 1 (no Windows battery); the Windows release is unscheduled
+(there is no scripted publish at all since 2026-11-11). Design:
+[docs/windows-build-design.md](windows-build-design.md).
 
-## The publish approval gate — why it exists
+## The staging approval gate — why it exists
 
 OBS is the team's public distribution surface: every upload is
 user-visible immediately (`-acl=public-read`) and feeds drive real
 self-updaters. The standing rule (memory: obs-pack-upload-needs-explicit-
 approval) is that packaging and uploading wait for an explicit user
-instruction — a green battery means "ready to publish", never "published".
-The gate's two legitimate forms are `--yes` (explicit flag, for scripts
-and already-approved pipelines) and the interactive version-typing prompt
-(a human transcribing the exact version number cannot do it by accident).
-A non-interactive run without `--yes` refuses — there is no third form.
+instruction — a green battery means "ready to stage", never "staged",
+and `latest/` waits for the owner's "传latest" word (the historical
+`--yes` / version-typing forms belonged to the removed `publish`
+subcommand and are gone with it; the approval is now simply the owner
+issuing the manual steps).

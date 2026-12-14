@@ -93,8 +93,9 @@ preinstall 在启动时自动清旧链重装。**但发布方**(你/任何会话
 
 品牌替换是"两半一份契约",升级 agent 必须同时知道两半:
 
-- **编辑半**: `builder/cli.mjs` 的 brandRules 表(精确字符串替换,
-  hard 计数锁)+ brandInserts(锚点插入)。上游**改动**任何被替换
+- **编辑半**: `builder/brand/asar-brand-swap.mjs` 的 brandRules 表
+  (精确字符串替换,hard 计数锁)+ brandInserts(锚点插入;
+  `builder/cli.mjs` 导入并驱动它)。上游**改动**任何被替换
   字符串 → 构建红(计数双向漂移都拦)。
 - **发现半**: `builder/verify/asar-brand-audit.mjs`(全量兜底扫荡,
   白名单内置于脚本)。上游**新增**任何泄漏表面(新 UI 文案文件、
