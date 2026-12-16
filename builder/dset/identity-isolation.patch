@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 34a71336a541ef804f34a27328694f840db1aa97..0684ec837009fd01ce28640b1b1a78113b1500f5 100644
+index ca0f0dbeb26a4949030beeafb28807ff88612938..23399e825da03a95d1181818911d0153106fb0c2 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1501,10 +1501,15 @@ async function main(): Promise<void> {
+@@ -1602,10 +1602,15 @@ async function main(): Promise<void> {
      window.focus()
    }
  
@@ -20,7 +20,7 @@ index 34a71336a541ef804f34a27328694f840db1aa97..0684ec837009fd01ce28640b1b1a7811
    })
  
    app.on('activate', (_event, hasVisibleWindows) => {
-@@ -1617,6 +1622,16 @@ async function main(): Promise<void> {
+@@ -1721,6 +1726,16 @@ async function main(): Promise<void> {
    publishUpdate(updateState)
  }
  

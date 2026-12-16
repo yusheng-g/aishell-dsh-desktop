@@ -382,6 +382,150 @@ index 0000000000000000000000000000000000000000..ec5e6b64de3117cd3b1513b7e1517c47
 +    return 0
 +  }
 +}
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index 5b751fe8849f8838b65c9b773907e80303c0c6aa..19189d32982dcd661a0f3986ef02e69362b4a739 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -45,6 +45,7 @@ import { readDeviceInfo } from './device-info.ts'
+ import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
+ import type { DesktopMessages } from './locale.ts'
+ import { claimDesktopSingleInstance } from './single-instance.ts'
++import { AishellUpdateBridge, aishellPlatform } from './aishell-update-bridge.ts'
+ import { DesktopUpdateCoordinator } from './update-coordinator.ts'
+ import { prepareDesktopUpdateWindow } from './update-window.ts'
+ import { DesktopCommandManager } from './command-management.ts'
+@@ -1045,6 +1046,75 @@ async function main(): Promise<void> {
+     return state
+   }
+ 
++  // AI Shell distribution (D19 settings-update-button): the bridge drives
++  // the official web indicator from the first-party updater on Linux
++  // packaged runs. It publishes through publishUpdate (single-writer: the
++  // official coordinator stays idle — this distribution ships no
++  // app-update.yml), guards busy/once installations on the main-process
++  // side, restores the ready phase from a persisted staging, and is
++  // fail-open by construction (a bridge defect hides the button, never
++  // kills the app). Win/mac keep the D14 menu flow; dev runs stay stock.
++  let updateBridge: AishellUpdateBridge | undefined
++  if (process.platform === 'linux' && app.isPackaged
++    && existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))) {
++    try {
++      updateBridge = new AishellUpdateBridge(publishUpdate, aishellPlatform(process.resourcesPath, process.execPath),
++        true, 10 * 60_000, async (version: string) => {
++          // The official ready confirmation (official copy, official dialog):
++          // 安装并重启 is the ONLY acceptance; the cancelId is a nonexistent
++          // index, so X/Esc/replacement can never read as consent.
++          const ready = desktopUpdateReadyConfirmation(locale.messages, version, process.platform)
++          const parent = currentDialogWindow()
++          if (parent === undefined) return false
++          const result = await updateDialog.show(parent, {
++            type: 'info', title: locale.messages.updateTitle,
++            message: ready.message, detail: ready.detail,
++            buttons: [locale.messages.installAndRestart], defaultId: 1, cancelId: 1,
++          })
++          return result.response === 0
++        })
++      // Startup pass: a check immediately (fresh info for the button), then
++      // staging recovery against whatever the check learned.
++      void updateBridge.backgroundCheck().then(async () => {
++        const bridge = updateBridge
++        if (bridge === undefined) return
++        await bridge.resume((candidate) => {
++          const state = bridge.status
++          return state.phase === 'available' && state.version !== undefined
++            && compareAishellVersions(state.version, candidate) > 0
++        })
++      }).catch((error: unknown) => { console.error(error) })
++      console.info('aishell update bridge: active (10-minute cadence, startup check)')
++    } catch (error) { console.error('aishell update bridge: disabled (init failure)', error) }
++  }
++  /** Semver precedence for the resume gate; 0 when unparseable (treated as unknown → resume declines). */
++  function compareAishellVersions(a: string, b: string): number {
++    const pa = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(a)
++    const pb = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(b)
++    if (pa === null || pb === null) return 0
++    for (let i = 1; i <= 3; i++) {
++      const x = Number(pa[i]), y = Number(pb[i])
++      if (x !== y) return x < y ? -1 : 1
++    }
++    const ra = pa[4] === undefined ? [] : pa[4].split('.')
++    const rb = pb[4] === undefined ? [] : pb[4].split('.')
++    if (ra.length === 0 && rb.length === 0) return 0
++    if (ra.length === 0) return 1
++    if (rb.length === 0) return -1
++    for (let i = 0; i < Math.max(ra.length, rb.length); i++) {
++      const x = ra[i], y = rb[i]
++      if (x === undefined) return -1
++      if (y === undefined) return 1
++      if (x === y) continue
++      const xn = /^-?\d+$/.test(x), yn = /^-?\d+$/.test(y)
++      if (xn && yn) return Number(x) < Number(y) ? -1 : 1
++      if (xn) return -1
++      if (yn) return 1
++      return x < y ? -1 : 1
++    }
++    return 0
++  }
++
+   const readWelcomeState = async (): Promise<WelcomeState> => {
+     // AI Shell distribution (D3 welcome retirement, 0.2.2): the boot's
+     // welcome wire-read drags the whole desktop down when the web listener
+@@ -1366,7 +1436,10 @@ async function main(): Promise<void> {
+   })
+   ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
+     assertProductSender(event)
+-    return updatePresentation(updates.state)
++    // AI Shell distribution (D19 settings-update-button): the bridge owns
++    // the state on Linux packaged runs — the web indicator queries THIS,
++    // not the inert electron-updater coordinator (no app-update.yml here).
++    return updatePresentation(updateBridge !== undefined ? updateBridge.status : updates.state)
+   })
+   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
+     assertProductSender(event)
+@@ -1401,6 +1474,14 @@ async function main(): Promise<void> {
+   })
+   ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
+     assertProductSender(event)
++    // AI Shell distribution (D19 settings-update-button): on Linux packaged
++    // runs the button drives the bridge (official semantics: available ->
++    // download with inline progress -> ready -> confirmation). Other packaged
++    // platforms keep the D14 menu-dialog flow; dev runs stay stock.
++    if (updateBridge !== undefined) {
++      updateBridge.open()
++      return
++    }
+     await openUpdatePrompt()
+   })
+ 
+@@ -1594,10 +1675,16 @@ async function main(): Promise<void> {
+ 
+   const automaticCheck = (): void => {
+     if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
+-    if (!quitting) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
++    // AI Shell distribution (D19): the bridge owns the ordinary polling on
++    // Linux packaged runs — the official coordinator would publish a
++    // no-packaged-source error on every tick and the button would flip to
++    // retry. Single-writer law.
++    if (!quitting && updateBridge === undefined) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
++    if (!quitting && updateBridge !== undefined) void updateBridge.backgroundCheck().catch((error: unknown) => { console.error(error) })
+   }
+   powerMonitor.on('resume', automaticCheck)
+   app.on('will-quit', () => {
++    updateBridge?.dispose()
+     updateSchedule.dispose()
+     powerMonitor.off('resume', automaticCheck)
+     updates.dispose()
+@@ -2080,6 +2167,10 @@ async function main(): Promise<void> {
+   if (window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
+     window.webContents.openDevTools({ mode: 'detach' })
+   }
++  // AI Shell distribution (D19): with the bridge active, the bridge state
++  // IS the update state - republish it so late-attaching windows see the
++  // startup check's verdict rather than a stale idle.
++  if (updateBridge !== undefined) publishUpdate(updateBridge.status)
+   publishUpdate(updateState)
+ }
+ 
 diff --git a/apps/desktop/tests/aishell-update-bridge.spec.ts b/apps/desktop/tests/aishell-update-bridge.spec.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..833589b80a5be7f6f9063bb6ba23a653de0165b4
@@ -656,147 +800,3 @@ index 0000000000000000000000000000000000000000..833589b80a5be7f6f9063bb6ba23a653
 +    bridge.dispose()
 +  })
 +})
-diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 29ab6f85fccf9fee9fcc0103fc148ad41f111a62..bb7f9c24e2122d50c35864f67f36ed4e6627be53 100644
---- a/apps/desktop/src/main.ts
-+++ b/apps/desktop/src/main.ts
-@@ -45,6 +45,7 @@ import type { DesktopMessages } from './locale.ts'
- import { claimDesktopSingleInstance } from './single-instance.ts'
- import { desktopUpdateChannel } from './update-channel.ts'
- import { DesktopUpdateCoordinator } from './update-coordinator.ts'
-+import { AishellUpdateBridge, aishellPlatform } from './aishell-update-bridge.ts'
- import { prepareDesktopUpdateWindow } from './update-window.ts'
- import { DesktopCommandManager } from './command-management.ts'
- import { serveWebDocument, authenticateWebHost, forwardWebRequest, removeLegacyHostCookies } from './web-document.ts'
-@@ -1013,6 +1014,75 @@ async function main(): Promise<void> {
-     return state
-   }
- 
-+  // AI Shell distribution (D19 settings-update-button): the bridge drives
-+  // the official web indicator from the first-party updater on Linux
-+  // packaged runs. It publishes through publishUpdate (single-writer: the
-+  // official coordinator stays idle — this distribution ships no
-+  // app-update.yml), guards busy/once installations on the main-process
-+  // side, restores the ready phase from a persisted staging, and is
-+  // fail-open by construction (a bridge defect hides the button, never
-+  // kills the app). Win/mac keep the D14 menu flow; dev runs stay stock.
-+  let updateBridge: AishellUpdateBridge | undefined
-+  if (process.platform === 'linux' && app.isPackaged
-+    && existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))) {
-+    try {
-+      updateBridge = new AishellUpdateBridge(publishUpdate, aishellPlatform(process.resourcesPath, process.execPath),
-+        true, 10 * 60_000, async (version: string) => {
-+          // The official ready confirmation (official copy, official dialog):
-+          // 安装并重启 is the ONLY acceptance; the cancelId is a nonexistent
-+          // index, so X/Esc/replacement can never read as consent.
-+          const ready = desktopUpdateReadyConfirmation(locale.messages, version, process.platform)
-+          const parent = currentDialogWindow()
-+          if (parent === undefined) return false
-+          const result = await updateDialog.show(parent, {
-+            type: 'info', title: locale.messages.updateTitle,
-+            message: ready.message, detail: ready.detail,
-+            buttons: [locale.messages.installAndRestart], defaultId: 1, cancelId: 1,
-+          })
-+          return result.response === 0
-+        })
-+      // Startup pass: a check immediately (fresh info for the button), then
-+      // staging recovery against whatever the check learned.
-+      void updateBridge.backgroundCheck().then(async () => {
-+        const bridge = updateBridge
-+        if (bridge === undefined) return
-+        await bridge.resume((candidate) => {
-+          const state = bridge.status
-+          return state.phase === 'available' && state.version !== undefined
-+            && compareAishellVersions(state.version, candidate) > 0
-+        })
-+      }).catch((error: unknown) => { console.error(error) })
-+      console.info('aishell update bridge: active (10-minute cadence, startup check)')
-+    } catch (error) { console.error('aishell update bridge: disabled (init failure)', error) }
-+  }
-+  /** Semver precedence for the resume gate; 0 when unparseable (treated as unknown → resume declines). */
-+  function compareAishellVersions(a: string, b: string): number {
-+    const pa = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(a)
-+    const pb = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/.exec(b)
-+    if (pa === null || pb === null) return 0
-+    for (let i = 1; i <= 3; i++) {
-+      const x = Number(pa[i]), y = Number(pb[i])
-+      if (x !== y) return x < y ? -1 : 1
-+    }
-+    const ra = pa[4] === undefined ? [] : pa[4].split('.')
-+    const rb = pb[4] === undefined ? [] : pb[4].split('.')
-+    if (ra.length === 0 && rb.length === 0) return 0
-+    if (ra.length === 0) return 1
-+    if (rb.length === 0) return -1
-+    for (let i = 0; i < Math.max(ra.length, rb.length); i++) {
-+      const x = ra[i], y = rb[i]
-+      if (x === undefined) return -1
-+      if (y === undefined) return 1
-+      if (x === y) continue
-+      const xn = /^-?\d+$/.test(x), yn = /^-?\d+$/.test(y)
-+      if (xn && yn) return Number(x) < Number(y) ? -1 : 1
-+      if (xn) return -1
-+      if (yn) return 1
-+      return x < y ? -1 : 1
-+    }
-+    return 0
-+  }
-+
-   const readWelcomeState = async (): Promise<WelcomeState> => {
-     // AI Shell distribution (D3 welcome retirement, 0.2.2): the boot's
-     // welcome wire-read drags the whole desktop down when the web listener
-@@ -1296,7 +1366,10 @@ async function main(): Promise<void> {
-   })
-   ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
-     assertProductSender(event)
--    return updatePresentation(updates.state)
-+    // AI Shell distribution (D19 settings-update-button): the bridge owns
-+    // the state on Linux packaged runs — the web indicator queries THIS,
-+    // not the inert electron-updater coordinator (no app-update.yml here).
-+    return updatePresentation(updateBridge !== undefined ? updateBridge.status : updates.state)
-   })
-   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
-     assertProductSender(event)
-@@ -1322,6 +1395,14 @@ async function main(): Promise<void> {
-   })
-   ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
-     assertProductSender(event)
-+    // AI Shell distribution (D19 settings-update-button): on Linux packaged
-+    // runs the button drives the bridge (official semantics: available ->
-+    // download with inline progress -> ready -> confirmation). Other packaged
-+    // platforms keep the D14 menu-dialog flow; dev runs stay stock.
-+    if (updateBridge !== undefined) {
-+      updateBridge.open()
-+      return
-+    }
-     await openUpdatePrompt()
-   })
- 
-@@ -1508,10 +1589,16 @@ async function main(): Promise<void> {
- 
-   const automaticCheck = (): void => {
-     if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
--    if (!quitting) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
-+    // AI Shell distribution (D19): the bridge owns the ordinary polling on
-+    // Linux packaged runs — the official coordinator would publish a
-+    // no-packaged-source error on every tick and the button would flip to
-+    // retry. Single-writer law.
-+    if (!quitting && updateBridge === undefined) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
-+    if (!quitting && updateBridge !== undefined) void updateBridge.backgroundCheck().catch((error: unknown) => { console.error(error) })
-   }
-   powerMonitor.on('resume', automaticCheck)
-   app.on('will-quit', () => {
-+    updateBridge?.dispose()
-     updateSchedule.dispose()
-     powerMonitor.off('resume', automaticCheck)
-     updates.dispose()
-@@ -1982,6 +2069,10 @@ async function main(): Promise<void> {
-   if (window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
-     window.webContents.openDevTools({ mode: 'detach' })
-   }
-+  // AI Shell distribution (D19): with the bridge active, the bridge state
-+  // IS the update state - republish it so late-attaching windows see the
-+  // startup check's verdict rather than a stale idle.
-+  if (updateBridge !== undefined) publishUpdate(updateBridge.status)
-   publishUpdate(updateState)
- }
- 

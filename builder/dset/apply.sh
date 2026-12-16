@@ -25,7 +25,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$BASE" ] || { echo "usage: apply.sh <base-repo> [--keep <worktree-path>]" >&2; exit 1; }
-TAG="dsh-v0.2.2-rc.5"
+TAG="dsh-v0.3.0-rc.2"
 
 [ -d "$BASE/.git" ] || { echo "not a git repository: $BASE" >&2; exit 1; }
 git -C "$BASE" rev-parse -q --verify "${TAG}^{commit}" >/dev/null \

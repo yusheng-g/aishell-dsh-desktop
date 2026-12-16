@@ -178,10 +178,10 @@ index 0000000000000000000000000000000000000000..916c4d01820c5237b30f4959a59752a2
 +  expect(stdout).not.toHaveBeenCalled()
 +})
 diff --git a/packages/boot/plugin-manager/src/index.ts b/packages/boot/plugin-manager/src/index.ts
-index a2cdc5e01a01115143cb903f78e21e0d42497ce6..acb4ea708a370caa089b36ce30399cba03dec494 100644
+index 331ccb0ea1aed8d2f78ee03c7d4ba0d0aef980ff..9c024cf4de4e933b0e396374306e91e4fd797345 100644
 --- a/packages/boot/plugin-manager/src/index.ts
 +++ b/packages/boot/plugin-manager/src/index.ts
-@@ -88,6 +88,9 @@ export interface Config {
+@@ -93,6 +93,9 @@ export interface Config {
    detailNpmFileSources?: NpmFileSource[]
  }
  
@@ -191,7 +191,7 @@ index a2cdc5e01a01115143cb903f78e21e0d42497ce6..acb4ea708a370caa089b36ce30399cba
  /** The Fetch route serving images beside bundle detail documents. */
  const DETAIL_FILE_PATH = '/api/plugin-manager/detail-file'
  
-@@ -546,7 +549,11 @@ export class PluginManager extends TypertRemoteService {
+@@ -602,7 +605,11 @@ export class PluginManager extends TypertRemoteService {
        const removable = owned || (enabled && !installed && !shipped)
        const sourceOf = (packageName?: string): { source?: string } =>
          owned ? { source: dependencySpec(name, recorded[name] as string, this.profile.dir, packageName) } : {}
@@ -204,7 +204,7 @@ index a2cdc5e01a01115143cb903f78e21e0d42497ce6..acb4ea708a370caa089b36ce30399cba
        let availability: BundleInfo['availability'] = 'missing'
        let version: string | undefined
        let listing: Pick<BundleInfo, 'listedByDefault'> = {}
-@@ -930,6 +937,11 @@ export class PluginManager extends TypertRemoteService {
+@@ -1009,6 +1016,11 @@ export class PluginManager extends TypertRemoteService {
      return this.change(result => this.configure(async () => {
        const row = (await this.listPlugins()).find(item => item.entryId === id)
        if (row === undefined) throw new ManagementFailure('unknown-plugin')
@@ -216,17 +216,17 @@ index a2cdc5e01a01115143cb903f78e21e0d42497ce6..acb4ea708a370caa089b36ce30399cba
        if (row.readOnlyReason !== undefined) throw new ManagementFailure(row.readOnlyReason)
        await writePluginEnabled(this.profile, row.patchId, row.moduleName, enabled)
        Object.assign(result, await this.reload(enabled ? [row.patchId] : []))
-@@ -1148,6 +1160,9 @@ export class PluginManager extends TypertRemoteService {
+@@ -1227,6 +1239,9 @@ export class PluginManager extends TypertRemoteService {
    removeBundle(name: string): Promise<ChangeResult> {
      return this.change(async (result) => {
        const installed = await this.configure(async () => {
 +        // AI Shell distribution: the preinstalled plugin scope is the product itself; removal is refused
 +        // before any other logic, so neither the page nor the plugin_manager tool can regress the product.
 +        if (AISHELL_SCOPE.test(name)) throw new ManagementFailure('management-required')
-         const bundle = (await this.listBundles()).find(item => item.name === name)
+         const bundle = this.listing(new Set([name])).find(item => item.name === name)
          if (bundle === undefined || !bundle.removable) throw new ManagementFailure('not-removable')
          if (this.ownerContext.get('hmr') === undefined && (this.profile.startedBundles.includes(name)
-@@ -1268,6 +1283,12 @@ export class PluginManager extends TypertRemoteService {
+@@ -1346,6 +1361,12 @@ export class PluginManager extends TypertRemoteService {
    }
  
    private async selectBundle(name: string, enabled: boolean): Promise<void> {
@@ -273,26 +273,25 @@ index 945c20d0784fc850e35b9e06763c38d2548fa4d3..1d7c606916b9ac2085abb6ff6c743b98
    await mkdir(dir, { recursive: true })
    return withFileLock(join(dir, 'package.json'), async () => {
 diff --git a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-index 53f0b7d67b0aadb87f5f3caf60b6901e84009795..8b2de90889c16492b269ddc2956de3b1df316551 100644
+index ba7703be15507adbe719ed12090556886140d028..e81adf5864560b13a8357a0f1e516be945244267 100644
 --- a/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
 +++ b/packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx
-@@ -22,6 +22,9 @@ import {
- } from '@deepseek-ai/dsh-client-ui-primitives'
- import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
- import { EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+@@ -29,6 +29,9 @@ import type {
+ } from '@deepseek-ai/dsh-client-ui-slots/client'
+ import { DESKTOP_ONLY_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+ import { localizedValues, TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 +
 +/** AI Shell distribution: the preinstalled Huawei Cloud plugin set is the product itself, not a manageable add-on. */
 +const AISHELL_SCOPE = /^@huaweidevtools\//
  import type { createNavigationStore } from './navigation-store.ts'
  import type { PluginHeaderLayoutFace } from './header-scroll.ts'
- import { rowConfigKey, type OfficialItem } from './config-ledger.ts'
-@@ -1595,7 +1598,8 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+ import { rowConfigKey, type OfficialItem, type SettingsSectionItem } from './config-ledger.ts'
+@@ -1674,7 +1677,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
+   const noticeLine = state.notice === null || state.notice.kind === 'refresh-failed' ? null : noticeText(state.notice, t)
  
-   // The page omits profile bundles and persistent terminals. Other installed or offered bundles and
-   // unreadable selections remain manageable; Settings' Plugin list inspects the full Host inventory.
+   const desktop = 'dshDesktop' in globalThis
 -  const listed = state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name)
-+
-+const listed = state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name) && !AISHELL_SCOPE.test(pkg.name)
++  const listed = state.packages.filter(pkg => !HIDDEN_BUNDLES.has(pkg.name) && !AISHELL_SCOPE.test(pkg.name)
+     && (desktop || !DESKTOP_ONLY_BUNDLES.has(pkg.name))
      && (pkg.listedByDefault !== false || pkg.enabled || pkg.installed || rowsRunning(pkg))
      && (pkg.installed || pkg.official || pkg.error !== undefined))
-   const mine = listed.filter(pkg => !pkg.official)

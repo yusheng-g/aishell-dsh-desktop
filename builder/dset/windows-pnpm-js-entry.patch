@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index ff06e47158b2752eaa8604cc9864dabd14c29efc..c61de6cc5eff6b6d5ccda5a34b4504464809efa9 100644
+index fd55e5df0183f57b10eb8042ffb11a67457bb398..c706b7ecd8806b9e1f9e526716c9fd6f7b263c85 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -1,9 +1,9 @@
@@ -14,7 +14,7 @@ index ff06e47158b2752eaa8604cc9864dabd14c29efc..c61de6cc5eff6b6d5ccda5a34b450446
  import {
    desktopBuildRecordFilename,
    resolveDesktopAutoUpdateConfig,
-@@ -309,10 +309,37 @@ function runPnpm(
+@@ -314,10 +314,37 @@ function runPnpm(
    cwd: string = APP_ROOT,
    run?: ReturnType<typeof createPackagingRun>,
  ): Promise<void> {
@@ -53,27 +53,3 @@ index ff06e47158b2752eaa8604cc9864dabd14c29efc..c61de6cc5eff6b6d5ccda5a34b450446
    if (run !== undefined) return run.run(args.join(' '), process.execPath, [pnpmEntry, ...args], { cwd, env })
    return new Promise((resolvePromise, reject) => {
      const child = spawn(process.execPath, [pnpmEntry, ...args], {
-diff --git a/apps/desktop/scripts/prepare-package-set.ts b/apps/desktop/scripts/prepare-package-set.ts
-index 4cffa7018b48f8fdd5a0547e9d869c6612d12ad5..92bd4d22b4302caeba7c21a17f74233801d037fb 100644
---- a/apps/desktop/scripts/prepare-package-set.ts
-+++ b/apps/desktop/scripts/prepare-package-set.ts
-@@ -12,7 +12,7 @@ import {
-   statSync,
-   writeFileSync,
- } from 'node:fs'
--import { basename, join, resolve } from 'node:path'
-+import { basename, dirname, join, resolve } from 'node:path'
- import { parseArgs } from 'node:util'
- import * as yaml from 'js-yaml'
- import {
-@@ -103,7 +103,9 @@ export function selectDesktopPackageClosure(
- }
- 
- function packedManifest(tarball: string): Record<string, unknown> {
--  const value: unknown = JSON.parse(capture('tar', ['-xOzf', tarball, 'package/package.json']))
-+  // Release tarball.ts runs tar beside the archive: GNU tar reads the colon in
-+  // a Windows drive path as a remote-host separator ("Cannot connect to E").
-+  const value: unknown = JSON.parse(capture('tar', ['-xOzf', basename(tarball), 'package/package.json'], { cwd: dirname(tarball) }))
-   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-     throw new Error(`desktop package set: ${tarball} has no package manifest`)
-   }

@@ -1,9 +1,9 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 4996517e9d9a55db9ae4f5fd54f7f33adee2fdf7..aee770113a8e198a9f226b033c758501bbaf2f55 100644
+index 3e5d3316cacf6b34d3744ea095f7ebc8f1911310..82033d2a95cb40bbddff2a0cb3343985bf0ea527 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -6,7 +6,9 @@ import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-
- import { DesktopUpdateSettings } from './update-settings.ts'
+ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update-settings.ts'
  import { isDesktopUpdateChannel } from './settings-file.ts'
  import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 -import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
@@ -13,7 +13,7 @@ index 4996517e9d9a55db9ae4f5fd54f7f33adee2fdf7..aee770113a8e198a9f226b033c758501
  import { access, readFile, writeFile } from 'node:fs/promises'
  import { join } from 'node:path'
  import { fileURLToPath } from 'node:url'
-@@ -268,9 +270,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -272,9 +274,9 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
      minWidth: 520,
      minHeight: 600,
      show,
@@ -25,7 +25,7 @@ index 4996517e9d9a55db9ae4f5fd54f7f33adee2fdf7..aee770113a8e198a9f226b033c758501
        titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
          symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
      } : {}),
-@@ -310,7 +312,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -317,7 +319,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
      // current state so a fullscreen reload does not fall back to windowed CSS.
      window.webContents.on('did-finish-load', sendFullscreen)
    }
@@ -34,7 +34,7 @@ index 4996517e9d9a55db9ae4f5fd54f7f33adee2fdf7..aee770113a8e198a9f226b033c758501
      const updateBackground = (): void => {
        if (!window.isDestroyed()) window.setBackgroundColor(chromeFallbackFill())
      }
-@@ -1250,7 +1252,7 @@ async function main(): Promise<void> {
+@@ -1339,7 +1341,7 @@ async function main(): Promise<void> {
      devToolsF12Shortcut,
    ]
    const refreshApplicationMenu = (): void => {
@@ -43,7 +43,7 @@ index 4996517e9d9a55db9ae4f5fd54f7f33adee2fdf7..aee770113a8e198a9f226b033c758501
        ? windowsDevToolsShortcuts : [{
          label: darwin ? app.name : currentDesktopLocale().messages.application,
          submenu: [...applicationItems(), devToolsF12Shortcut],
-@@ -1283,7 +1285,7 @@ async function main(): Promise<void> {
+@@ -1372,7 +1374,7 @@ async function main(): Promise<void> {
      ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
    })
  
@@ -95,6 +95,32 @@ index 0ba4ad5c7e49d91be0bd51e56e047e94e73b3e92..f46dbfd23f854421ff78afd866f0c741
 +export function selfDrawnChrome(): boolean {
 +  return process.platform === 'win32' || process.platform === 'linux'
 +}
+diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
+index c480e32e401d5ee629e89690eaf5b192659fb0aa..33689dd4fff2d2064ee8444f9cc0769227b4a034 100644
+--- a/apps/desktop/tests/main-startup.spec.ts
++++ b/apps/desktop/tests/main-startup.spec.ts
+@@ -1252,17 +1252,16 @@ describe('desktop main startup', () => {
+     expect(window.urls).toEqual(['dsh-app://app/'])
+     if (platform === 'darwin') {
+       expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', backgroundColor: '#00000000', acceptFirstMouse: true })
+-    } else if (platform === 'win32') {
++    } else {
++      // AI Shell distribution (Linux chrome theme): win32 and Linux alike
++      // draw their own caption — hidden native titlebar + Window Controls
++      // Overlay — and the application menu collapses to hidden shortcuts.
+       expect(window.options).toMatchObject({ titleBarStyle: 'hidden', titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT } })
+       expect(window.options).not.toHaveProperty('vibrancy')
+       expect(harness.menu.mock.calls[0]![0]).toEqual([
+         { role: 'toggleDevTools', visible: false },
+         { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
+       ])
+-    } else {
+-      expect(window.options).not.toHaveProperty('backgroundColor')
+-      expect(window.options).not.toHaveProperty('titleBarStyle')
+-      expect(window.options).not.toHaveProperty('vibrancy')
+     }
+     expect(harness.hosts).toHaveLength(0)
+   })
 diff --git a/apps/desktop/tests/preload-windows.client.spec.ts b/apps/desktop/tests/preload-windows.client.spec.ts
 index e59b7ebbeb877227dfdbe2aace7652ad697de469..fa413560eea255deaaaee49978dcdd1e1e4523b6 100644
 --- a/apps/desktop/tests/preload-windows.client.spec.ts
@@ -127,29 +153,3 @@ index e59b7ebbeb877227dfdbe2aace7652ad697de469..fa413560eea255deaaaee49978dcdd1e
  it('synchronizes live language and palette changes and stops observing a closed document', async () => {
    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
    vi.spyOn(document, 'readyState', 'get').mockReturnValue('loading')
-diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 34fd91509ee8d53eb28da9e78193cbe8c0cdbe43..c2b3dc3bb496189335b6763f45cb8e1a9eb2d9b4 100644
---- a/apps/desktop/tests/main-startup.spec.ts
-+++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -1165,17 +1165,16 @@ describe('desktop main startup', () => {
-     expect(window.urls).toEqual(['dsh-app://app/'])
-     if (platform === 'darwin') {
-       expect(window.options).toMatchObject({ titleBarStyle: 'hiddenInset', vibrancy: 'sidebar', backgroundColor: '#00000000' })
--    } else if (platform === 'win32') {
-+    } else {
-+      // AI Shell distribution (Linux chrome theme): win32 and Linux alike
-+      // draw their own caption — hidden native titlebar + Window Controls
-+      // Overlay — and the application menu collapses to hidden shortcuts.
-       expect(window.options).toMatchObject({ titleBarStyle: 'hidden', titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT } })
-       expect(window.options).not.toHaveProperty('vibrancy')
-       expect(harness.menu.mock.calls[0]![0]).toEqual([
-         { role: 'toggleDevTools', visible: false },
-         { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
-       ])
--    } else {
--      expect(window.options).not.toHaveProperty('backgroundColor')
--      expect(window.options).not.toHaveProperty('titleBarStyle')
--      expect(window.options).not.toHaveProperty('vibrancy')
-     }
-     expect(harness.hosts).toHaveLength(0)
-   })

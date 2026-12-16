@@ -1,13 +1,20 @@
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index e842d8e3e1a5c5d4399d85aefc045531ac39c88b..54e36c586e44064eee30cd1ca7615a4ffdc00bf1 100644
+index 6fbbf62728e2f6fe9f924aaac084b9837a25399b..a76470d9a484e5bc20941e7b70d18ee4d37c20cd 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
-@@ -243,6 +243,9 @@
+@@ -270,9 +270,16 @@
          # deployment values, for example: ['app.internal', ...ctx.webStartup.trustedHosts].
          # The listener's bind IP is accepted separately from this list.
          trustedHosts: !!js ctx.webStartup.trustedHosts
 +        # AI Shell distribution: --proxy-auth short-circuits cookie auth and the
 +        # /api browser fence for a Set-Cookie-stripping reverse proxy.
++        proxyAuth: !!js ctx.webStartup.proxyAuth
+ 
+     - id: authentication-token
+       name: '@deepseek-ai/dsh-host-authentication-token'
++      config:
++        # AI Shell distribution: --proxy-auth skips cookie issuance/verification
++        # for a Set-Cookie-stripping reverse proxy (Token admits the session).
 +        proxyAuth: !!js ctx.webStartup.proxyAuth
  
      # Raw Blob and ReadableStream uploads run independently of Connection's
@@ -101,7 +108,7 @@ index 9a7a01a5cbfb863026257a7c22c0c2cc94307c8a..34c272b34db9c47f7945cf409cdb2b82
      expect(observed.exits).toEqual([])
    })
 diff --git a/packages/client/connection/src/api-request-trust.ts b/packages/client/connection/src/api-request-trust.ts
-index a2fb78ec6cf56bf56a3b0ae8e39e066b7fb69578..9970baae88c305f6b299eca2fef668351e352d16 100644
+index ed7b92b41b59043474d31fc635685c48b0b820fe..f434d558c56822b4f3ae8b821b8c30c1f7833668 100644
 --- a/packages/client/connection/src/api-request-trust.ts
 +++ b/packages/client/connection/src/api-request-trust.ts
 @@ -116,6 +116,7 @@ function isBindAddressAuthority(hostUrl: URL, bindHost: string | undefined): boo
@@ -131,70 +138,20 @@ index a2fb78ec6cf56bf56a3b0ae8e39e066b7fb69578..9970baae88c305f6b299eca2fef66835
    // Cross-site fence: modern browsers label the initiator relationship on
    // every fetch; an explicit cross-site marker is refused regardless of Origin.
    if (header(request.headers, 'sec-fetch-site') === 'cross-site') return false
-diff --git a/packages/client/connection/src/browser-auth.ts b/packages/client/connection/src/browser-auth.ts
-index 5c8594df6f6c8269dfef5db1faebe4da3f9e9f26..342c607b456e59628ac5f889f22f354dae850b3c 100644
---- a/packages/client/connection/src/browser-auth.ts
-+++ b/packages/client/connection/src/browser-auth.ts
-@@ -206,14 +206,18 @@ async function initializeSecret(credentials: CredentialProvider): Promise<Buffer
- export class BrowserAuth {
-   private readonly launchToken: string
-   private readonly maxAgeMilliseconds: number
-+  /** AI Shell distribution: skip cookie auth when a Set-Cookie-stripping proxy fronts the listener. */
-+  private readonly proxyAuth: boolean
- 
-   private constructor(
-     processOwner: object,
-     private readonly secret: Buffer,
-     maxAgeDays: number,
-+    proxyAuth: boolean,
-   ) {
-     this.launchToken = processLaunchToken(processOwner)
-     this.maxAgeMilliseconds = maxAgeDays * DAY_MILLISECONDS
-+    this.proxyAuth = proxyAuth
-     if (!Number.isSafeInteger(this.maxAgeMilliseconds)
-       || !Number.isSafeInteger(Date.now() + this.maxAgeMilliseconds)) {
-       throw new Error('client-connection: cookieMaxAgeDays exceeds the safe timestamp range')
-@@ -232,8 +236,9 @@ export class BrowserAuth {
-     processOwner: object,
-     credentials: CredentialProvider,
-     maxAgeDays: number,
-+    proxyAuth: boolean = false,
-   ): Promise<BrowserAuth> {
--    return new BrowserAuth(processOwner, await initializeSecret(credentials), maxAgeDays)
-+    return new BrowserAuth(processOwner, await initializeSecret(credentials), maxAgeDays, proxyAuth)
-   }
- 
-   /**
-@@ -261,6 +266,7 @@ export class BrowserAuth {
-    * @returns true only when the caller may serve index.html.
-    */
-   authorizeIndex(req: ConnectionIndexRequest, res: ConnectionIndexResponse, secure = false): boolean {
-+    if (this.proxyAuth) return true
-     /* v8 ignore next -- node:http always supplies url on server requests. */
-     const url = new URL(req.url ?? '/', 'http://dsh.invalid')
-     const tokens = url.searchParams.getAll(TOKEN_QUERY)
-@@ -354,6 +360,7 @@ export class BrowserAuth {
-    * @returns true only for an unexpired cookie signed by this activation's loaded secret.
-    */
-   isAuthenticated(request: ConnectionTrustRequest, secure = false): boolean {
-+    if (this.proxyAuth) return true
-     return this.authenticate(request, secure)?.version === COOKIE_PAYLOAD_VERSION
-   }
- 
 diff --git a/packages/client/connection/src/client/index.ts b/packages/client/connection/src/client/index.ts
-index 501b7280adba3e81497f5027edd3b1db575cf55b..87648ba22613ac69396c08d802f6ba1e17610bd8 100644
+index 9e94de55b0399b4e7698bbc3889d23cd8ea077fc..be55211c8ea585bc2ed8c6faf44230f0ec6c1ee1 100644
 --- a/packages/client/connection/src/client/index.ts
 +++ b/packages/client/connection/src/client/index.ts
-@@ -123,6 +123,8 @@ export interface ClientTransportHooks {
+@@ -124,6 +124,8 @@ export interface ClientTransportHooks {
+ /** Page global carrying {@link ClientTransportHooks}; absent in the served web app. */
  interface ClientTransportGlobal {
    __DSH_TRANSPORT__?: ClientTransportHooks
-   __DSH_CONNECTION_RECOVERY__?: unknown
 +  /** AI Shell distribution: injected when the Host runs with proxyAuth, so a non-loopback page behind a Set-Cookie-stripping proxy still reads as the privileged surface. */
 +  __DSH_PROXY_AUTH__?: boolean
  }
  
  /** Browser location fields used to classify loopback authority. */
-@@ -271,7 +273,7 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
+@@ -272,7 +274,7 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
    const handle: ConnectionHandle = {
      interactions,
      openWebSocket: path => openConnectionWebSocket(path, transport?.createWebSocket, transport?.streamBaseUrl),
@@ -204,11 +161,76 @@ index 501b7280adba3e81497f5027edd3b1db575cf55b..87648ba22613ac69396c08d802f6ba1e
        getSnapshot: () => generation,
        subscribe: (listener) => {
 diff --git a/packages/client/connection/src/index.ts b/packages/client/connection/src/index.ts
-index d563cd40e83f6048dd993f297650f821f6921d62..9081842bed458743bdc3ec207aad4728af0e7ef9 100644
+index f936331c7125945e8035e6597c7e34976bc39022..290f1db583445c366b341a5ea213689a2b829ca5 100644
 --- a/packages/client/connection/src/index.ts
 +++ b/packages/client/connection/src/index.ts
-@@ -107,6 +107,15 @@ export interface ConnectionConfig {
-   cookieMaxAgeDays?: number
+@@ -96,6 +96,7 @@ export const Config: z<Omit<ConnectionConfig, 'recovery'> & { recovery?: Connect
+   recovery: ConnectionRecoveryConfigSchema.default({}).volatile(),
+   trustedHosts: z.array(String).default([]),
+   maxRequestBodyBytes: z.natural().min(1).default(DEFAULT_MAX_REQUEST_BODY_BYTES),
++  proxyAuth: z.boolean().default(false),
+ })
+ 
+ /**
+@@ -112,15 +113,25 @@ export function apply(ctx: Context, config?: ConnectionConfig): void {
+   // The Loader resolves schema defaults; hand-built test contexts may pass none.
+   const trustedHosts = config?.trustedHosts ?? []
+   const maxRequestBodyBytes = config?.maxRequestBodyBytes ?? DEFAULT_MAX_REQUEST_BODY_BYTES
++  // AI Shell distribution (proxyAuth): short-circuit cookie auth and the /api
++  // browser fence for a Set-Cookie-stripping reverse proxy; the Host fence
++  // still binds every request. Default: false (no change to the official
++  // auth model).
++  const proxyAuth = config?.proxyAuth ?? false
+   // Config boundary: a malformed entry fails the load loudly here rather than
+   // silently authorizing its hostname prefix at request time.
+   for (const entry of trustedHosts) assertTrustedAuthority(entry)
+   assertImageBodyCapacity(ctx, maxRequestBodyBytes)
+   new ConnectionAuthentication(ctx)
+   ctx.inject(['connection.authentication'], (connectionCtx) => {
+-    const connection = new HostConnectionService(connectionCtx, trustedHosts)
++    const connection = new HostConnectionService(connectionCtx, trustedHosts, proxyAuth)
+     connectionCtx.inject(['webServer'], (webCtx) => {
+       assertImageBodyCapacity(webCtx, maxRequestBodyBytes)
++      webCtx.on('webserver/index-inject', (table, peer) => {
++        // The proxy-auth page global rides the same boot injection the
++        // modules plugin uses; only the owner's index carries it.
++        if (proxyAuth && peer.principal.kind === 'owner') table.push({ kind: 'global', name: '__DSH_PROXY_AUTH__', value: true })
++      })
+       const fetchHandler = connection.createSharedFetchHandler(API_PATH)
+       const route: WebRoute = {
+         kind: 'prefix',
+diff --git a/packages/client/connection/src/rpc-host.ts b/packages/client/connection/src/rpc-host.ts
+index 6801402cdeddc26293676550734cbabb47da4105..168a9a1d1e1692a5c2db3c2081763c33e45a9763 100644
+--- a/packages/client/connection/src/rpc-host.ts
++++ b/packages/client/connection/src/rpc-host.ts
+@@ -70,10 +70,12 @@ export class HostConnectionService extends Service implements HostConnectionHand
+    * Provide the Host half over the active HTTP server.
+    * @param ctx - owning Connection plugin context.
+    * @param trustedHosts - deployment authorities accepted by the Host/Origin fence.
++   * @param proxyAuth - AI Shell distribution: short-circuit the browser-marker fence for a Set-Cookie-stripping proxy (the Host fence still binds the request).
+    */
+   constructor(
+     ctx: Context,
+     private readonly trustedHosts: readonly string[],
++    private readonly proxyAuth: boolean = false,
+   ) {
+     super(ctx, 'connection')
+     this.owner = ctx
+@@ -132,7 +134,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
+   /** Check the deployment's request-source policy without credential verification. */
+   private isTrustedRequest(request: ConnectionTrustRequest): boolean {
+     const carrier = this.owner.get('webServer')
+-    return isTrustedApiRequest(request, this.trustedHosts, carrier?.host, carrier?.protocol ?? 'http:')
++    return isTrustedApiRequest(request, this.trustedHosts, carrier?.host, carrier?.protocol ?? 'http:', this.proxyAuth)
+   }
+ 
+   /**
+diff --git a/packages/client/connection/src/types.ts b/packages/client/connection/src/types.ts
+index 3d05f5f845624419b94d195ab67cd17241fd4ab1..0cb7c5f2aa19a5ad393d8700b3eb389ea16fff66 100644
+--- a/packages/client/connection/src/types.ts
++++ b/packages/client/connection/src/types.ts
+@@ -15,4 +15,13 @@ export interface ConnectionConfig {
+   trustedHosts?: string[]
    /** Maximum buffered JSON body for every `/api` request. Default: 300 MiB. */
    maxRequestBodyBytes?: number
 +  /**
@@ -221,64 +243,122 @@ index d563cd40e83f6048dd993f297650f821f6921d62..9081842bed458743bdc3ec207aad4728
 +   */
 +  proxyAuth?: boolean
  }
+diff --git a/packages/host/authentication-token/src/browser-auth.ts b/packages/host/authentication-token/src/browser-auth.ts
+index 08babeabcadf395e38b191d1b6206001c80c9fc8..82fac26fe9070b182f674437aba421ec79381827 100644
+--- a/packages/host/authentication-token/src/browser-auth.ts
++++ b/packages/host/authentication-token/src/browser-auth.ts
+@@ -332,6 +332,8 @@ async function initializeSecret(credentials: CredentialProvider): Promise<Buffer
+ export class BrowserAuth {
+   private readonly launchToken: string
+   private readonly maxAgeMilliseconds: number
++  /** AI Shell distribution: skip cookie auth when a Set-Cookie-stripping proxy fronts the listener. */
++  private readonly proxyAuth: boolean
  
- export const Config: z<ConnectionConfig> = z.object({
-@@ -114,6 +123,7 @@ export const Config: z<ConnectionConfig> = z.object({
-   trustedHosts: z.array(String).default([]),
-   cookieMaxAgeDays: z.natural().min(1).default(30),
-   maxRequestBodyBytes: z.natural().min(1).default(DEFAULT_MAX_REQUEST_BODY_BYTES),
+   private ledger?: BrowserLoginLedger
+ 
+@@ -339,9 +341,11 @@ export class BrowserAuth {
+     processOwner: object,
+     private readonly secret: Buffer,
+     maxAgeDays: number,
++    proxyAuth: boolean,
+   ) {
+     this.launchToken = processLaunchToken(processOwner)
+     this.maxAgeMilliseconds = maxAgeDays * DAY_MILLISECONDS
++    this.proxyAuth = proxyAuth
+     if (!Number.isSafeInteger(this.maxAgeMilliseconds)
+       || !Number.isSafeInteger(Date.now() + this.maxAgeMilliseconds)) {
+       throw new Error('host-authentication-token: cookieMaxAgeDays exceeds the safe timestamp range')
+@@ -354,14 +358,16 @@ export class BrowserAuth {
+    * @param processOwner - root application context retaining one token across Token plugin reloads.
+    * @param credentials - persistent credential provider for the Web profile.
+    * @param maxAgeDays - positive absolute browser-cookie lifetime in days.
++   * @param proxyAuth - AI Shell distribution: skip cookie verification for a Set-Cookie-stripping reverse proxy.
+    * @returns initialized authentication owner with the process owner's launch token.
+    */
+   static async create(
+     processOwner: object,
+     credentials: CredentialProvider,
+     maxAgeDays: number,
++    proxyAuth: boolean = false,
+   ): Promise<BrowserAuth> {
+-    return new BrowserAuth(processOwner, await initializeSecret(credentials), maxAgeDays)
++    return new BrowserAuth(processOwner, await initializeSecret(credentials), maxAgeDays, proxyAuth)
+   }
+ 
+   /**
+@@ -406,6 +412,10 @@ export class BrowserAuth {
+   authorizeIndex(
+     req: ConnectionIndexRequest, res: ConnectionIndexResponse, secure = false,
+   ): boolean | Promise<boolean> {
++    // AI Shell distribution (proxyAuth): the proxy strips Set-Cookie, so the
++    // token exchange cannot reach the browser; serve the index directly. The
++    // Host/trustedHosts fence has already bound the request.
++    if (this.proxyAuth) return true
+     /* v8 ignore next -- node:http always supplies url on server requests. */
+     const url = new URL(req.url ?? '/', 'http://dsh.invalid')
+     const tokens = url.searchParams.getAll(TOKEN_QUERY)
+@@ -525,11 +535,30 @@ export class BrowserAuth {
+    * @throws HarnessError while this login's state cannot be confirmed.
+    */
+   authenticateBrowser(request: ConnectionTrustRequest, secure: boolean): AdmittedBrowserCredential | undefined {
++    // AI Shell distribution (proxyAuth): a Set-Cookie-stripping reverse proxy
++    // fronts the listener, so no signed browser credential can ever arrive;
++    // the Host/trustedHosts fence has already bound the request. Admit the
++    // session without cookie verification — the same opt-in the desktop's
++    // loopback stand-in grants its own shell.
++    if (this.proxyAuth) return this.credential(this.proxySession(request, secure))
+     const browser = this.verifiedBrowser(request, secure)
+     if (browser?.state === 'unavailable') throw new HarnessError('Browser login temporarily unavailable.', 'TOKEN_LOGIN_UNAVAILABLE')
+     return browser?.state === 'allowed' ? browser.credential : undefined
+   }
+ 
++  /** Mint the proxy-auth session's payload: same shape a signed cookie would carry, freshly generated. */
++  private proxySession(request: ConnectionTrustRequest, secure: boolean): BrowserCookiePayload {
++    const issuedAt = Date.now()
++    return {
++      version: COOKIE_PAYLOAD_VERSION,
++      deviceKind: readBrowserDeviceDetails(request.headers).kind,
++      nonce: encodeBase64Url(randomBytes(BROWSER_NONCE_BYTES)),
++      authority: requestAudience(request.headers, secure) ?? 'local',
++      issuedAt,
++      expiresAt: issuedAt + this.maxAgeMilliseconds,
++    }
++  }
++
+   private verifiedBrowser(request: ConnectionTrustRequest, secure: boolean) {
+     const payload = this.authenticate(request, secure)
+     if (payload?.version !== COOKIE_PAYLOAD_VERSION) return undefined
+diff --git a/packages/host/authentication-token/src/index.ts b/packages/host/authentication-token/src/index.ts
+index 26e16e24ab814c1bb0503a8cb807777f9b63b74a..af7018e17973a2a216ae239d75fc03d368a23c5d 100644
+--- a/packages/host/authentication-token/src/index.ts
++++ b/packages/host/authentication-token/src/index.ts
+@@ -27,6 +27,12 @@ export interface Config {
+   logoutRealm?: string
+   /** Time to wait for graceful mux closure after Token commits a device revocation. */
+   logoutCloseTimeoutMs?: number
++  /**
++   * AI Shell distribution: short-circuit cookie auth for a Set-Cookie-stripping
++   * reverse proxy (the Host/trustedHosts fence still binds every request).
++   * Default: false.
++   */
++  proxyAuth?: boolean
+ }
+ 
+ type ResolvedConfig = Config & Required<Pick<Config, 'browserLogout' | 'logoutCloseTimeoutMs'>>
+@@ -37,6 +43,7 @@ export const Config: z<Partial<Config>, ResolvedConfig> = z.object({
+   browserLogout: z.union(['none', 'revoke']).default('revoke'),
+   logoutRealm: z.string().min(1),
+   logoutCloseTimeoutMs: z.natural().min(1).max(2_147_483_647).default(3000),
 +  proxyAuth: z.boolean().default(false),
  })
  
  /**
-@@ -129,6 +139,7 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
-   const trustedHosts = config?.trustedHosts ?? []
-   const cookieMaxAgeDays = config?.cookieMaxAgeDays ?? 30
-   const maxRequestBodyBytes = config?.maxRequestBodyBytes ?? DEFAULT_MAX_REQUEST_BODY_BYTES
-+  const proxyAuth = config?.proxyAuth ?? false
-   // Config boundary: a malformed entry fails the load loudly here rather than
-   // silently authorizing its hostname prefix at request time.
-   for (const entry of trustedHosts) assertTrustedAuthority(entry)
-@@ -136,12 +147,14 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
-   const connection = new HostConnectionService(
-     ctx,
-     trustedHosts,
--    await BrowserAuth.create(ctx.root, ctx.credentials, cookieMaxAgeDays),
-+    await BrowserAuth.create(ctx.root, ctx.credentials, cookieMaxAgeDays, proxyAuth),
-+    proxyAuth,
-   )
-   ctx.inject(['webServer'], (webCtx) => {
-     assertImageBodyCapacity(webCtx, maxRequestBodyBytes)
-     webCtx.on('webserver/index-inject', (table) => {
-       table.push({ kind: 'global', name: '__DSH_CONNECTION_RECOVERY__', value: recovery })
-+      if (proxyAuth) table.push({ kind: 'global', name: '__DSH_PROXY_AUTH__', value: true })
-     })
-     const fetchHandler = connection.createSharedFetchHandler(API_PATH)
-     const route: WebRoute = {
-diff --git a/packages/client/connection/src/rpc-host.ts b/packages/client/connection/src/rpc-host.ts
-index 88e7b48baa54df58392b0f1bcec6d4416cb30c7a..65a7add9f282fd11c9264aacc6de47d04a99e37d 100644
---- a/packages/client/connection/src/rpc-host.ts
-+++ b/packages/client/connection/src/rpc-host.ts
-@@ -83,11 +83,13 @@ export class HostConnectionService extends Service implements HostConnectionHand
-    * @param ctx - owning Connection plugin context.
-    * @param trustedHosts - deployment authorities accepted by the Host/Origin fence.
-    * @param browserAuth - process token and persistent browser-session owner.
-+   * @param proxyAuth - AI Shell distribution: short-circuit cookie auth and the browser fence for a Set-Cookie-stripping proxy.
-    */
-   constructor(
-     ctx: Context,
-     private readonly trustedHosts: readonly string[],
-     private readonly browserAuth: BrowserAuth,
-+    private readonly proxyAuth: boolean = false,
-   ) {
-     super(ctx, 'connection')
-     this.owner = ctx
-@@ -163,7 +165,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
- 
-   private isTrusted(request: ConnectionTrustRequest): boolean {
-     const carrier = this.owner.get('webServer')
--    return isTrustedApiRequest(request, this.trustedHosts, carrier?.host, carrier?.protocol ?? 'http:')
-+    return isTrustedApiRequest(request, this.trustedHosts, carrier?.host, carrier?.protocol ?? 'http:', this.proxyAuth)
-   }
- 
-   private publishPeer(interactions: ConnectionInteractions): PeerId {
+@@ -46,7 +53,7 @@ export const Config: z<Partial<Config>, ResolvedConfig> = z.object({
+  */
+ export async function apply(ctx: Context, config: Config): Promise<void> {
+   const resolved = Config(config)
+-  const auth = await BrowserAuth.create(ctx[Context.root], ctx.credentials, resolved.cookieMaxAgeDays)
++  const auth = await BrowserAuth.create(ctx[Context.root], ctx.credentials, resolved.cookieMaxAgeDays, resolved.proxyAuth)
+   const apiPeers = new Map<PeerScope['id'], PeerScope>()
+   const peers = new TokenLoginPeers(ctx, resolved.logoutCloseTimeoutMs)
+   const directory = (): string => {

@@ -1,12 +1,20 @@
 # D-set manifest — official-source deviations of the aishell distribution
 
-Base tag: `dsh-v0.2.2-rc.5` (9c2670d3bce5275e0d1610272958121af87787bb)
+Base tag: `dsh-v0.3.0-rc.2` (3c8592f5417a5cb74e52832ac656260f3a3b58ee)
 Base repo: deepseek-ai/deepseek-harness (mirrored via Web-Ton/deepseek-harness)
 
-Chain audit (fresh-replay measured on the 0.2.2-rc.5 base, 2026-11-18,
-19 patches — D20 retired 2026-11-14 (the rc.3 base absorbed the whole
-desktop cookie-header capability); the rc.3 rebase re-cut every patch's
-hunks via chain-checkpoint generation and the close-out sweep found three
+Chain audit (fresh-replay measured on the 0.3.0-rc.2 base, 2026-12-15,
+23 patches; the 0.3.0-rc.2 rebase re-cut the chain onto the minor-version
+jump (3797 commits, 14753 files): the publisher workspace move re-anchored
+D1's auto-update environment hunks to apps/desktop-publisher, D13's
+BrowserAuth re-anchored to packages/host/authentication-token with the
+device-hub era, and the official Linux AppImage lane absorbed D1's
+platform-widening rows (retired per the absorbed-retirement law). The
+surgery re-anchored every drifted hunk via the per-patch commit sequence
+(each patch one commit on the base, exported as its own diff).
+
+The pre-0.3.0 audit history (rc.3 → rc.5 era, kept as the historical
+record): chain-checkpoint generation and the close-out sweep found three
 hunk families to heal: welcome's main.ts hunks duplicated linux-support's
 platformView/About/policy-widening rows (removed), D15/D19's main.ts
 segments carried stale comma-style contexts plus a lint follow-up
@@ -95,8 +103,8 @@ descriptor's identity + file inventory to equal the preparation while
 bytes/hashes must match the archived bytes (a descriptor the swap failed
 to refresh still rejects). Re-measured on a fresh rc.5 replay (21/21
 applied, 0 skipped, byte-identical to the authored worktree) with
-`git add -N` (21-line stamp included):
-84 files changed, 4127 insertions(+), 358 deletions(-) — release.sh check
+`git add -N` (23-line stamp included):
+80 files changed, 4207 insertions(+), 335 deletions(-) — release.sh check
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW

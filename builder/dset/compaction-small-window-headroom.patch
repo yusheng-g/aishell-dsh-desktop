@@ -73,7 +73,7 @@ index 3792d9694a5cc494407b03b3fb054a52d0a951d7..3b9bed7f0fdc83e473d36585e5525a73
        + 'compaction headroomTokens, or configure a larger adapter model contextWindow',
      )
 diff --git a/packages/compaction/compaction-basic/src/summarizer.ts b/packages/compaction/compaction-basic/src/summarizer.ts
-index 6220a53b255abda122be6aca711991c3a1654401..2f7a14e851d0c006402ce0a1866c6d11a2c2df3e 100644
+index fa688882e1ea8ae0ae039d24b821c51676b9eda0..d7d55bf6f6f2cb22d47ae31878b86c1e9e706d48 100644
 --- a/packages/compaction/compaction-basic/src/summarizer.ts
 +++ b/packages/compaction/compaction-basic/src/summarizer.ts
 @@ -8,7 +8,8 @@ import type { Context } from '@deepseek-ai/cordis'
@@ -86,7 +86,7 @@ index 6220a53b255abda122be6aca711991c3a1654401..2f7a14e851d0c006402ce0a1866c6d11
  } from '@deepseek-ai/dsh-llm'
  import type { Agent } from '@deepseek-ai/dsh-agent'
  
-@@ -106,6 +107,37 @@ export type SummaryResult = {
+@@ -88,6 +89,37 @@ export type SummaryResult = {
    }
  )
  
@@ -124,7 +124,7 @@ index 6220a53b255abda122be6aca711991c3a1654401..2f7a14e851d0c006402ce0a1866c6d11
  /**
   * Run the default cache-reusing `ctx.llm.stream()` summarization call: replay
   * the conversation prefix, then append the compaction instruction as the final
-@@ -140,6 +172,7 @@ export async function summarizeWithLlm(
+@@ -117,6 +149,7 @@ export async function summarizeWithLlm(
        'no provider/model available for summarization: set both BasicCompactionConfig summarization fields, route one request, or set both AgentOptions fields',
      )
    }
@@ -132,7 +132,7 @@ index 6220a53b255abda122be6aca711991c3a1654401..2f7a14e851d0c006402ce0a1866c6d11
  
    const assembler = new BlockAssembler()
    const messages: RequestMessage[] = [
-@@ -155,7 +188,7 @@ export async function summarizeWithLlm(
+@@ -132,7 +165,7 @@ export async function summarizeWithLlm(
      messages,
      toolHistory: agent.session.toolHistory(),
      ...input.tools === undefined ? {} : { tools: [...input.tools] },
@@ -141,7 +141,7 @@ index 6220a53b255abda122be6aca711991c3a1654401..2f7a14e851d0c006402ce0a1866c6d11
      sessionId: agent.session.id,
      purpose: 'compaction',
      ...signal === undefined ? {} : { signal },
-@@ -175,7 +208,7 @@ export async function summarizeWithLlm(
+@@ -152,7 +185,7 @@ export async function summarizeWithLlm(
      llmStreamCall: true,
      provider: options.provider,
      model: options.model,
@@ -182,10 +182,10 @@ index 23e195aab788d2e020f149f9e7df1b2ac70bea57..596404e57ee257b29267a4c7f6b25beb
    readonly contextWindow: number
    readonly thresholdTokens: number
 diff --git a/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts b/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
-index cf6780933d9fca175aa7330552d9461e3b72461d..fc4dfce8c8085d8c8eecb240a2aa62e179171e45 100644
+index 907f05e11fb3f6ed9bca3d075a6dda89b0fe8a39..e0086e688552694255a4a7b428deee06e725f2d8 100644
 --- a/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
 +++ b/packages/compaction/compaction-basic/tests/compaction-basic.spec.ts
-@@ -314,6 +314,7 @@ describe('compact configuration and defaults', () => {
+@@ -333,6 +333,7 @@ describe('compact configuration and defaults', () => {
      expect(resolved).toEqual({
        thresholdRatio: 0.8,
        headroomTokens: 65_536,
@@ -195,10 +195,10 @@ index cf6780933d9fca175aa7330552d9461e3b72461d..fc4dfce8c8085d8c8eecb240a2aa62e1
        summarizationModel: '',
 diff --git a/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts b/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..4fa848bac07b7926064dddf4fe9f915a6615f96f
+index 0000000000000000000000000000000000000000..ca699877d8e56942d28d30cd89b165f32552a585
 --- /dev/null
 +++ b/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,190 @@
 +import { describe, expect, it, vi } from 'vitest'
 +import { Context } from '@deepseek-ai/cordis'
 +import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
@@ -207,8 +207,10 @@ index 0000000000000000000000000000000000000000..4fa848bac07b7926064dddf4fe9f915a
 +import { resolveCompactSpec, resolveConfig, resolveTargetPolicy } from '@deepseek-ai/dsh-compaction-basic/src/config.ts'
 +import LlmRuntime, { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 +import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
-+import { Session, SessionId } from '@deepseek-ai/dsh-session'
++import { SessionId } from '@deepseek-ai/dsh-session'
 +import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
++import { createDetachedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
++import SessionStore from '@deepseek-ai/dsh-session-store'
 +import TokenMeter from '@deepseek-ai/dsh-token-meter'
 +import type { Agent } from '@deepseek-ai/dsh-agent'
 +
@@ -313,6 +315,11 @@ index 0000000000000000000000000000000000000000..4fa848bac07b7926064dddf4fe9f915a
 +): Promise<{ ctx: Context; adapter: CappedScriptedAdapter; compact: ExposedCompactionEngine }> {
 +  const ctx = new Context()
 +  await ctx.plugin(LlmRuntime)
++  // The registry's required injection is sessionData (its per-session state
++  // cells live there); the memory service satisfies it without persistence.
++  // The Store registers the toolHistory state the summarizer reads.
++  await ctx.plugin(MemorySessionDataService)
++  await ctx.plugin(SessionStore)
 +  await ctx.plugin(SessionProjectionRegistry)
 +  void new TokenMeter(ctx)
 +  const adapter = new CappedScriptedAdapter(defaultMaxTokens)
@@ -321,8 +328,12 @@ index 0000000000000000000000000000000000000000..4fa848bac07b7926064dddf4fe9f915a
 +  return { ctx, adapter, compact }
 +}
 +
-+function owner(model = MODEL): Agent {
-+  return { session: Session.create(SessionId('small-window-summary')), options: { provider: model, model } } as Agent
++async function owner(model = MODEL): Promise<Agent> {
++  const ctx = new Context()
++  await ctx.plugin(MemorySessionDataService)
++  await ctx.plugin(SessionStore)
++  const session = await createDetachedSession(ctx, { id: SessionId('small-window-summary') })
++  return { session, options: { provider: model, model } } as Agent
 +}
 +
 +function historyInput() {
@@ -337,20 +348,20 @@ index 0000000000000000000000000000000000000000..4fa848bac07b7926064dddf4fe9f915a
 +    // The default policy cap inherits the 64K headroom (65_536); the gateway
 +    // route declares a 16_000 completion budget for the same model.
 +    const { adapter, compact } = await cappedHarness(16_000)
-+    const output = await compact.runSummarize(historyInput(), owner(), SIGNAL)
++    const output = await compact.runSummarize(historyInput(), await owner(), SIGNAL)
 +    expect(adapter.lastOptions?.maxTokens).toBe(16_000)
 +    expect(output.maxTokens).toBe(16_000)
 +  })
 +
 +  it('keeps an explicit smaller summary cap', async () => {
 +    const { adapter, compact } = await cappedHarness(16_000, { auto: false, maxTokens: 8_000 })
-+    await compact.runSummarize(historyInput(), owner(), SIGNAL)
++    await compact.runSummarize(historyInput(), await owner(), SIGNAL)
 +    expect(adapter.lastOptions?.maxTokens).toBe(8_000)
 +  })
 +
 +  it('keeps the configured cap when the adapter declares no output budget', async () => {
 +    const { adapter, compact } = await cappedHarness(undefined)
-+    await compact.runSummarize(historyInput(), owner(), SIGNAL)
++    await compact.runSummarize(historyInput(), await owner(), SIGNAL)
 +    expect(adapter.lastOptions?.maxTokens).toBe(65_536)
 +  })
 +
@@ -360,7 +371,7 @@ index 0000000000000000000000000000000000000000..4fa848bac07b7926064dddf4fe9f915a
 +    ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
 +    vi.spyOn(ctx.llm, 'resolveModelInfo').mockRejectedValueOnce('capacity lookup unavailable')
 +
-+    await compact.runSummarize(historyInput(), owner(), SIGNAL)
++    await compact.runSummarize(historyInput(), await owner(), SIGNAL)
 +
 +    expect(adapter.lastOptions?.maxTokens).toBe(65_536)
 +    expect(warnings).toContainEqual(expect.stringContaining('summary cap stays at 65536'))
@@ -374,15 +385,15 @@ index 0000000000000000000000000000000000000000..4fa848bac07b7926064dddf4fe9f915a
 +      throw 'cancelled during lookup'
 +    })
 +
-+    await expect(compact.runSummarize(historyInput(), owner(), controller.signal))
++    await expect(compact.runSummarize(historyInput(), await owner(), controller.signal))
 +      .rejects.toBe('cancelled during lookup')
 +  })
 +})
 diff --git a/packages/llm/llm/src/error.ts b/packages/llm/llm/src/error.ts
-index 4714f4ee07b06e02eb8c2677b2eaecf1e4e80b89..f82e8b367f832f8893df18ae9aac33fa2b21b589 100644
+index dbb8876aa0cec2ec90ac19531f931958c5e2f41e..cf5ecf09c40a1e71d56e967987a2d7ac45f986bc 100644
 --- a/packages/llm/llm/src/error.ts
 +++ b/packages/llm/llm/src/error.ts
-@@ -164,9 +164,10 @@ export function isQuotaExceededError(detail: string): boolean {
+@@ -167,9 +167,10 @@ export function isQuotaExceededError(detail: string): boolean {
   * Render a thrown value with its full `cause` chain and AggregateError
   * members, so transport wrappers like undici's `TypeError: fetch failed`
   * surface the underlying failure instead of masking it. Plain structured
@@ -396,7 +407,7 @@ index 4714f4ee07b06e02eb8c2677b2eaecf1e4e80b89..f82e8b367f832f8893df18ae9aac33fa
   * @param value - the caught value (`unknown` in catch clauses).
   * @returns the outermost message first, each cause appended with `: ` (skipped
   * when it repeats the wrapper message verbatim), and AggregateError members
-@@ -186,6 +187,18 @@ export function errorChain(value: unknown): string {
+@@ -189,6 +190,18 @@ export function errorChain(value: unknown): string {
            if (descriptor !== undefined && 'value' in descriptor && typeof descriptor.value === 'string') {
              return descriptor.value
            }
@@ -416,10 +427,10 @@ index 4714f4ee07b06e02eb8c2677b2eaecf1e4e80b89..f82e8b367f832f8893df18ae9aac33fa
          return String(current)
        }
 diff --git a/packages/llm/llm/tests/service.spec.ts b/packages/llm/llm/tests/service.spec.ts
-index d4d6ed249f3a5fe8a53ae1077b2e56add624348b..6058b76fa565a3dbf5586c8a1db26c34b9f463af 100644
+index 0b0d48bc4793c75e6b7fdcca537406d06e55d604..915fc20182a9a545fb66b79e2e693a6e49cd3bd5 100644
 --- a/packages/llm/llm/tests/service.spec.ts
 +++ b/packages/llm/llm/tests/service.spec.ts
-@@ -190,6 +190,20 @@ describe('LlmRuntime', () => {
+@@ -191,6 +191,20 @@ describe('LlmRuntime', () => {
      expect(errorChain(wrapped)).toBe('boom')
    })
  

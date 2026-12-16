@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 62c06e2ea766a0e27fa31379cc9467d0be7b56c0..34a71336a541ef804f34a27328694f840db1aa97 100644
+index 0f402b1b5096f8f98c75083edd3daf960b248adb..ca0f0dbeb26a4949030beeafb28807ff88612938 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -50,7 +50,7 @@ import { OperationJournal } from './operation-journal.ts'
+@@ -51,7 +51,7 @@ import { OperationJournal } from './operation-journal.ts'
  import { runOperationReportJob, type OperationReportJobResult } from './operation-report-job.ts'
  import { openWelcomeWindow } from './welcome-window.ts'
  import { WELCOME_IPC, needsWelcome, type WelcomeNotice } from './welcome-api.ts'
@@ -11,7 +11,7 @@ index 62c06e2ea766a0e27fa31379cc9467d0be7b56c0..34a71336a541ef804f34a27328694f84
  import { DesktopUpdateJournal } from './update-journal.ts'
  import { DesktopUpdatePreparationError } from './update-error.ts'
  import { DesktopUpdateSchedule, resolveDesktopUpdateScheduleConfig } from './update-schedule.ts'
-@@ -667,9 +667,22 @@ async function main(): Promise<void> {
+@@ -699,9 +699,22 @@ async function main(): Promise<void> {
      return state
    }
  
@@ -37,7 +37,7 @@ index 62c06e2ea766a0e27fa31379cc9467d0be7b56c0..34a71336a541ef804f34a27328694f84
    }
    stopForRecovery = async () => {
      const reports = stopOperationReports()
-@@ -945,7 +958,10 @@ async function main(): Promise<void> {
+@@ -1015,7 +1028,10 @@ async function main(): Promise<void> {
    })
    ipcMain.handle(DESKTOP_IPC.onboardingApiKey, async (event) => {
      assertProductSender(event)
@@ -47,7 +47,7 @@ index 62c06e2ea766a0e27fa31379cc9467d0be7b56c0..34a71336a541ef804f34a27328694f84
 +    // openInitialWindow only). Credentials live in the preinstalled plugins.
 +    return false
    })
-   ipcMain.on(DESKTOP_IPC.onboardingActive, (event, active: unknown) => {
+   const fromProductDocument = (event: IpcMainEvent): boolean => {
      const window = mainWindow
 diff --git a/apps/desktop/src/welcome-api.ts b/apps/desktop/src/welcome-api.ts
 index c693f385d684aa5b2ea671c5cc3d99209b78dcc0..13ab27e7a992f80f90b43102dd76af4c26275edf 100644
@@ -66,7 +66,7 @@ index c693f385d684aa5b2ea671c5cc3d99209b78dcc0..13ab27e7a992f80f90b43102dd76af4c
 +  return false
  }
 diff --git a/apps/desktop/src/welcome-backend.ts b/apps/desktop/src/welcome-backend.ts
-index 93648f7101a336dd556c1de6dc3102d6cfd62ac9..63e7a4369405215dc43c330ceaaaa5d314b7bd25 100644
+index 1c8fd919d05f5372e0b4f8089a81024dfdbd54cf..68c3d149acec7d03c078ccf70b8dc94f06efcaed 100644
 --- a/apps/desktop/src/welcome-backend.ts
 +++ b/apps/desktop/src/welcome-backend.ts
 @@ -25,6 +25,8 @@ export interface DesktopWelcomeBackend {
@@ -101,10 +101,10 @@ index 93648f7101a336dd556c1de6dc3102d6cfd62ac9..63e7a4369405215dc43c330ceaaaa5d3
        if (!/^[\x21-\x7e]+$/.test(apiKey)) return { ok: false }
        try {
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index 17e16cec09cfcc11a409e21d5b9f85317e0de148..34fd91509ee8d53eb28da9e78193cbe8c0cdbe43 100644
+index 33667a8cea1f6dcbc3ec8c5429a287ffdc802f08..c480e32e401d5ee629e89690eaf5b192659fb0aa 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
-@@ -423,6 +423,15 @@ vi.mock('../src/welcome-backend.ts', () => ({
+@@ -456,6 +456,15 @@ vi.mock('../src/welcome-backend.ts', () => ({
        analyticsEnabled: async () => harness.analyticsEnabled,
        report: harness.analytics,
        readLocalePreference: async () => null,

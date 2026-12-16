@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
-index 9e96b9123750ed8b65b356fa72846e051995af10..56423d8c00c6ae4669c7aca412a1ee721303be88 100644
+index e8e7d5affe6c10eb8db782874df527bbf5bddad7..41304acbdfe37d8ec95408d40e14d9be79643a31 100644
 --- a/apps/desktop/src/project-manager.ts
 +++ b/apps/desktop/src/project-manager.ts
 @@ -14,6 +14,7 @@ import {
@@ -10,7 +10,7 @@ index 9e96b9123750ed8b65b356fa72846e051995af10..56423d8c00c6ae4669c7aca412a1ee72
  import {
    DESKTOP_HOST_PACKAGE,
    desktopCorePackageOverrides,
-@@ -56,6 +57,39 @@ function migrateProfileSettings(projectDir: string): void {
+@@ -57,6 +58,39 @@ function migrateProfileSettings(projectDir: string): void {
    }
  }
  
@@ -50,7 +50,7 @@ index 9e96b9123750ed8b65b356fa72846e051995af10..56423d8c00c6ae4669c7aca412a1ee72
  /** Initializes the Desktop profile and disables third-party bundles during recovery. */
  export class DesktopProjectManager {
    /**
-@@ -80,11 +114,14 @@ export class DesktopProjectManager {
+@@ -81,11 +115,14 @@ export class DesktopProjectManager {
     * Load application metadata and prepare the external plugin profile without installing packages.
     */
    async applyRelease(): Promise<void> {

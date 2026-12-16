@@ -12,7 +12,7 @@ index cdfbbad22b339d208f548b8542c432ad2efa7492..6a50e10199a2a6a6a65220554a65bd09
      report += L"Result: " + DescribeResult(code) + L"\r\n";
      report += L"Archive: " + archive + L"\r\n";
 diff --git a/apps/desktop/installer/locales/de_DE.json b/apps/desktop/installer/locales/de_DE.json
-index 595002b284f34d95c8e52c03f698c803802c01d7..627bd6be8b4aed18699003b33cba9ed73a6ab644 100644
+index aefac91fbba1a39ee913c199c5db1f46e460c862..01cb8b5928facbedf2daaa83ce47b5847c8b83c7 100644
 --- a/apps/desktop/installer/locales/de_DE.json
 +++ b/apps/desktop/installer/locales/de_DE.json
 @@ -12,16 +12,16 @@
@@ -36,7 +36,7 @@ index 595002b284f34d95c8e52c03f698c803802c01d7..627bd6be8b4aed18699003b33cba9ed7
      "INSTALLER_DISK_SPACE": "Es ist nicht genügend freier Speicherplatz vorhanden. Wählen Sie einen anderen Standort.",
      "INSTALLER_PER_USER": "Dieses Installationsprogramm unterstützt nur den aktuellen Benutzer. Deinstallieren Sie zunächst die vorhandene All-User-Installation.",
 diff --git a/apps/desktop/installer/locales/en_US.json b/apps/desktop/installer/locales/en_US.json
-index 73af2ede5e37bcf90043c8b82778e5c9c21d8d73..590efba76892b28d07fc7654ef9075b22a0139ff 100644
+index 46473f800e2d67d516d2ea28161c7487c89d8e36..3479df358f5f68b2f08b103c48c8ffa6b9ffe753 100644
 --- a/apps/desktop/installer/locales/en_US.json
 +++ b/apps/desktop/installer/locales/en_US.json
 @@ -12,16 +12,16 @@
@@ -60,7 +60,7 @@ index 73af2ede5e37bcf90043c8b82778e5c9c21d8d73..590efba76892b28d07fc7654ef9075b2
      "INSTALLER_DISK_SPACE": "There is not enough free disk space. Choose another location.",
      "INSTALLER_PER_USER": "This installer supports the current user only. Uninstall the existing all-users installation first.",
 diff --git a/apps/desktop/installer/locales/es_ES.json b/apps/desktop/installer/locales/es_ES.json
-index 99e5abe63e00972140ccb5eb1f2f22bc6c623692..7c2d93f37b7d9c2c6b6a140a974253d4339e7ad1 100644
+index 9f267f21dc1888db673558cb554c1d9bae7ce1c3..3d06f4d931db40b6bea8004c7c9444aaf7ca208f 100644
 --- a/apps/desktop/installer/locales/es_ES.json
 +++ b/apps/desktop/installer/locales/es_ES.json
 @@ -12,16 +12,16 @@
@@ -84,7 +84,7 @@ index 99e5abe63e00972140ccb5eb1f2f22bc6c623692..7c2d93f37b7d9c2c6b6a140a974253d4
      "INSTALLER_DISK_SPACE": "No hay suficiente espacio libre en disco. Elija otra ubicación.",
      "INSTALLER_PER_USER": "Este instalador solo admite el usuario actual. Primero desinstale la instalación existente para todos los usuarios.",
 diff --git a/apps/desktop/installer/locales/fr_FR.json b/apps/desktop/installer/locales/fr_FR.json
-index 167922256b1cbbe1687c681a6e82b2a57eaab4a9..0a9c115acfe57d273cb418e7ccd7deaaf32b8f02 100644
+index 40936f4bbf14462c6cec2049fa88d3776be60942..2b9b618c7ea840cd0e9649bf20333b8d150b769c 100644
 --- a/apps/desktop/installer/locales/fr_FR.json
 +++ b/apps/desktop/installer/locales/fr_FR.json
 @@ -12,16 +12,16 @@
@@ -108,7 +108,7 @@ index 167922256b1cbbe1687c681a6e82b2a57eaab4a9..0a9c115acfe57d273cb418e7ccd7deaa
      "INSTALLER_DISK_SPACE": "Il n'y a pas assez d'espace disque libre. Choisissez un autre emplacement.",
      "INSTALLER_PER_USER": "Ce programme d'installation prend en charge uniquement l'utilisateur actuel. Désinstallez d’abord l’installation existante pour tous les utilisateurs.",
 diff --git a/apps/desktop/installer/locales/ja_JP.json b/apps/desktop/installer/locales/ja_JP.json
-index 72ef1cc64182f2e45b3a79d1608751504d7da336..a23941b54b0e4673a19f5e8e97319a259f0661d4 100644
+index 785bafdd7b1e760c67285e7a2ea917dab9367cac..3477dcb20ab770606d6fdba172e98d28db02fe28 100644
 --- a/apps/desktop/installer/locales/ja_JP.json
 +++ b/apps/desktop/installer/locales/ja_JP.json
 @@ -12,16 +12,16 @@
@@ -132,7 +132,7 @@ index 72ef1cc64182f2e45b3a79d1608751504d7da336..a23941b54b0e4673a19f5e8e97319a25
      "INSTALLER_DISK_SPACE": "ディスクの空き容量が不足しています。別の場所を選択してください。",
      "INSTALLER_PER_USER": "このインストーラーは現在のユーザーのみを対象としています。先にすべてのユーザー向けの既存のインストールを削除してください。",
 diff --git a/apps/desktop/installer/locales/pt_BR.json b/apps/desktop/installer/locales/pt_BR.json
-index 93aacd5dc8497086e7a33731f0f975a745e0efc7..b8a10bb9f9f07d8b80d620d7013388f848bec3e5 100644
+index 90b3ed8b8ea943abe4ed0c50f97025ab9090c73d..88c8694001cc228ed926d4f24208e5e4252d76a5 100644
 --- a/apps/desktop/installer/locales/pt_BR.json
 +++ b/apps/desktop/installer/locales/pt_BR.json
 @@ -12,16 +12,16 @@
@@ -156,7 +156,7 @@ index 93aacd5dc8497086e7a33731f0f975a745e0efc7..b8a10bb9f9f07d8b80d620d7013388f8
      "INSTALLER_DISK_SPACE": "Não há espaço livre suficiente em disco. Escolha outro local.",
      "INSTALLER_PER_USER": "Este instalador oferece suporte apenas ao usuário atual. Desinstale primeiro a instalação existente para todos os usuários.",
 diff --git a/apps/desktop/installer/locales/ru_RU.json b/apps/desktop/installer/locales/ru_RU.json
-index 20345ea37cec14655dac960117eee3f300a32f33..4c8bbdac2323a2df5a3fc1101342051dc7581d0d 100644
+index a1f9957dfd1ecc108f10860ee7688fd02f7e3b48..f91afc44e0182f69c6c887c210ae144833f0ed05 100644
 --- a/apps/desktop/installer/locales/ru_RU.json
 +++ b/apps/desktop/installer/locales/ru_RU.json
 @@ -12,16 +12,16 @@
@@ -180,7 +180,7 @@ index 20345ea37cec14655dac960117eee3f300a32f33..4c8bbdac2323a2df5a3fc1101342051d
      "INSTALLER_DISK_SPACE": "Недостаточно свободного места на диске. Выберите другое место.",
      "INSTALLER_PER_USER": "Этот установщик поддерживает только текущего пользователя. Сначала удалите существующую установку для всех пользователей.",
 diff --git a/apps/desktop/installer/locales/zh_CN.json b/apps/desktop/installer/locales/zh_CN.json
-index 7951f34340456b1db1b93060ea3bcf40852e24af..52461c5199a2fdc1bd3ef4859b1ca8957da460d0 100644
+index 2f6a9bbec0182680e7243b953b67a88bfc04759a..5f8981409b4d269284a8bada4940dce958c62a44 100644
 --- a/apps/desktop/installer/locales/zh_CN.json
 +++ b/apps/desktop/installer/locales/zh_CN.json
 @@ -12,16 +12,16 @@
@@ -204,7 +204,7 @@ index 7951f34340456b1db1b93060ea3bcf40852e24af..52461c5199a2fdc1bd3ef4859b1ca895
      "INSTALLER_DISK_SPACE": "此磁盘的可用空间不足，请选择其他位置。",
      "INSTALLER_PER_USER": "此安装程序仅支持当前用户。请先卸载已有的所有用户安装版本。",
 diff --git a/apps/desktop/package.json b/apps/desktop/package.json
-index affa86692fae297b6441223d91c49546ded1a1ad..6b6046c7fb18fd879b754129d487e440de99c35b 100644
+index 5fe98f50744bbe5ea890a972e835c69499c39888..0d90822c2ffaabaf0bc64f663e1135ea24e29574 100644
 --- a/apps/desktop/package.json
 +++ b/apps/desktop/package.json
 @@ -1,6 +1,6 @@
@@ -212,7 +212,7 @@ index affa86692fae297b6441223d91c49546ded1a1ad..6b6046c7fb18fd879b754129d487e440
    "name": "@deepseek-ai/dsh-desktop",
 -  "description": "Electron desktop shell for a bundled dsh runtime and external plugins",
 +  "description": "AI Shell Desktop",
-   "version": "0.2.2-rc.5",
+   "version": "0.3.0-rc.2",
    "private": true,
    "license": "MIT",
 diff --git a/apps/desktop/renderer/assets/welcome-brand.svg b/apps/desktop/renderer/assets/welcome-brand.svg
@@ -279,11 +279,59 @@ index 67c917d0bc664fe7d1b0cb30c4f2712d87587daf..f6e9ef9aca515f83b402c86237d2a671
 -</defs>
 +<text class="wordmark" x="205" y="21">AI Shell</text>
  </svg>
+diff --git a/apps/desktop/scripts/desktop-build-paths.mjs b/apps/desktop/scripts/desktop-build-paths.mjs
+index 53f29d23ec79262284bed782e44016968793deb5..943b774d32dedfe12fdb4a0331539c5a22f35233 100644
+--- a/apps/desktop/scripts/desktop-build-paths.mjs
++++ b/apps/desktop/scripts/desktop-build-paths.mjs
+@@ -4,14 +4,14 @@ import { isAbsolute, join, resolve } from 'node:path'
+ 
+ const APP_ROOT = resolve(import.meta.dirname, '..')
+ const BUILD_ROOT = join(APP_ROOT, '.desktop-build')
+-const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'])
++const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64', 'linux-arm64'])
+ 
+ /**
+  * Resolve the fixed build target selected by a packaging environment.
+  * @param {NodeJS.ProcessEnv} env - Packaging environment.
+  * @param {NodeJS.Platform} hostPlatform - Build-host platform used when no target override exists.
+  * @param {string} hostArch - Build-host architecture used when no target override exists.
+- * @returns {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'} Supported Desktop target name.
++ * @returns {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64'} Supported Desktop target name.
+  */
+ export function resolveDesktopBuildTarget(
+   env = process.env,
+@@ -26,7 +26,7 @@ export function resolveDesktopBuildTarget(
+   if (!SUPPORTED_TARGETS.has(target)) {
+     throw new Error(`desktop build paths: unsupported target ${target}`)
+   }
+-  return /** @type {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'} */ (target)
++  return /** @type {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64'} */ (target)
+ }
+ 
+ function assertSupportedTarget(target) {
+@@ -37,7 +37,7 @@ function assertSupportedTarget(target) {
+ 
+ /**
+  * Return the mutable preparation and artifact directories owned by one release target.
+- * @param {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64'} target - Supported Desktop target name.
++ * @param {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'} target - Supported Desktop target name.
+  * @param {NodeJS.ProcessEnv} environment - Packaging environment with an optional absolute cache directory.
+  * @returns {{ root: string, artifacts: string, unsignedArtifacts: string, unnotarizedArtifacts: string, runtime: string, packageSet: string, dsh: string, dshPnpm: string, electron: string, packedDsh: string, packedVendor: string, packedLandlock: string, downloads: string, pnpmStore: string }} Target paths plus shared download and package caches.
+  */
+@@ -70,7 +70,7 @@ export function desktopTargetBuildPaths(target, environment = process.env) {
+ /**
+  * Return the platform and architecture of the payload one release target prepares.
+  * Windows is prepared as x64 only, so this differs from the build host on an arm64 Windows machine.
+- * @param {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64' | 'linux-arm64'} target - Supported Desktop target name.
++ * @param {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'} target - Supported Desktop target name.
+  * @returns {{ platform: 'darwin' | 'win32' | 'linux', arch: 'arm64' | 'x64' }} Platform and architecture of the prepared payload.
+  */
+ export function desktopTargetPlatform(target) {
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 7008ac747f7bee716e41143995e0fe6056866a6e..dec951330351f796331e3f4e6113e9164766a26c 100644
+index 7aea950d57bc0968ac685e9c25d3a8f8268b0b20..a385767f76cc2ec515e93bc03a84e84d393955a0 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -111,7 +111,7 @@ export function createElectronBuilderConfig(
+@@ -120,7 +120,7 @@ export function createElectronBuilderConfig(
    const packaged = resolveDesktopBuildCommit(env)
    return {
      appId,
@@ -291,8 +339,8 @@ index 7008ac747f7bee716e41143995e0fe6056866a6e..dec951330351f796331e3f4e6113e916
 +    protocols: [{ name: 'AI Shell', schemes: ['dsh'] }],
      extraMetadata: {
        dshDesktopAppId: appId,
-       dshDesktopUpdateChannel: update?.channel ?? 'nightly',
-@@ -119,7 +119,7 @@ export function createElectronBuilderConfig(
+       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
+@@ -128,7 +128,7 @@ export function createElectronBuilderConfig(
        ...buildVersion === productVersion ? {} : { version: buildVersion },
        ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
      },
@@ -301,36 +349,18 @@ index 7008ac747f7bee716e41143995e0fe6056866a6e..dec951330351f796331e3f4e6113e916
      // The default copyright uses author.name; this line names the product instead.
      copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
-diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 88d772fc7e464d62673e217f9948192f8c407c22..7715ee75c56e84bcf88b5b5d099947f131ccce08 100644
---- a/apps/desktop/scripts/smoke-packaged-runtime.ts
-+++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
-@@ -16,11 +16,11 @@ const linux = target === 'linux-x64' || target === 'linux-arm64'
- if (values.unsigned && !windows && !linux && target !== 'mac-arm64' && target !== 'mac-x64') throw new Error('desktop smoke: unsigned artifacts require Windows, Linux, or macOS')
- const application = windows ? join(artifacts, 'win-unpacked')
-   : linux ? join(artifacts, 'linux-unpacked')
--    : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
-+    : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'AI Shell.app', 'Contents')
- const resources = join(application, windows || linux ? 'resources' : 'Resources')
--const executable = windows ? join(application, 'DeepSeek Harness.exe')
-+const executable = windows ? join(application, 'AI Shell.exe')
-   : linux ? join(artifacts, 'linux-unpacked', '@deepseek-aidsh-desktop')
--    : join(application, 'MacOS', 'DeepSeek Harness')
-+    : join(application, 'MacOS', 'AI Shell')
- const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
-   resolveDesktopPackageTarget(target))
- if (windows && !values.unsigned) await verifyWindowsCode(application)
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c2dc39554 100644
+index ea261784b1cb11fb0ba97bacf20273b73a88e7ce..0bd86682c2d92b9e4cc759ad8d2915dd694f0277 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
-@@ -31,19 +31,19 @@ export const en = {
+@@ -31,20 +31,20 @@ export const en = {
    application: 'Application',
    fileMenu: 'File',
    closePage: 'Close Page or Window',
 -  aboutMenu: 'About DeepSeek Harness',
--  aboutProduct: 'DeepSeek Harness',
 +  aboutMenu: 'About AI Shell',
+   settingsMenu: 'Settings…',
+-  aboutProduct: 'DeepSeek Harness',
 +  aboutProduct: 'AI Shell',
    aboutVersion: 'Version V{version}',
 -  hideApplication: 'Hide DeepSeek Harness',
@@ -350,7 +380,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    quitActiveTasks: 'Running tasks will be interrupted.',
    quitScheduledTasks: 'Scheduled tasks will not run while the app is closed.',
    quitActiveAndScheduledTasks: 'Running tasks will be interrupted, and scheduled tasks will not run while the app is closed.',
-@@ -58,7 +58,7 @@ export const en = {
+@@ -59,7 +59,7 @@ export const en = {
    copy: 'Copy',
    paste: 'Paste',
    selectAll: 'Select All',
@@ -359,7 +389,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    fatalSummary: 'The application could not start or stopped unexpectedly.',
    startupAddressInUse: 'Another DSH instance (such as dsh web or the desktop app) is running. They cannot start at the same time. Quit the other running DSH instance, then restart.',
    diagnosticTruncated: '… Error details shortened.',
-@@ -73,10 +73,10 @@ export const en = {
+@@ -74,10 +74,10 @@ export const en = {
    restartApplication: 'Restart',
    recoveryOperationFailed: 'The recovery operation failed',
    disableThirdPartyPlugins: 'Disable third-party plugins, back up profile patch, and restart',
@@ -373,7 +403,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    welcomeTaglineAfter: '',
    welcomeDescription: 'Build potential. Explore intelligence.',
    welcomeAuthStarting: 'Opening sign in…',
-@@ -152,7 +152,7 @@ export const en = {
+@@ -153,7 +153,7 @@ export const en = {
    updateFullscreenTimeout: 'Could not exit fullscreen. Exit fullscreen, then retry the update.',
    updateStopFailed: 'Could not safely stop the tasks. The update has not been installed. Please try again later.',
    updateTechnicalDetails: 'View technical details',
@@ -382,13 +412,14 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    updateAvailable: 'New version available: {version}',
    updateDetail: 'Once the download is complete, you can install the update and restart the app.',
    installAndRestart: 'Install and Restart',
-@@ -226,19 +226,19 @@ export const zh = {
+@@ -227,20 +227,20 @@ export const zh = {
    application: '应用',
    fileMenu: '文件',
    closePage: '关闭页面或窗口',
 -  aboutMenu: '关于 DeepSeek Harness',
--  aboutProduct: 'DeepSeek Harness',
 +  aboutMenu: '关于 AI Shell',
+   settingsMenu: '设置…',
+-  aboutProduct: 'DeepSeek Harness',
 +  aboutProduct: 'AI Shell',
    aboutVersion: '版本 V{version}',
 -  hideApplication: '隐藏 DeepSeek Harness',
@@ -408,7 +439,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    quitActiveTasks: '当前正在运行的任务将会中断',
    quitScheduledTasks: '应用关闭期间，定时任务不会运行',
    quitActiveAndScheduledTasks: '当前正在运行的任务将会中断，且应用关闭期间，定时任务不会运行',
-@@ -253,7 +253,7 @@ export const zh = {
+@@ -255,7 +255,7 @@ export const zh = {
    copy: '复制',
    paste: '粘贴',
    selectAll: '全选',
@@ -417,7 +448,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    fatalSummary: '应用无法启动或已意外停止。',
    startupAddressInUse: '有其他正在运行的 DSH（如其他 dsh web、桌面端），无法同时启动，请退出其他正在运行的 DSH 后重启。',
    diagnosticTruncated: '… 错误详情已截短。',
-@@ -268,10 +268,10 @@ export const zh = {
+@@ -270,10 +270,10 @@ export const zh = {
    restartApplication: '重启',
    recoveryOperationFailed: '恢复操作失败',
    disableThirdPartyPlugins: '禁用第三方插件、备份 profile patch 并重启',
@@ -431,7 +462,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    welcomeTaglineAfter: '',
    welcomeDescription: '组装无限可能，共探智能上限',
    welcomeAuthStarting: '正在打开登录…',
-@@ -347,7 +347,7 @@ export const zh = {
+@@ -349,7 +349,7 @@ export const zh = {
    updateFullscreenTimeout: '无法退出全屏，请退出全屏后重试更新',
    updateStopFailed: '未能安全停止任务，更新尚未安装，请稍后重试。',
    updateTechnicalDetails: '查看技术详情',
@@ -440,13 +471,14 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    updateAvailable: '发现新版本 {version}',
    updateDetail: '下载完成后，可安装并重启应用。',
    installAndRestart: '安装并重启',
-@@ -419,19 +419,19 @@ export const ja = {
+@@ -421,20 +421,20 @@ export const ja = {
    application: 'アプリケーション',
    fileMenu: 'ファイル',
    closePage: 'ページまたはウィンドウを閉じる',
 -  aboutMenu: 'DeepSeek Harness について',
--  aboutProduct: 'DeepSeek Harness',
 +  aboutMenu: 'AI Shell について',
+   settingsMenu: '設定…',
+-  aboutProduct: 'DeepSeek Harness',
 +  aboutProduct: 'AI Shell',
    aboutVersion: 'バージョン V{version}',
 -  hideApplication: 'DeepSeek Harness を隠す',
@@ -466,7 +498,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    quitActiveTasks: '実行中のタスクは中断されます。',
    quitScheduledTasks: 'アプリの終了中はスケジュールされたタスクが実行されません。',
    quitActiveAndScheduledTasks: '実行中のタスクは中断され、アプリの終了中はスケジュールされたタスクが実行されません。',
-@@ -446,7 +446,7 @@ export const ja = {
+@@ -449,7 +449,7 @@ export const ja = {
    copy: 'コピー',
    paste: '貼り付け',
    selectAll: 'すべて選択',
@@ -475,7 +507,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    fatalSummary: 'アプリケーションを起動できなかったか、予期せず停止しました。',
    startupAddressInUse: '別の DSH インスタンス (dsh web やデスクトップアプリなど) が実行中です。同時に起動することはできません。実行中の他の DSH インスタンスを終了してから再起動してください。',
    diagnosticTruncated: '… エラー詳細は省略されています。',
-@@ -461,10 +461,10 @@ export const ja = {
+@@ -464,10 +464,10 @@ export const ja = {
    restartApplication: '再起動',
    recoveryOperationFailed: '復旧操作に失敗しました',
    disableThirdPartyPlugins: 'サードパーティのプラグインを無効化し、プロファイルパッチをバックアップして再起動',
@@ -489,7 +521,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    welcomeTaglineAfter: '',
    welcomeDescription: '可能性を築く。知能を探求する。',
    welcomeAuthStarting: 'ログインを開いています…',
-@@ -540,7 +540,7 @@ export const ja = {
+@@ -543,7 +543,7 @@ export const ja = {
    updateFullscreenTimeout: 'フルスクリーンを終了できませんでした。フルスクリーンを終了してからアップデートを再試行してください。',
    updateStopFailed: 'タスクを安全に停止できませんでした。アップデートはインストールされていません。後でもう一度お試しください。',
    updateTechnicalDetails: '技術的な詳細を表示',
@@ -498,13 +530,14 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    updateAvailable: '新しいバージョンがあります: {version}',
    updateDetail: 'ダウンロードが完了したら、アップデートをインストールしてアプリを再起動できます。',
    installAndRestart: 'インストールして再起動',
-@@ -612,19 +612,19 @@ export const es = {
+@@ -615,20 +615,20 @@ export const es = {
    application: 'Solicitud',
    fileMenu: 'Archivo',
    closePage: 'Cerrar página o ventana',
 -  aboutMenu: 'Acerca de DeepSeek Harness',
--  aboutProduct: 'DeepSeek Harness',
 +  aboutMenu: 'Acerca de AI Shell',
+   settingsMenu: 'Configuración…',
+-  aboutProduct: 'DeepSeek Harness',
 +  aboutProduct: 'AI Shell',
    aboutVersion: 'Versión V{version}',
 -  hideApplication: 'Ocultar DeepSeek Harness',
@@ -524,7 +557,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    quitActiveTasks: 'Las tareas en ejecución se interrumpirán.',
    quitScheduledTasks: 'Las tareas programadas no se ejecutarán mientras la aplicación esté cerrada.',
    quitActiveAndScheduledTasks: 'Las tareas en ejecución se interrumpirán y las tareas programadas no se ejecutarán mientras la aplicación esté cerrada.',
-@@ -639,7 +639,7 @@ export const es = {
+@@ -643,7 +643,7 @@ export const es = {
    copy: 'Copiar',
    paste: 'Pegar',
    selectAll: 'Seleccionar todo',
@@ -533,7 +566,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    fatalSummary: 'La aplicación no pudo iniciarse o se detuvo inesperadamente.',
    startupAddressInUse: 'Se está ejecutando otra instancia de DSH (como la web de dsh o la aplicación de escritorio). No pueden empezar al mismo tiempo. Salga de la otra instancia DSH en ejecución y luego reinicie.',
    diagnosticTruncated: '… Detalles del error acortados.',
-@@ -654,10 +654,10 @@ export const es = {
+@@ -658,10 +658,10 @@ export const es = {
    restartApplication: 'Reiniciar',
    recoveryOperationFailed: 'La operación de recuperación falló',
    disableThirdPartyPlugins: 'Deshabilite los complementos de terceros, haga una copia de seguridad del parche del perfil y reinicie',
@@ -547,7 +580,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    welcomeTaglineAfter: '',
    welcomeDescription: 'Desarrollar potencial. Explora la inteligencia.',
    welcomeAuthStarting: 'Abriendo inicio de sesión…',
-@@ -733,7 +733,7 @@ export const es = {
+@@ -737,7 +737,7 @@ export const es = {
    updateFullscreenTimeout: 'No se pudo salir de la pantalla completa. Salga de la pantalla completa y luego vuelva a intentar la actualización.',
    updateStopFailed: 'No se pudieron detener las tareas de forma segura. La actualización no se ha instalado. Inténtelo de nuevo más tarde.',
    updateTechnicalDetails: 'Ver detalles técnicos',
@@ -556,13 +589,14 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    updateAvailable: 'Nueva versión disponible: {version}',
    updateDetail: 'Una vez que se completa la descarga, puede instalar la actualización y reiniciar la aplicación.',
    installAndRestart: 'Instalar y reiniciar',
-@@ -805,19 +805,19 @@ export const fr = {
+@@ -809,20 +809,20 @@ export const fr = {
    application: 'Application',
    fileMenu: 'Fichier',
    closePage: 'Fermer la page ou la fenêtre',
 -  aboutMenu: 'À propos de DeepSeek Harness',
--  aboutProduct: 'DeepSeek Harness',
 +  aboutMenu: 'À propos de AI Shell',
+   settingsMenu: 'Paramètres…',
+-  aboutProduct: 'DeepSeek Harness',
 +  aboutProduct: 'AI Shell',
    aboutVersion: 'VersionV{version}',
 -  hideApplication: 'Masquer DeepSeek Harness',
@@ -582,7 +616,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    quitActiveTasks: 'Les tâches en cours seront interrompues.',
    quitScheduledTasks: "Les tâches planifiées ne s'exécuteront pas lorsque l'application est fermée.",
    quitActiveAndScheduledTasks: "Les tâches en cours d'exécution seront interrompues et les tâches planifiées ne s'exécuteront pas tant que l'application sera fermée.",
-@@ -832,7 +832,7 @@ export const fr = {
+@@ -837,7 +837,7 @@ export const fr = {
    copy: 'Copier',
    paste: 'Coller',
    selectAll: 'Sélectionner tout',
@@ -591,7 +625,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    fatalSummary: "L'application n'a pas pu démarrer ou s'est arrêtée de manière inattendue.",
    startupAddressInUse: "Une autre instance DSH (telle que le Web dsh ou l'application de bureau) est en cours d'exécution. Ils ne peuvent pas démarrer en même temps. Quittez l'autre instance DSH en cours d'exécution, puis redémarrez.",
    diagnosticTruncated: '… Détails de l’erreur raccourcis.',
-@@ -847,10 +847,10 @@ export const fr = {
+@@ -852,10 +852,10 @@ export const fr = {
    restartApplication: 'Redémarrer',
    recoveryOperationFailed: "L'opération de récupération a échoué",
    disableThirdPartyPlugins: 'Désactivez les plugins tiers, sauvegardez le correctif de profil et redémarrez',
@@ -605,7 +639,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    welcomeTaglineAfter: '',
    welcomeDescription: "Développer le potentiel. Explorez l'intelligence.",
    welcomeAuthStarting: 'Ouverture de la connexion…',
-@@ -926,7 +926,7 @@ export const fr = {
+@@ -931,7 +931,7 @@ export const fr = {
    updateFullscreenTimeout: 'Impossible de quitter le mode plein écran. Quittez le mode plein écran, puis réessayez la mise à jour.',
    updateStopFailed: "Impossible d'arrêter les tâches en toute sécurité. La mise à jour n'a pas été installée. Veuillez réessayer plus tard.",
    updateTechnicalDetails: 'Voir les détails techniques',
@@ -614,13 +648,14 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    updateAvailable: 'Nouvelle version disponible : {version}',
    updateDetail: "Une fois le téléchargement terminé, vous pouvez installer la mise à jour et redémarrer l'application.",
    installAndRestart: 'Installer et redémarrer',
-@@ -998,19 +998,19 @@ export const de = {
+@@ -1003,20 +1003,20 @@ export const de = {
    application: 'Anwendung',
    fileMenu: 'Datei',
    closePage: 'Seite oder Fenster schließen',
 -  aboutMenu: 'Über DeepSeek Harness',
--  aboutProduct: 'DeepSeek Harness',
 +  aboutMenu: 'Über AI Shell',
+   settingsMenu: 'Einstellungen…',
+-  aboutProduct: 'DeepSeek Harness',
 +  aboutProduct: 'AI Shell',
    aboutVersion: 'Version V{version}',
 -  hideApplication: 'DeepSeek Harness ausblenden',
@@ -640,7 +675,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    quitActiveTasks: 'Laufende Aufgaben werden unterbrochen.',
    quitScheduledTasks: 'Geplante Aufgaben werden nicht ausgeführt, während die App geschlossen ist.',
    quitActiveAndScheduledTasks: 'Laufende Aufgaben werden unterbrochen und geplante Aufgaben werden nicht ausgeführt, während die App geschlossen ist.',
-@@ -1025,7 +1025,7 @@ export const de = {
+@@ -1031,7 +1031,7 @@ export const de = {
    copy: 'Kopieren',
    paste: 'Einfügen',
    selectAll: 'Alles auswählen',
@@ -649,7 +684,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    fatalSummary: 'Die Anwendung konnte nicht gestartet werden oder wurde unerwartet gestoppt.',
    startupAddressInUse: 'Eine andere DSH-Instanz (z. B. dsh Web oder die Desktop-App) wird ausgeführt. Sie können nicht gleichzeitig starten. Beenden Sie die andere laufende DSH-Instanz und starten Sie sie neu.',
    diagnosticTruncated: '… Fehlerdetails gekürzt.',
-@@ -1040,10 +1040,10 @@ export const de = {
+@@ -1046,10 +1046,10 @@ export const de = {
    restartApplication: 'Neustart',
    recoveryOperationFailed: 'Der Wiederherstellungsvorgang ist fehlgeschlagen',
    disableThirdPartyPlugins: 'Deaktivieren Sie Plugins von Drittanbietern, sichern Sie den Profil-Patch und starten Sie neu',
@@ -663,7 +698,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    welcomeTaglineAfter: '',
    welcomeDescription: 'Potenzial aufbauen. Entdecken Sie Intelligenz.',
    welcomeAuthStarting: 'Anmeldung wird geöffnet…',
-@@ -1119,7 +1119,7 @@ export const de = {
+@@ -1125,7 +1125,7 @@ export const de = {
    updateFullscreenTimeout: 'Der Vollbildmodus konnte nicht beendet werden. Beenden Sie den Vollbildmodus und versuchen Sie dann erneut, das Update durchzuführen.',
    updateStopFailed: 'Die Aufgaben konnten nicht sicher gestoppt werden. Das Update wurde nicht installiert. Bitte versuchen Sie es später noch einmal.',
    updateTechnicalDetails: 'Technische Details anzeigen',
@@ -672,13 +707,14 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    updateAvailable: 'Neue Version verfügbar: {version}',
    updateDetail: 'Sobald der Download abgeschlossen ist, können Sie das Update installieren und die App neu starten.',
    installAndRestart: 'Installieren und neu starten',
-@@ -1191,19 +1191,19 @@ export const ru = {
+@@ -1197,20 +1197,20 @@ export const ru = {
    application: 'Приложение',
    fileMenu: 'Файл',
    closePage: 'Закрыть страницу или окно',
 -  aboutMenu: 'О DeepSeek Harness',
--  aboutProduct: 'DeepSeek Harness',
 +  aboutMenu: 'О AI Shell',
+   settingsMenu: 'Настройки…',
+-  aboutProduct: 'DeepSeek Harness',
 +  aboutProduct: 'AI Shell',
    aboutVersion: 'Версия V{version}',
 -  hideApplication: 'Скрыть DeepSeek Harness',
@@ -698,7 +734,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    quitActiveTasks: 'Выполнение задач будет прервано.',
    quitScheduledTasks: 'Запланированные задачи не будут выполняться, пока приложение закрыто.',
    quitActiveAndScheduledTasks: 'Выполнение задач будет прервано, а запланированные задачи не будут выполняться, пока приложение закрыто.',
-@@ -1218,7 +1218,7 @@ export const ru = {
+@@ -1225,7 +1225,7 @@ export const ru = {
    copy: 'Копировать',
    paste: 'Вставить',
    selectAll: 'Выбрать все',
@@ -707,7 +743,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    fatalSummary: 'Приложение не могло запуститься или неожиданно остановилось.',
    startupAddressInUse: 'Другой экземпляр DSH (например, веб-приложение dsh или настольное приложение) запущен. Они не могут начаться одновременно. Закройте другой работающий экземпляр DSH, а затем перезапустите.',
    diagnosticTruncated: '… Подробности об ошибках сокращены.',
-@@ -1233,10 +1233,10 @@ export const ru = {
+@@ -1240,10 +1240,10 @@ export const ru = {
    restartApplication: 'Перезапустить',
    recoveryOperationFailed: 'Операция восстановления не удалась',
    disableThirdPartyPlugins: 'Отключите сторонние плагины, создайте резервную копию патча профиля и перезапустите.',
@@ -721,7 +757,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    welcomeTaglineAfter: '',
    welcomeDescription: 'Развивайте потенциал. Исследуйте интеллект.',
    welcomeAuthStarting: 'Открытие входа в систему…',
-@@ -1312,7 +1312,7 @@ export const ru = {
+@@ -1319,7 +1319,7 @@ export const ru = {
    updateFullscreenTimeout: 'Не удалось выйти из полноэкранного режима. Выйдите из полноэкранного режима и повторите попытку обновления.',
    updateStopFailed: 'Не удалось безопасно остановить задачи. Обновление не установлено. Пожалуйста, повторите попытку позже.',
    updateTechnicalDetails: 'Посмотреть технические подробности',
@@ -730,13 +766,14 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    updateAvailable: 'Доступна новая версия: {version}.',
    updateDetail: 'После завершения загрузки вы можете установить обновление и перезапустить приложение.',
    installAndRestart: 'Установить и перезапустить',
-@@ -1384,19 +1384,19 @@ export const pt = {
+@@ -1391,20 +1391,20 @@ export const pt = {
    application: 'Aplicativo',
    fileMenu: 'Arquivo',
    closePage: 'Fechar página ou janela',
 -  aboutMenu: 'Sobre DeepSeek Harness',
--  aboutProduct: 'DeepSeek Harness',
 +  aboutMenu: 'Sobre AI Shell',
+   settingsMenu: 'Configurações…',
+-  aboutProduct: 'DeepSeek Harness',
 +  aboutProduct: 'AI Shell',
    aboutVersion: 'Versão V{version}',
 -  hideApplication: 'Ocultar DeepSeek Harness',
@@ -756,7 +793,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    quitActiveTasks: 'As tarefas em execução serão interrompidas.',
    quitScheduledTasks: 'As tarefas agendadas não serão executadas enquanto o aplicativo estiver fechado.',
    quitActiveAndScheduledTasks: 'As tarefas em execução serão interrompidas e as tarefas agendadas não serão executadas enquanto o aplicativo estiver fechado.',
-@@ -1411,7 +1411,7 @@ export const pt = {
+@@ -1419,7 +1419,7 @@ export const pt = {
    copy: 'Copiar',
    paste: 'Colar',
    selectAll: 'Selecionar tudo',
@@ -765,7 +802,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    fatalSummary: 'O aplicativo não pôde ser iniciado ou parou inesperadamente.',
    startupAddressInUse: 'Outra instância DSH (como dsh web ou aplicativo de desktop) está em execução. Eles não podem começar ao mesmo tempo. Saia da outra instância DSH em execução e reinicie.',
    diagnosticTruncated: '… Detalhes do erro reduzidos.',
-@@ -1426,10 +1426,10 @@ export const pt = {
+@@ -1434,10 +1434,10 @@ export const pt = {
    restartApplication: 'Reiniciar',
    recoveryOperationFailed: 'A operação de recuperação falhou',
    disableThirdPartyPlugins: 'Desative plug-ins de terceiros, faça backup do patch do perfil e reinicie',
@@ -779,7 +816,7 @@ index 3e2db64e2490706d4042da4644f430c3ad043903..4ea5b94fb8fa482479933db39300d97c
    welcomeTaglineAfter: '',
    welcomeDescription: 'Construir potencial. Explore a inteligência.',
    welcomeAuthStarting: 'Abrindo login…',
-@@ -1505,7 +1505,7 @@ export const pt = {
+@@ -1513,7 +1513,7 @@ export const pt = {
    updateFullscreenTimeout: 'Não foi possível sair da tela cheia. Saia da tela inteira e tente atualizar novamente.',
    updateStopFailed: 'Não foi possível interromper as tarefas com segurança. A atualização não foi instalada. Por favor, tente novamente mais tarde.',
    updateTechnicalDetails: 'Ver detalhes técnicos',

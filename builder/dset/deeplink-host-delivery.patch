@@ -91,18 +91,18 @@ index 0000000000000000000000000000000000000000..c1eb7181f1a0f8a6e7e4d34ef6bdea1b
 +  return `family=${family}`
 +}
 diff --git a/apps/desktop-host/src/index.ts b/apps/desktop-host/src/index.ts
-index 966e51a364149c0a00fe33d124aa7f17c88e16d3..b166824bc69cfac35502b50fae7bed296d048411 100644
+index 5e6fea219f86a02b2e44031bb485ff73187f24ca..016a1ece53ae0650e59210c222ae07c2699db0f7 100644
 --- a/apps/desktop-host/src/index.ts
 +++ b/apps/desktop-host/src/index.ts
-@@ -15,6 +15,7 @@ import { installDesktopUpdateTaskControl } from './update-tasks.ts'
+@@ -17,6 +17,7 @@ import { installDesktopUpdateTaskControl } from './update-tasks.ts'
  import { installDesktopQuitInspection } from './quit-inspection.ts'
  import { installPlatformSessionPublisher } from './platform-session.ts'
  import { installOperationDiagnostics } from './operation-diagnostics.ts'
 +import { DeepLinkReceiver } from './deep-links.ts'
+ import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
+ import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
  
- async function main(): Promise<void> {
-   const runId = randomUUID() as PluginOperationRunId
-@@ -51,6 +52,12 @@ async function main(): Promise<void> {
+@@ -79,6 +80,12 @@ async function main(): Promise<void> {
      updateTasks?: ReturnType<typeof installDesktopUpdateTaskControl>
      quitInspection?: ReturnType<typeof installDesktopQuitInspection>
    } = {}
@@ -112,10 +112,10 @@ index 966e51a364149c0a00fe33d124aa7f17c88e16d3..b166824bc69cfac35502b50fae7bed29
 +  // buffer #2. The receiver NEVER parses the URL (the aishell-dsh-deeplink
 +  // plugin owns parsing; see deep-links.ts).
 +  let deepLinks: DeepLinkReceiver | undefined
-   const send = (message: object): Promise<void> => new Promise((resolve, reject) => {
-     if (!process.connected || process.send === undefined) { resolve(); return }
-     process.send(message, (error) => { if (error === null) resolve(); else reject(error) })
-@@ -70,6 +77,14 @@ async function main(): Promise<void> {
+   const stop = (): Promise<void> => stopping ??= (async () => {
+     for (const abort of dragReads.values()) abort.abort()
+     await Promise.allSettled(dragTasks)
+@@ -94,6 +101,14 @@ async function main(): Promise<void> {
    process.on('message', (message: unknown) => {
      if (typeof message !== 'object' || message === null || !('type' in message)) return
      if (message.type === 'shutdown') { void stop(); return }
@@ -130,14 +130,14 @@ index 966e51a364149c0a00fe33d124aa7f17c88e16d3..b166824bc69cfac35502b50fae7bed29
      if (message.type === 'file-drag-cancel') {
        if ('requestId' in message && typeof message.requestId === 'number') dragReads.get(message.requestId)?.abort()
        return
-@@ -129,6 +144,7 @@ async function main(): Promise<void> {
+@@ -162,6 +177,7 @@ async function main(): Promise<void> {
    installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
    control.updateTasks = installDesktopUpdateTaskControl(ctx)
    control.quitInspection = installDesktopQuitInspection(ctx)
 +  deepLinks = new DeepLinkReceiver(ctx)
+   if (receiverPath !== undefined) ctx.provide('desktopFrameReceiver', { path: receiverPath })
+   await ctx.plugin(sharedTexture)
    installPlatformSessionPublisher(ctx, (session) => {
-     if (process.connected) process.send?.({ type: 'platform-session', session })
-   })
 diff --git a/apps/desktop-host/tests/deep-links.spec.ts b/apps/desktop-host/tests/deep-links.spec.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..0b8fd173454102a6b40e7c0e43a0731b25411743
@@ -235,10 +235,10 @@ index 0000000000000000000000000000000000000000..0b8fd173454102a6b40e7c0e43a0731b
 +  })
 +})
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 5882dabb0dcca17df88dc91cfdaca740a7dc4582..afbe41ec3f89aafae72553165fb7a36fa41a2d8b 100644
+index ca1f74b8a5a73982216bca36eda559b9c7b94914..2b3b06041d9cd2a1fefdcaf0fd6629f0a3817bfc 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -111,7 +111,14 @@ export function createElectronBuilderConfig(
+@@ -120,7 +120,14 @@ export function createElectronBuilderConfig(
    const packaged = resolveDesktopBuildCommit(env)
    return {
      appId,
@@ -253,7 +253,7 @@ index 5882dabb0dcca17df88dc91cfdaca740a7dc4582..afbe41ec3f89aafae72553165fb7a36f
 +    protocols: [{ name: 'AI Shell', schemes: ['aishell'] }],
      extraMetadata: {
        dshDesktopAppId: appId,
-       dshDesktopUpdateChannel: update?.channel ?? 'nightly',
+       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
 diff --git a/apps/desktop/src/aishell-deeplink.ts b/apps/desktop/src/aishell-deeplink.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..7dd0cfdcda6dcc2cf8324719dd8715f03c5d3995
@@ -487,10 +487,10 @@ index 0000000000000000000000000000000000000000..7dd0cfdcda6dcc2cf8324719dd8715f0
 +  }
 +}
 diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
-index 0dc5afaa38937abbc99c374fa382234f830e9c49..661143b1e5affc3953195062cf208494e29d162a 100644
+index feaf2d82493865abd8b25855ce2e8ebad17436b1..3bf80628cbdfdecfe8c262147940f33d0d6655e1 100644
 --- a/apps/desktop/src/host-process.ts
 +++ b/apps/desktop/src/host-process.ts
-@@ -296,6 +296,22 @@ export class DesktopHostProcess {
+@@ -365,6 +365,22 @@ export class DesktopHostProcess {
      return { activeTasks: response.activeTasks, scheduledTasks: response.scheduledTasks }
    }
  
@@ -514,20 +514,20 @@ index 0dc5afaa38937abbc99c374fa382234f830e9c49..661143b1e5affc3953195062cf208494
     * @param address - Session-scoped file reference.
     * @param signal - preparation cancellation.
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index bb7f9c24e2122d50c35864f67f36ed4e6627be53..791f9cc911522455a90049af85d25e5261175fa2 100644
+index 19189d32982dcd661a0f3986ef02e69362b4a739..fd161dc664a11e30747e4b3dc5da6b5c4dcc72d9 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -43,6 +43,9 @@ import { readDeviceInfo } from './device-info.ts'
+@@ -45,6 +45,9 @@ import { readDeviceInfo } from './device-info.ts'
  import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
  import type { DesktopMessages } from './locale.ts'
  import { claimDesktopSingleInstance } from './single-instance.ts'
 +import {
 +  AISHELL_DEEPLINK_SCHEME, DeepLinkDelivery, DeepLinkSocketListener, findDeepLink, isOpenLiteral, realSocketPlatform,
 +} from './aishell-deeplink.ts'
- import { desktopUpdateChannel } from './update-channel.ts'
- import { DesktopUpdateCoordinator } from './update-coordinator.ts'
  import { AishellUpdateBridge, aishellPlatform } from './aishell-update-bridge.ts'
-@@ -77,9 +80,58 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
+ import { DesktopUpdateCoordinator } from './update-coordinator.ts'
+ import { prepareDesktopUpdateWindow } from './update-window.ts'
+@@ -78,9 +81,58 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
  import { DesktopTray } from './tray.ts'
  import { DesktopBackgroundNotice } from './background-notice.ts'
  
@@ -587,9 +587,9 @@ index bb7f9c24e2122d50c35864f67f36ed4e6627be53..791f9cc911522455a90049af85d25e52
  /**
   * Set by quit entries that must not ask: crash recovery exit and restart, and the
   * development restart command. The installer handoff has its own before-quit branch.
-@@ -878,6 +930,11 @@ async function main(): Promise<void> {
+@@ -892,6 +944,11 @@ async function main(): Promise<void> {
    const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
-     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : 'darwin',
+     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
      owner => isMandatory() || updateOverlays.input(owner).blocked)
 +  // AI Shell distribution (deeplink host delivery): the hub itself lives at
 +  // module scope (early URLs — cold-start argv, macOS pre-ready open-url —
@@ -597,9 +597,9 @@ index bb7f9c24e2122d50c35864f67f36ed4e6627be53..791f9cc911522455a90049af85d25e52
 +  // `.host` the send callback reads. Until this assignment the hub stashes;
 +  // the readiness observer below flushes once the Host child reports ready.
    const backend = new DesktopBackendController((onFailure) => {
-     const hostInspectPort = developmentHostInspectPort(development)
-     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
-@@ -954,11 +1011,20 @@ async function main(): Promise<void> {
+     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
+       inspectPort: developmentHostInspectPort(development),
+@@ -986,11 +1043,20 @@ async function main(): Promise<void> {
        updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
        inspectQuit: () => host.inspectQuit(),
        resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
@@ -620,7 +620,7 @@ index bb7f9c24e2122d50c35864f67f36ed4e6627be53..791f9cc911522455a90049af85d25e52
  
    const updateErrors = new WeakMap<DesktopUpdateState, Promise<void>>()
    const showUpdateFailure = (state: DesktopUpdateState): Promise<void> => {
-@@ -1602,6 +1668,10 @@ async function main(): Promise<void> {
+@@ -1688,6 +1754,10 @@ async function main(): Promise<void> {
      updateSchedule.dispose()
      powerMonitor.off('resume', automaticCheck)
      updates.dispose()
@@ -631,7 +631,7 @@ index bb7f9c24e2122d50c35864f67f36ed4e6627be53..791f9cc911522455a90049af85d25e52
    })
  
    const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
-@@ -1935,7 +2005,14 @@ async function main(): Promise<void> {
+@@ -2030,7 +2100,14 @@ async function main(): Promise<void> {
        await enterWorkspace()
      }
    }
@@ -647,7 +647,7 @@ index bb7f9c24e2122d50c35864f67f36ed4e6627be53..791f9cc911522455a90049af85d25e52
      if (quitting) return
      if (isMandatory()) { mandatoryUI?.focus(); return }
      const window = welcomeWindow ?? mainWindow
-@@ -1945,7 +2022,8 @@ async function main(): Promise<void> {
+@@ -2040,7 +2117,8 @@ async function main(): Promise<void> {
        return
      }
      // Startup and sign-out select the visible window before activation may reveal the workspace.
@@ -657,7 +657,7 @@ index bb7f9c24e2122d50c35864f67f36ed4e6627be53..791f9cc911522455a90049af85d25e52
      if (window.isMinimized()) window.restore()
      window.show()
      window.focus()
-@@ -1956,11 +2034,45 @@ async function main(): Promise<void> {
+@@ -2051,11 +2129,45 @@ async function main(): Promise<void> {
    // HKCR\dsh). Sharing "dsh://" caused last-installed-wins overwrite and
    // cross-app open-url races when the official DSH desktop and AI Shell
    // coexist on one machine.
@@ -708,7 +708,7 @@ index bb7f9c24e2122d50c35864f67f36ed4e6627be53..791f9cc911522455a90049af85d25e52
  
    app.on('activate', (_event, hasVisibleWindows) => {
      if (!hasVisibleWindows) focusPrimaryWindow()
-@@ -2110,7 +2222,38 @@ app.setName('AI Shell')
+@@ -2208,7 +2320,38 @@ app.setName('AI Shell')
  // again the day Electron reads the switch in time.
  if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11')
  

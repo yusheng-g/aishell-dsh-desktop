@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index c61de6cc5eff6b6d5ccda5a34b4504464809efa9..9eba2e26a7e6541d2c993d081eeecd2b6fa7c789 100644
+index c706b7ecd8806b9e1f9e526716c9fd6f7b263c85..a447793b233925cb13bcb96a2bac35a0b6172012 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
-@@ -199,7 +199,19 @@ export function resolveDesktopPackageTarget(
+@@ -204,7 +204,19 @@ export function resolveDesktopPackageTarget(
      throw new Error(`desktop package: ${name} requires a macOS build host`)
    }
    if (name === 'mac-arm64' && hostArch !== 'arm64') {
@@ -24,12 +24,12 @@ index c61de6cc5eff6b6d5ccda5a34b4504464809efa9..9eba2e26a7e6541d2c993d081eeecd2b
    if (name === 'mac-x64' && hostArch !== 'arm64' && hostArch !== 'x64') {
      throw new Error('desktop package: mac-x64 requires an Intel Mac or Apple Silicon with Rosetta')
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index 48bc8362ccfe55da488fdfcadc58a526dbfa8e93..e60ae2bffb546e58278eb1a90a226ce1a8b12a0a 100644
+index f1acddb8a8d8cdc23c55753da9ab591c28889989..4669a712dfae1f13390ca53620ff46c48ddb9335 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -46,6 +46,10 @@ const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
+@@ -50,6 +50,10 @@ const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
  const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
- const NODE = join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
+ const NODE = preparedElectronExecutable(BUILD_PATHS.electron, desktopTargetPlatform(resolveDesktopBuildTarget()).platform)
  const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
 +// D18 cross-build: the target's arch (mac-arm64 on an Intel host). Every
 +// target-arch binary execution below is rerouted or skipped when set.
@@ -38,7 +38,7 @@ index 48bc8362ccfe55da488fdfcadc58a526dbfa8e93..e60ae2bffb546e58278eb1a90a226ce1
  
  function manifestVersion(path: string, subject: string): string {
    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown }
-@@ -78,7 +82,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
+@@ -82,7 +86,7 @@ function runPnpm(args: readonly string[]): Promise<void> {
      const userConfig = join(config, 'npmrc')
      mkdirSync(config, { recursive: true })
      writeFileSync(userConfig, '')
@@ -47,7 +47,7 @@ index 48bc8362ccfe55da488fdfcadc58a526dbfa8e93..e60ae2bffb546e58278eb1a90a226ce1
        '--expose-internals',
        PNPM,
        `--config.registry=${registry}`,
-@@ -98,7 +102,17 @@ function runPnpm(args: readonly string[]): Promise<void> {
+@@ -102,7 +106,17 @@ function runPnpm(args: readonly string[]): Promise<void> {
          NPM_CONFIG_REGISTRY: registry,
          NPM_CONFIG_STORE_DIR: STORE_ROOT,
          NPM_CONFIG_USERCONFIG: userConfig,
@@ -66,7 +66,7 @@ index 48bc8362ccfe55da488fdfcadc58a526dbfa8e93..e60ae2bffb546e58278eb1a90a226ce1
          PATH: `${join(RUNTIME_ROOT, 'bin')}${delimiter}${process.env.PATH ?? ''}`,
          XDG_CACHE_HOME: join(PNPM_BUILD_STATE, 'cache'),
          XDG_CONFIG_HOME: config,
-@@ -137,6 +151,27 @@ async function main(): Promise<void> {
+@@ -141,6 +155,27 @@ async function main(): Promise<void> {
        lockfile,
        readDesktopCorePackageSet(BUILD_ROOT, release.version),
      )
@@ -94,7 +94,7 @@ index 48bc8362ccfe55da488fdfcadc58a526dbfa8e93..e60ae2bffb546e58278eb1a90a226ce1
      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:install', () => runPnpm(['install', '--prod', '--frozen-lockfile', '--trust-lockfile']))
      const packageSet = readDesktopCorePackageSet(BUILD_ROOT, release.version)
      const targetName = resolveDesktopBuildTarget()
-@@ -176,7 +211,15 @@ async function main(): Promise<void> {
+@@ -196,7 +231,15 @@ async function main(): Promise<void> {
      })
      const descriptor = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:verify-before-smoke', () => verifyDesktopRuntime(DSH_OUTPUT_ROOT, release.version, target))
      if (!process.argv.includes('--defer-runtime-smoke')) {
@@ -112,7 +112,7 @@ index 48bc8362ccfe55da488fdfcadc58a526dbfa8e93..e60ae2bffb546e58278eb1a90a226ce1
      }
    } catch (error) {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 9188c0910eb72f39c35d2b1784f32cb31b9b34ff..b1a5c1a36cef930167a987b54777a0bfa6470d65 100644
+index 26a1d34b1c149606738b4639981e1e712962a7dd..79575924f0e1061294c0108f28e7cf637863af0d 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
 @@ -1,9 +1,10 @@
@@ -130,7 +130,7 @@ index 9188c0910eb72f39c35d2b1784f32cb31b9b34ff..b1a5c1a36cef930167a987b54777a0bf
 @@ -28,6 +29,25 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
    rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
-   const executable = join(BUILD_PATHS.electron, platform === 'win32' ? 'electron.exe' : platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
+   const executable = preparedElectronExecutable(BUILD_PATHS.electron, platform)
 +  if (arch !== process.arch) {
 +    // D18 cross-build: the target-arch binary cannot execute on this host
 +    // (EBADARCH — found on the first mac-arm64 cross run). The embedded Node
@@ -142,7 +142,7 @@ index 9188c0910eb72f39c35d2b1784f32cb31b9b34ff..b1a5c1a36cef930167a987b54777a0bf
 +    const hostRoot = mkdtempSync(join(tmpdir(), 'desktop-electron-host-'))
 +    try {
 +      await extractZip(hostArchive, { dir: hostRoot })
-+      const hostExecutable = join(hostRoot, platform === 'win32' ? 'electron.exe' : platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
++      const hostExecutable = preparedElectronExecutable(hostRoot, platform)
 +      return execFileSync(hostExecutable, ['-p', 'process.versions.node'], {
 +        encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
 +      }).trim()
@@ -154,14 +154,14 @@ index 9188c0910eb72f39c35d2b1784f32cb31b9b34ff..b1a5c1a36cef930167a987b54777a0bf
      encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
    }).trim()
 diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
-index 7715ee75c56e84bcf88b5b5d099947f131ccce08..bfa15adebf9ad90ad5839b5a25eac4bacc7c1b53 100644
+index 53c7a277d1556e341531a754bc94bf03923f6c16..187a96d7c54cd08e4ece7d2fedd3ed4842a2c3be 100644
 --- a/apps/desktop/scripts/smoke-packaged-runtime.ts
 +++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
-@@ -23,5 +23,13 @@ const executable = windows ? join(application, 'AI Shell.exe')
-     : join(application, 'MacOS', 'AI Shell')
+@@ -15,5 +15,13 @@ const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skip
+ const { executable, resources } = unpackedDesktopPaths(artifacts, target)
  const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
    resolveDesktopPackageTarget(target))
--if (windows && !values.unsigned) await verifyWindowsCode(application)
+-if (windows && !values.unsigned) await verifyWindowsCode(dirname(executable))
 -await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
 +if (resolveDesktopPackageTarget(target).arch !== process.arch) {
 +  // D18 cross-build: the packaged binary is another arch and cannot execute
@@ -170,6 +170,6 @@ index 7715ee75c56e84bcf88b5b5d099947f131ccce08..bfa15adebf9ad90ad5839b5a25eac4ba
 +  // release.
 +  console.warn(`desktop smoke: packaged smoke skipped — ${target} cannot execute on this ${process.arch} host (cross-build artifact)`)
 +} else {
-+  if (windows && !values.unsigned) await verifyWindowsCode(application)
++  if (windows && !values.unsigned) await verifyWindowsCode(dirname(executable))
 +  await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
 +}

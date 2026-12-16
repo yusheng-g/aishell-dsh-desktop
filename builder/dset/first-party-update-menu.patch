@@ -198,10 +198,10 @@ index 0000000000000000000000000000000000000000..d82887eeffb858cf4bbd3cd3377471c3
 +})
 \ No newline at end of file
 diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
-index 8e26fb8d47489c3be38887d484f84915e9c13b91..0dc5afaa38937abbc99c374fa382234f830e9c49 100644
+index 3eac24036c0b14817a436011a1fa01b4ddf2af57..feaf2d82493865abd8b25855ce2e8ebad17436b1 100644
 --- a/apps/desktop/src/host-process.ts
 +++ b/apps/desktop/src/host-process.ts
-@@ -276,7 +276,11 @@ export class DesktopHostProcess {
+@@ -345,7 +345,11 @@ export class DesktopHostProcess {
     * an unanswered drain fails at the control-request deadline without authorizing installation.
     */
    async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boolean> {
@@ -215,10 +215,10 @@ index 8e26fb8d47489c3be38887d484f84915e9c13b91..0dc5afaa38937abbc99c374fa382234f
      return response.active
    }
 diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
-index 4ea5b94fb8fa482479933db39300d97c2dc39554..d65a6291c2f6c330e8ade6ac71ef8f41b44c8c8c 100644
+index 0bd86682c2d92b9e4cc759ad8d2915dd694f0277..42e23795cf2964cc90dba7f73f1c3803e38607d8 100644
 --- a/apps/desktop/src/locale.ts
 +++ b/apps/desktop/src/locale.ts
-@@ -190,6 +190,15 @@ export const en = {
+@@ -191,6 +191,15 @@ export const en = {
    mandatoryCopyFailed: 'Could not copy the link. Select and copy it below.',
    mandatoryAddress: 'Download link',
    mandatoryNotification: 'Return to the application to confirm installation and restart.',
@@ -234,7 +234,7 @@ index 4ea5b94fb8fa482479933db39300d97c2dc39554..d65a6291c2f6c330e8ade6ac71ef8f41
  } as const
  
  /** Every Desktop locale supplies the complete English key set. */
-@@ -385,6 +394,13 @@ export const zh = {
+@@ -387,6 +396,13 @@ export const zh = {
    mandatoryCopyFailed: '复制失败，请手动选择并复制下方链接。',
    mandatoryAddress: '下载链接',
    mandatoryNotification: '返回应用确认安装并重启。',
@@ -248,7 +248,7 @@ index 4ea5b94fb8fa482479933db39300d97c2dc39554..d65a6291c2f6c330e8ade6ac71ef8f41
  } as const satisfies DesktopMessages
  
  /** Japanese copy, checked against the English keys. */
-@@ -578,6 +594,10 @@ export const ja = {
+@@ -581,6 +597,10 @@ export const ja = {
    mandatoryCopyFailed: 'リンクをコピーできませんでした。以下から選択してコピーしてください。',
    mandatoryAddress: 'ダウンロードリンク',
    mandatoryNotification: 'アプリに戻り、インストールと再起動を確認してください。',
@@ -259,7 +259,7 @@ index 4ea5b94fb8fa482479933db39300d97c2dc39554..d65a6291c2f6c330e8ade6ac71ef8f41
  } satisfies Record<keyof typeof en, string>
  
  /** Spanish dictionary, checked against the English keys. */
-@@ -771,6 +791,10 @@ export const es = {
+@@ -775,6 +795,10 @@ export const es = {
    mandatoryCopyFailed: 'No se pudo copiar el enlace. Selecciónelo y cópielo a continuación.',
    mandatoryAddress: 'Enlace de descarga',
    mandatoryNotification: 'Regrese a la aplicación para confirmar la instalación y reiniciar.',
@@ -270,7 +270,7 @@ index 4ea5b94fb8fa482479933db39300d97c2dc39554..d65a6291c2f6c330e8ade6ac71ef8f41
  } satisfies DesktopMessages
  
  /** French dictionary, checked against the English keys. */
-@@ -964,6 +988,10 @@ export const fr = {
+@@ -969,6 +993,10 @@ export const fr = {
    mandatoryCopyFailed: 'Impossible de copier le lien. Sélectionnez-le et copiez-le ci-dessous.',
    mandatoryAddress: 'Lien de téléchargement',
    mandatoryNotification: "Revenez à l'application pour confirmer l'installation et redémarrer.",
@@ -281,7 +281,7 @@ index 4ea5b94fb8fa482479933db39300d97c2dc39554..d65a6291c2f6c330e8ade6ac71ef8f41
  } satisfies DesktopMessages
  
  /** German dictionary, checked against the English keys. */
-@@ -1157,6 +1185,10 @@ export const de = {
+@@ -1163,6 +1191,10 @@ export const de = {
    mandatoryCopyFailed: 'Der Link konnte nicht kopiert werden. Wählen Sie es aus und kopieren Sie es unten.',
    mandatoryAddress: 'Download-Link',
    mandatoryNotification: 'Kehren Sie zur Anwendung zurück, um die Installation zu bestätigen und neu zu starten.',
@@ -292,7 +292,7 @@ index 4ea5b94fb8fa482479933db39300d97c2dc39554..d65a6291c2f6c330e8ade6ac71ef8f41
  } satisfies DesktopMessages
  
  /** Russian dictionary, checked against the English keys. */
-@@ -1350,6 +1382,10 @@ export const ru = {
+@@ -1357,6 +1389,10 @@ export const ru = {
    mandatoryCopyFailed: 'Не удалось скопировать ссылку. Выделите и скопируйте его ниже.',
    mandatoryAddress: 'Ссылка для скачивания',
    mandatoryNotification: 'Вернитесь в приложение, чтобы подтвердить установку и перезапустить.',
@@ -303,7 +303,7 @@ index 4ea5b94fb8fa482479933db39300d97c2dc39554..d65a6291c2f6c330e8ade6ac71ef8f41
  } satisfies DesktopMessages
  
  /** Portuguese dictionary, checked against the English keys. */
-@@ -1543,6 +1579,10 @@ export const pt = {
+@@ -1551,6 +1587,10 @@ export const pt = {
    mandatoryCopyFailed: 'Não foi possível copiar o link. Selecione e copie abaixo.',
    mandatoryAddress: 'Link de download',
    mandatoryNotification: 'Retorne ao aplicativo para confirmar a instalação e reinicie.',
@@ -315,7 +315,7 @@ index 4ea5b94fb8fa482479933db39300d97c2dc39554..d65a6291c2f6c330e8ade6ac71ef8f41
  
  const dictionaries = { en, zh, ja, es, fr, de, ru, pt }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 2ca91fb9830003ef4e60772b5e8ea11c16f4bcad..fc833426763ababb4c69b13f1316b4af5ebb5262 100644
+index 7a2249935ebaf920dd90534a9c96a7f1af05d26d..b87d0b7db04354a0b8dff72b7206ca5450c6fbad 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -9,7 +9,9 @@ import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-prod
@@ -329,7 +329,7 @@ index 2ca91fb9830003ef4e60772b5e8ea11c16f4bcad..fc833426763ababb4c69b13f1316b4af
  import { join } from 'node:path'
  import { fileURLToPath } from 'node:url'
  import {
-@@ -363,7 +365,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+@@ -370,7 +372,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
        Menu.buildFromTemplate(items.map(item => ({
          ...item,
          // AI Shell distribution (Linux menu i18n): role labels are localized
@@ -338,7 +338,7 @@ index 2ca91fb9830003ef4e60772b5e8ea11c16f4bcad..fc833426763ababb4c69b13f1316b4af
          ...(process.platform !== 'darwin' && item.role !== undefined && item.role in messages
            ? { label: messages[item.role as keyof typeof messages] } : {}),
          accelerator: '',
-@@ -468,6 +470,10 @@ async function main(): Promise<void> {
+@@ -475,6 +477,10 @@ async function main(): Promise<void> {
      const controller = new AbortController()
      ordinaryDialogs.add(controller)
      try {
@@ -349,7 +349,7 @@ index 2ca91fb9830003ef4e60772b5e8ea11c16f4bcad..fc833426763ababb4c69b13f1316b4af
        if (parent === undefined) return { response: options.cancelId ?? 0, checkboxChecked: false }
        return await updateDialog.show(parent, { ...options, signal: controller.signal })
      }
-@@ -476,10 +482,346 @@ async function main(): Promise<void> {
+@@ -483,10 +489,346 @@ async function main(): Promise<void> {
    // Copy comes from the same locale as the update prompts so the dialog
    // chrome and its content never mix languages.
    const showAbout = async (): Promise<void> => {
@@ -697,7 +697,7 @@ index 2ca91fb9830003ef4e60772b5e8ea11c16f4bcad..fc833426763ababb4c69b13f1316b4af
    const commandManager = new DesktopCommandManager({
      resources: process.resourcesPath,
      isPackaged: app.isPackaged,
-@@ -1221,14 +1563,25 @@ async function main(): Promise<void> {
+@@ -1307,17 +1649,22 @@ async function main(): Promise<void> {
        { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
      : []
    const applicationItems = (): MenuItemConstructorOptions[] => [
@@ -714,6 +714,9 @@ index 2ca91fb9830003ef4e60772b5e8ea11c16f4bcad..fc833426763ababb4c69b13f1316b4af
 +    { label: currentDesktopLocale().messages.aboutMenu,
 +      click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } },
      { type: 'separator' },
+     shortcuts.settingsMenuItem(currentDesktopLocale().messages.settingsMenu,
+       enteredWorkspace && !isMandatory(), () => { focusPrimaryWindow() }),
+     { type: 'separator' },
 -    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
 +    // AI Shell distribution (D14 rev5): packaged builds route the item to the
 +    // first-party updater (async, off the click path — the ASYNC LAW note on
@@ -721,12 +724,6 @@ index 2ca91fb9830003ef4e60772b5e8ea11c16f4bcad..fc833426763ababb4c69b13f1316b4af
 +    { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))
 +      ? checkAishellUpdates()
 +      : openUpdatePrompt(true)) } },
-+    // AI Shell distribution (aishell command): the upstream "Manage dsh
-+    // Command…" menu item is removed on every platform — the dist installs
-+    // the `aishell` command itself (NSIS PATH entry on Windows, install.sh
-+    // symlink on Linux and macOS) and never routes through the upstream
-+    // command-manager, whose macOS contract manages `dsh` for the official
-+    // desktop. The manager instance stays wired for update coordination.
      { type: 'separator' },
      ...development ? [
        { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
@@ -811,7 +808,7 @@ index 8dc6ee90632bbab44957e49729a661964225e6df..de5b50ea47f1baf3abcf663fd61e2a14
        "version": "",
        "copyright": "",
 diff --git a/apps/desktop/tests/main-startup.spec.ts b/apps/desktop/tests/main-startup.spec.ts
-index c2b3dc3bb496189335b6763f45cb8e1a9eb2d9b4..a3d1e422180ceff7372c6311bc693bf8235baafd 100644
+index 33689dd4fff2d2064ee8444f9cc0769227b4a034..4c7afb364283ac66aca554c9d949c585e7c06866 100644
 --- a/apps/desktop/tests/main-startup.spec.ts
 +++ b/apps/desktop/tests/main-startup.spec.ts
 @@ -4,6 +4,7 @@ import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
@@ -822,7 +819,7 @@ index c2b3dc3bb496189335b6763f45cb8e1a9eb2d9b4..a3d1e422180ceff7372c6311bc693bf8
  import { join } from 'node:path'
  import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
  import { tmpdir } from 'node:os'
-@@ -20,6 +21,11 @@ type InvokeEvent = { sender?: unknown; senderFrame: { url: string } }
+@@ -21,6 +22,11 @@ type InvokeEvent = { sender?: unknown; senderFrame: { url: string } }
  type InvokeHandler = (event: InvokeEvent, ...args: unknown[]) => unknown
  
  const fileDrag = vi.hoisted(() => ({ dispose: vi.fn<() => Promise<void>>(), install: vi.fn() }))
@@ -833,8 +830,8 @@ index c2b3dc3bb496189335b6763f45cb8e1a9eb2d9b4..a3d1e422180ceff7372c6311bc693bf8
 +}))
  vi.mock('../src/file-drag.ts', () => ({ installDesktopFileDrag: () => { fileDrag.install(); return fileDrag.dispose } }))
  
- vi.mock('../src/web-document.ts', () => ({
-@@ -310,6 +316,44 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
+ const sharedTextures = vi.hoisted(() => ({ reset: vi.fn(async () => {}) }))
+@@ -330,6 +336,44 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
    readonly request: typeof fetch = (input, init) => fetch(input, init)
  } }))
  
@@ -879,15 +876,15 @@ index c2b3dc3bb496189335b6763f45cb8e1a9eb2d9b4..a3d1e422180ceff7372c6311bc693bf8
  vi.mock('electron', () => ({
    app: harness.app,
    BrowserWindow: harness.FakeWindow,
-@@ -831,7 +875,6 @@ describe('desktop main startup', () => {
+@@ -918,7 +962,6 @@ describe('desktop main startup', () => {
      const visible = menu.filter(item => item.visible !== false)
      expect(visible.map(item => item.role === 'quit' ? 'quit' : item.label ?? item.type)).toEqual([
-       messages.aboutMenu, 'separator', messages.checkUpdatesMenu,
+       messages.aboutMenu, 'separator', messages.settingsMenu, 'separator', messages.checkUpdatesMenu,
 -      ...platform === 'linux' ? [] : [messages.cliCommandMenu],
        'separator', ...packaged ? [] : [messages.reloadPageMenu, messages.restartAppHostMenu],
        messages.toggleDevToolsMenu, 'separator',
        ...platform === 'darwin' ? [messages.hideApplication, messages.hideOtherApplications, messages.showAllApplications, 'separator'] : [],
-@@ -884,21 +927,9 @@ describe('desktop main startup', () => {
+@@ -971,21 +1014,9 @@ describe('desktop main startup', () => {
        .toEqual(expected[`${platform}:${locale}`])
      expect(options.iconPath).toBe(packaged ? join('desktop-test-resources', 'icon.png')
        : join('desktop-test-app', 'resources', 'icon-windows.png'))
@@ -912,7 +909,7 @@ index c2b3dc3bb496189335b6763f45cb8e1a9eb2d9b4..a3d1e422180ceff7372c6311bc693bf8
    })
  
    it.each(['missing-file', 'missing-field', 'disabled'] as const)('suppresses every test auth dialog for %s while continuing update checks', async (configuration) => {
-@@ -952,6 +983,235 @@ describe('desktop main startup', () => {
+@@ -1039,6 +1070,235 @@ describe('desktop main startup', () => {
        .not.toContain(en.policyLoginRequired)
    })
  
@@ -1148,26 +1145,26 @@ index c2b3dc3bb496189335b6763f45cb8e1a9eb2d9b4..a3d1e422180ceff7372c6311bc693bf8
    it.each([false, true])('retains anonymous production checks with popup permission %s', async (allow) => {
      configureTestAuthPopup(allow)
      harness.embeddedPolicy = { origin: 'https://policy.example.com', authentication: 'anonymous',
-@@ -1399,7 +1659,7 @@ describe('desktop main startup', () => {
+@@ -1486,7 +1746,7 @@ describe('desktop main startup', () => {
      expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
      const application = handler(event, 'application', 48, 34)
      expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
--      '关于 DeepSeek Harness', 'separator', '检查更新…', '管理 dsh 命令…', 'separator', zh.toggleDevToolsMenu, 'separator', '退出',
-+      '关于 AI Shell', 'separator', '检查更新…', 'separator', zh.toggleDevToolsMenu, 'separator', '退出',
+-      '关于 DeepSeek Harness', 'separator', '设置…', 'separator', '检查更新…', '管理 dsh 命令…', 'separator', zh.toggleDevToolsMenu, 'separator', '退出',
++      '关于 AI Shell', 'separator', '设置…', 'separator', '检查更新…', 'separator', zh.toggleDevToolsMenu, 'separator', '退出',
      ])
      expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
      expect(harness.popup.mock.lastCall![0].callback).toBeTypeOf('function')
-@@ -1446,9 +1706,10 @@ describe('desktop main startup', () => {
+@@ -1533,9 +1793,10 @@ describe('desktop main startup', () => {
          [en.speechMenu, [['startSpeaking'], ['stopSpeaking']]]]
        : undefined)
      const application = template[0]!.submenu as MenuItemConstructorOptions[]
 -    expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
--      ? ['about', 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
--      : ['about', 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
+-      ? ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
+-      : ['about', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
 +    // AI Shell distribution: the About item routes to the dist's own dialog
 +    // (no 'about' role) and the "Manage dsh Command…" row is gone (the dist
 +    // installs the aishell command itself).
-+    expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(['About AI Shell', 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit'])
++    expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(['About AI Shell', 'separator', en.settingsMenu, 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit'])
      expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
    })
  

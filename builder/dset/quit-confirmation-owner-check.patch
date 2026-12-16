@@ -1,3 +1,115 @@
+diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
+index fd161dc664a11e30747e4b3dc5da6b5c4dcc72d9..7bd6bb27ab7f7d5edc33a9899fa2255f70207e4c 100644
+--- a/apps/desktop/src/main.ts
++++ b/apps/desktop/src/main.ts
+@@ -425,7 +425,7 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
+       Menu.buildFromTemplate(items.map(item => ({
+         ...item,
+         // AI Shell distribution (Linux menu i18n): role labels are localized
+-        // on Windows and Linux alike - macOS leaves them to AppKit.
++        // on Windows and Linux alike — macOS leaves them to AppKit.
+         ...(process.platform !== 'darwin' && item.role !== undefined && item.role in messages
+           ? { label: messages[item.role as keyof typeof messages] } : {}),
+         accelerator: '',
+@@ -944,11 +944,6 @@ async function main(): Promise<void> {
+   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
+     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' || process.platform === 'linux' ? process.platform : 'darwin',
+     owner => isMandatory() || updateOverlays.input(owner).blocked)
+-  // AI Shell distribution (deeplink host delivery): the hub itself lives at
+-  // module scope (early URLs — cold-start argv, macOS pre-ready open-url —
+-  // must reach it before main() runs); main() only wires the backend whose
+-  // `.host` the send callback reads. Until this assignment the hub stashes;
+-  // the readiness observer below flushes once the Host child reports ready.
+   const backend = new DesktopBackendController((onFailure) => {
+     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
+       inspectPort: developmentHostInspectPort(development),
+@@ -1822,6 +1817,12 @@ async function main(): Promise<void> {
+     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void (existsSync(join(process.resourcesPath, 'aishell-update', 'aishell-update.mjs'))
+       ? checkAishellUpdates()
+       : openUpdatePrompt(true)) } },
++    // AI Shell distribution (aishell command): the upstream "Manage dsh
++    // Command…" menu item is removed on every platform — the dist installs
++    // the `aishell` command itself (NSIS PATH entry on Windows, install.sh
++    // symlink on Linux and macOS) and never routes through the upstream
++    // command-manager, whose macOS contract manages `dsh` for the official
++    // desktop. The manager instance stays wired for update coordination.
+     { type: 'separator' },
+     ...development ? [
+       { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
+@@ -1868,6 +1869,13 @@ async function main(): Promise<void> {
+     inspect: () => backend.host?.inspectQuit(),
+     // No owner window: a hidden window stays hidden and the native box is its own top-level window.
+     show: options => dialog.showMessageBox(options),
++    // AI Shell distribution (quit-confirmation owner check): the Linux
++    // close-to-quit route fires app.quit() from the window's close event,
++    // so an inspection that escalates to a prompt arrives after the owner
++    // window is destroyed. Answering "is it safe to quit?" with a box
++    // nobody can reach stalls the whole application; this collaborator
++    // lets the confirmation proceed instead (see quit-confirmation.ts).
++    ownerLive: () => mainWindow !== undefined && !mainWindow.isDestroyed(),
+     // macOS raises the open alert with the application; Electron exposes no handle to the Windows task
+     // dialog, so a repeated request there only joins the open decision.
+     focus: () => { if (process.platform === 'darwin') app.focus({ steal: true }) },
+@@ -2296,6 +2304,29 @@ async function main(): Promise<void> {
+ // per-bundle CFBundleIdentifier (development-app.ts) for the same reason.
+ app.setName('AI Shell')
+ 
++// AI Shell distribution (deeplink host delivery, contract §5.3): macOS
++// delivers URLs as `open-url` events that may fire BEFORE ready — the
++// listener must exist during launch, not inside main() (which runs after
++// whenReady and loses early events). `will-finish-launching` is the
++// documented early window; registration happens at module scope, before the
++// single-instance claim below. `aishell://open` keeps its focus-only
++// behavior (D1 ruling: dead code — login is blocked, no live producer;
++// revisit only if login returns). Every OTHER aishell:// URL is delivered
++// unmodified (the legacy literal check is a string comparison, not a parse).
++app.on('will-finish-launching', () => {
++  app.on('open-url', (event, url) => {
++    event.preventDefault()
++    if (isOpenLiteral(url)) focusPrimaryWindow()
++    else if (url.startsWith(`${AISHELL_DEEPLINK_SCHEME}://`)) { focusPrimaryWindow(true); deliverDeepLink(url) }
++  })
++})
++// Cold start: the URL is in this process's own argv (every platform).
++// Scanned once, early — the hub stashes it until the Host child is ready.
++{
++  const initialUrl = findDeepLink(process.argv)
++  if (initialUrl !== undefined && !isOpenLiteral(initialUrl)) deliverDeepLink(initialUrl)
++}
++
+ // AI Shell distribution (linux-support): pin the display backend to X11.
+ // The 0.2.2-rc.3 base's Chromium auto-selects native Wayland whenever
+ // WAYLAND_DISPLAY is set, and under GNOME Wayland mutter rejects an
+@@ -2320,29 +2351,6 @@ app.setName('AI Shell')
+ // again the day Electron reads the switch in time.
+ if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform', 'x11')
+ 
+-// AI Shell distribution (deeplink host delivery, contract §5.3): macOS
+-// delivers URLs as `open-url` events that may fire BEFORE ready — the
+-// listener must exist during launch, not inside main() (which runs after
+-// whenReady and loses early events). `will-finish-launching` is the
+-// documented early window; registration happens at module scope, before the
+-// single-instance claim below. `aishell://open` keeps its focus-only
+-// behavior (D1 ruling: dead code — login is blocked, no live producer;
+-// revisit only if login returns). Every OTHER aishell:// URL is delivered
+-// unmodified (the legacy literal check is a string comparison, not a parse).
+-app.on('will-finish-launching', () => {
+-  app.on('open-url', (event, url) => {
+-    event.preventDefault()
+-    if (isOpenLiteral(url)) focusPrimaryWindow()
+-    else if (url.startsWith(`${AISHELL_DEEPLINK_SCHEME}://`)) { focusPrimaryWindow(true); deliverDeepLink(url) }
+-  })
+-})
+-// Cold start: the URL is in this process's own argv (every platform).
+-// Scanned once, early — the hub stashes it until the Host child is ready.
+-{
+-  const initialUrl = findDeepLink(process.argv)
+-  if (initialUrl !== undefined && !isOpenLiteral(initialUrl)) deliverDeepLink(initialUrl)
+-}
+-
+ const ownsDesktopInstance = claimDesktopSingleInstance(app, (argv) => {
+   focusPrimaryWindow()
+   // AI Shell distribution (deeplink host delivery): the later launch's argv
 diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confirmation.ts
 index 25c97ad9e5ddd439186ce1bd8cf62c9e074c0a79..0817139def35e568c3bc56808b27feae9714793b 100644
 --- a/apps/desktop/src/quit-confirmation.ts
@@ -36,24 +148,6 @@ index 25c97ad9e5ddd439186ce1bd8cf62c9e074c0a79..0817139def35e568c3bc56808b27feae
      const { messages } = this.options.locale()
      const windows = (this.options.platform ?? process.platform) === 'win32'
      // Button order follows each platform: macOS lays buttons out right-to-left from index 0, so
-diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 791f9cc911522455a90049af85d25e5261175fa2..18d5bcf36dcc49f5ea176e32ef062539937036dc 100644
---- a/apps/desktop/src/main.ts
-+++ b/apps/desktop/src/main.ts
-@@ -1783,6 +1783,13 @@ async function main(): Promise<void> {
-   const quitConfirmation = new DesktopQuitConfirmation({
-     locale: () => locale,
-     inspect: () => backend.host?.inspectQuit(),
-+    // AI Shell distribution (quit-confirmation owner check): the Linux
-+    // close-to-quit route fires app.quit() from the window's close event,
-+    // so an inspection that escalates to a prompt arrives after the owner
-+    // window is destroyed. Answering "is it safe to quit?" with a box
-+    // nobody can reach stalls the whole application; this collaborator
-+    // lets the confirmation proceed instead (see quit-confirmation.ts).
-+    ownerLive: () => mainWindow !== undefined && !mainWindow.isDestroyed(),
-     // No owner window: a hidden window stays hidden and the native box is its own top-level window.
-     show: options => dialog.showMessageBox(options),
-     // macOS raises the open alert with the application; Electron exposes no handle to the Windows task
 diff --git a/apps/desktop/tests/quit-confirmation.spec.ts b/apps/desktop/tests/quit-confirmation.spec.ts
 index e7843f6b7120a073716d5c99629923f0b1adf118..b63fec3b231c335e906c7e1cafca0d7652f10821 100644
 --- a/apps/desktop/tests/quit-confirmation.spec.ts

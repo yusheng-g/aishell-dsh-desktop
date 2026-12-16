@@ -214,10 +214,10 @@ index 0000000000000000000000000000000000000000..e0598d64072297105fc6fc37919106d4
 +
 +!endif ; AISHELL_PATH_NSH
 diff --git a/apps/desktop/installer/window-frame.cpp b/apps/desktop/installer/window-frame.cpp
-index 67ec64ce40e487182b879a6eca5fd57cb72d83e6..e5d1a68a433c09a4fd10edb10d62292e1acb9717 100644
+index 210f11b2f9ea881c8c9042fe1864d29f793b474c..ffa72ef59f52cf6bd9ec3e360dc938188afc8676 100644
 --- a/apps/desktop/installer/window-frame.cpp
 +++ b/apps/desktop/installer/window-frame.cpp
-@@ -93,6 +93,41 @@ extern "C" __declspec(dllexport) DWORD __cdecl UninstallRemoveEmptyParents(LPCWS
+@@ -94,6 +94,41 @@ extern "C" __declspec(dllexport) DWORD __cdecl UninstallRemoveEmptyParents(LPCWS
      return uninstall_data::RemoveEmptyParents(path, stop);
  }
  
@@ -292,7 +292,7 @@ index e189f787f8219a1180353d4ef34f6a92a4357ed3..3ddeea3ae20d5a3fbe6a0c6e297567ce
      FileOpen $2 "$PLUGINSDIR\directory-operations.log" a
      ${IfNot} ${Errors}
 diff --git a/apps/desktop/scripts/installer.nsh b/apps/desktop/scripts/installer.nsh
-index 219522f1eea85ea5dacf804994daeda857860c37..ed8430d42404d2c5aa028e16ce6321c8fa02d740 100644
+index 35047710567843527d5f968df414b3787163389c..abc37a8300e410eecc188424d18cb185d3399001 100644
 --- a/apps/desktop/scripts/installer.nsh
 +++ b/apps/desktop/scripts/installer.nsh
 @@ -3,6 +3,8 @@
@@ -309,10 +309,10 @@ index 219522f1eea85ea5dacf804994daeda857860c37..ed8430d42404d2c5aa028e16ce6321c8
  
  !macro customUnInstall
 +  !insertmacro un.RemoveAishellCommand
+   Call un.BeginCleanup
+   Call un.CleanRegistration
    Call un.CleanData
- !macroend
- 
-@@ -176,6 +179,26 @@ ManifestDPIAware true
+@@ -183,6 +186,26 @@ ManifestDPIAware true
      File "/oname=$PLUGINSDIR\window-frame.dll" "${INSTALLER_BUILD_DIR}\window-frame.dll"
    !endif
    System::Call '$PLUGINSDIR\window-frame.dll::InstallerFindProcess(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.R0 ?c'
@@ -339,7 +339,7 @@ index 219522f1eea85ea5dacf804994daeda857860c37..ed8430d42404d2c5aa028e16ce6321c8
    ${If} $R0 == 0
      ${If} ${isUpdated}
        StrCpy $R1 0
-@@ -199,6 +222,37 @@ ManifestDPIAware true
+@@ -206,6 +229,37 @@ ManifestDPIAware true
      SetErrorLevel 2
      Quit
    ${EndIf}
@@ -374,10 +374,10 @@ index 219522f1eea85ea5dacf804994daeda857860c37..ed8430d42404d2c5aa028e16ce6321c8
 +      IntOp $R1 $R1 + 1
 +    ${Loop}
 +  ${EndIf}
- !macroend
- 
- !macro customInstallerDirectoryFailed
-@@ -251,6 +305,8 @@ ManifestDPIAware true
+   !ifdef BUILD_UNINSTALLER
+     ${EndIf}
+   !endif
+@@ -261,6 +315,8 @@ ManifestDPIAware true
    ${EndIf}
    ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
@@ -400,11 +400,11 @@ index ad60996b4adfab4db24cc7f584429438ba740e40..7cf16d9a015ec738798669e3138ba128
    mkdirSync(join(destination, 'bin'), { recursive: true })
    copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index aee770113a8e198a9f226b033c758501bbaf2f55..2ca91fb9830003ef4e60772b5e8ea11c16f4bcad 100644
+index 82033d2a95cb40bbddff2a0cb3343985bf0ea527..7a2249935ebaf920dd90534a9c96a7f1af05d26d 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -1229,8 +1229,6 @@ async function main(): Promise<void> {
-       : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
+@@ -1318,8 +1318,6 @@ async function main(): Promise<void> {
+       enteredWorkspace && !isMandatory(), () => { focusPrimaryWindow() }),
      { type: 'separator' },
      { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
 -    ...process.platform === 'darwin' || process.platform === 'win32'
@@ -413,7 +413,7 @@ index aee770113a8e198a9f226b033c758501bbaf2f55..2ca91fb9830003ef4e60772b5e8ea11c
      ...development ? [
        { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
 diff --git a/apps/desktop/tests/expected/application-menu-en-US.json b/apps/desktop/tests/expected/application-menu-en-US.json
-index 71b281c6b2eb3015a302a4e234f9e29b01c2363b..7fb3e25bf635c5ccd8037d7027f2d9a20de0760b 100644
+index 8ed5ca42ea9596774a5d6b41409b9b3d88fed88a..eb2297c07aca1a7d344ff6964ad29b3f540f9b57 100644
 --- a/apps/desktop/tests/expected/application-menu-en-US.json
 +++ b/apps/desktop/tests/expected/application-menu-en-US.json
 @@ -1,7 +1,6 @@
@@ -425,7 +425,7 @@ index 71b281c6b2eb3015a302a4e234f9e29b01c2363b..7fb3e25bf635c5ccd8037d7027f2d9a2
    },
    {
      "type": "separator"
-@@ -9,9 +8,6 @@
+@@ -17,9 +16,6 @@
    {
      "label": "Check for Updates…"
    },
@@ -435,7 +435,7 @@ index 71b281c6b2eb3015a302a4e234f9e29b01c2363b..7fb3e25bf635c5ccd8037d7027f2d9a2
    {
      "type": "separator"
    },
-@@ -24,7 +20,7 @@
+@@ -32,7 +28,7 @@
    },
    {
      "role": "hide",
@@ -444,7 +444,7 @@ index 71b281c6b2eb3015a302a4e234f9e29b01c2363b..7fb3e25bf635c5ccd8037d7027f2d9a2
    },
    {
      "role": "hideOthers",
-@@ -39,6 +35,6 @@
+@@ -47,6 +43,6 @@
    },
    {
      "role": "quit",
@@ -453,7 +453,7 @@ index 71b281c6b2eb3015a302a4e234f9e29b01c2363b..7fb3e25bf635c5ccd8037d7027f2d9a2
    }
  ]
 diff --git a/apps/desktop/tests/expected/application-menu-zh-CN.json b/apps/desktop/tests/expected/application-menu-zh-CN.json
-index 472aa48a8ea303b2e6861bda10c70c3a976bab7b..abf1dcc3117dc354cefc7b574d392e1fb36c4268 100644
+index 978bf0d7eed9cd70ac7ea489eda4036db0891b77..39e8907a136e6d577ba7a85e28d1d7bbd96e3f29 100644
 --- a/apps/desktop/tests/expected/application-menu-zh-CN.json
 +++ b/apps/desktop/tests/expected/application-menu-zh-CN.json
 @@ -1,7 +1,6 @@
@@ -465,7 +465,7 @@ index 472aa48a8ea303b2e6861bda10c70c3a976bab7b..abf1dcc3117dc354cefc7b574d392e1f
    },
    {
      "type": "separator"
-@@ -9,9 +8,6 @@
+@@ -17,9 +16,6 @@
    {
      "label": "检查更新…"
    },
@@ -475,7 +475,7 @@ index 472aa48a8ea303b2e6861bda10c70c3a976bab7b..abf1dcc3117dc354cefc7b574d392e1f
    {
      "type": "separator"
    },
-@@ -24,7 +20,7 @@
+@@ -32,7 +28,7 @@
    },
    {
      "role": "hide",
@@ -484,7 +484,7 @@ index 472aa48a8ea303b2e6861bda10c70c3a976bab7b..abf1dcc3117dc354cefc7b574d392e1f
    },
    {
      "role": "hideOthers",
-@@ -39,6 +35,6 @@
+@@ -47,6 +43,6 @@
    },
    {
      "role": "quit",

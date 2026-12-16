@@ -1,3 +1,22 @@
+diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
+index 3bf80628cbdfdecfe8c262147940f33d0d6655e1..d3dc3a4c1fb7d552aeb49ba529a156904031762e 100644
+--- a/apps/desktop/src/host-process.ts
++++ b/apps/desktop/src/host-process.ts
+@@ -405,6 +405,14 @@ export class DesktopHostProcess {
+     }
+     signal?.throwIfAborted()
+     const requestId = this.nextControlId++
++    // AI Shell distribution (control-wait visibility): the control channel
++    // logs its failures (deadlineMessage below) but never its entry, so a
++    // hang had a half anchor — the triage saw the timeout AFTER the fact
++    // with no line saying the request went out at all (2026-11-24, the
++    // quit-inspection five-round triage). One identity-string line pairs
++    // with the existing failure text: grep "control request sent" for the
++    // entry half, the deadline message names the abandoned half.
++    console.warn(`desktop control: control request sent (type=${request.type}, id=${requestId}, deadlineMs=${deadlineMs})`)
+     let timer: ReturnType<typeof setTimeout> | undefined
+     const abort = (): void => {
+       if (request.type === 'file-drag-resource' && child.connected) child.send({ type: 'file-drag-cancel', requestId }, (_error) => {
 diff --git a/apps/desktop/src/quit-confirmation.ts b/apps/desktop/src/quit-confirmation.ts
 index 0817139def35e568c3bc56808b27feae9714793b..87e3a909760786a5c59003e9f15ac112c52145a5 100644
 --- a/apps/desktop/src/quit-confirmation.ts
@@ -28,22 +47,3 @@ index 0817139def35e568c3bc56808b27feae9714793b..87e3a909760786a5c59003e9f15ac112
      return result.response === 0
    }
  }
-diff --git a/apps/desktop/src/host-process.ts b/apps/desktop/src/host-process.ts
-index 661143b1e5affc3953195062cf208494e29d162a..78f6b1435bbe6194cc7e2373f5392eff2c593984 100644
---- a/apps/desktop/src/host-process.ts
-+++ b/apps/desktop/src/host-process.ts
-@@ -336,6 +336,14 @@ export class DesktopHostProcess {
-     }
-     signal?.throwIfAborted()
-     const requestId = this.nextControlId++
-+    // AI Shell distribution (control-wait visibility): the control channel
-+    // logs its failures (deadlineMessage below) but never its entry, so a
-+    // hang had a half anchor — the triage saw the timeout AFTER the fact
-+    // with no line saying the request went out at all (2026-11-24, the
-+    // quit-inspection five-round triage). One identity-string line pairs
-+    // with the existing failure text: grep "control request sent" for the
-+    // entry half, the deadline message names the abandoned half.
-+    console.warn(`desktop control: control request sent (type=${request.type}, id=${requestId}, deadlineMs=${deadlineMs})`)
-     let timer: ReturnType<typeof setTimeout> | undefined
-     const abort = (): void => {
-       if (request.type === 'file-drag-resource' && child.connected) child.send({ type: 'file-drag-cancel', requestId }, (_error) => {
