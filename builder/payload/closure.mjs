@@ -339,12 +339,17 @@ function computeClosure(index, pluginManifests) {
     const manifest = readManifest(resolved.dir)
     closure.set(name, { version: resolved.version, dir: resolved.dir, spec: direct.get(name) })
     for (const [child, childSpec] of Object.entries(manifest.dependencies ?? {})) {
-      if (child.startsWith('@huaweidevtools/') || child.startsWith('@types/')) continue
+      // @types/* children of a SHIPPED package are runtime-install
+      // requirements like any other dependency (pnpm materializes them
+      // during the offline install; the connector framework's kubernetes
+      // client declares six). Only the distribution's own namespace is
+      // skipped — those ship as the plugin tgzs themselves.
+      if (child.startsWith('@huaweidevtools/')) continue
       if (PEER_DOMAIN.test(child) && !isShippedDomainPackage(child)) { peerDomainNames.add(child); continue }
       queue.push([child, childSpec])
     }
     for (const [child, childSpec] of Object.entries(manifest.optionalDependencies ?? {})) {
-      if (child.startsWith('@huaweidevtools/') || child.startsWith('@types/')) continue
+      if (child.startsWith('@huaweidevtools/')) continue
       if (PEER_DOMAIN.test(child) && !isShippedDomainPackage(child)) { peerDomainNames.add(child); continue }
       queue.push([child, childSpec])
     }
