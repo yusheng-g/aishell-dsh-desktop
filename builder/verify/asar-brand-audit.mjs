@@ -68,6 +68,31 @@ const INTERNAL_LINE_PATTERNS = [
   // a server-side protocol contract, not user-visible (the dist's aishell
   // route never sends them).
   [/x-deepseek-harness-(user-id|session-id|compact)/, 'DeepSeek API private header contract'],
+  // The 0.3.0 base rounds (2026-12-17), all verified against the packed
+  // asar before entry:
+  // The remote-connection error marker is a JS class field read back by
+  // the other side of the same wire protocol (isDSHRemoteError) — the
+  // remote twin of the desktop's own DSH_* env domain.
+  [/isDSHRemoteError/, 'remote-connection wire-contract field'],
+  // Icon-font ligature glyph tables name their keycaps ldsh/rdsh (the
+  // left/right arrow glyphs "↲"/"↳" in the read-aloud and liveshare
+  // locale keymaps) — dictionary keys, never rendered as words.
+  [/[lr]dsh: "/, 'icon glyph dictionary key'],
+  // The x-deepseek-harness-* family above covers the private header
+  // CONTRACT, but the 0.3.0 registration sites (llm-api-extensions
+  // validator, session-log-deepseek registerHeader calls) name further
+  // header suffixes (session-type, subagent-parent-session-id) — same
+  // server-side protocol class; widen the family instead of listing each.
+  [/x-deepseek-harness-[0-9a-z-]+/, 'DeepSeek API private header contract'],
+  // The deepseek-chat-import / liveshare client.js module-loader banner
+  // line names the module id (the npm package path itself).
+  [/window\.__ModuleLoader__\.load\(\{id:`@deepseek-ai\//, 'module loader banner, package id'],
+  // settings-models' modelsGuideUrl points at the official docs site
+  // (0.3.0 added it in every UI language). The link TEXT is translated
+  // product copy; the URL is a content pointer that stays valid for this
+  // distribution's users (the dist has no docs site of its own) — same
+  // class as a package-id: an external address, not brand copy.
+  [/deepseek-harness\.github\.io/, 'official docs-site URL, content link'],
 ]
 // Group C — the leak markers themselves (what a hit looks like). Covers
 // the bare command forms too ('dsh web', 'dsh plugin' without a 'dsh: '

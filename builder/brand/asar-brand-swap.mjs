@@ -198,6 +198,9 @@ export const brandRules = [
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'can damage DeepSeek Harness or leak your data', replace: 'can damage AI Shell or leak your data', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: '可能损坏 DeepSeek Harness，或读取和泄露你的数据', replace: '可能损坏 AI Shell，或读取和泄露你的数据', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 24, hard: true },
+  // The 0.3.0 remote-connection panel (new package) carries the
+  // sign-in-description locale family — user-visible product copy.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-remote-connection/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
   // settings-account (2026-10-30, found by the whole-archive backstop
   // audit's first real run): the onboarding/account/quota locale
   // strings — 18 occurrences across the zh+en tables. It had escaped
@@ -473,6 +476,11 @@ export const brandRules = [
   // Context D: tool-cordis API catalog descriptions (model-facing):
   // 'the harness host' = this product's host process.
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/api-catalog.js', find: 'the harness host filesystem.', replace: 'the AI Shell host filesystem.', expect: 3, hard: true },
+  // The same compiled api-catalog text ships a second time inside the
+  // runner's index.js (the 0.3.0 publisher-workspace reorg ships both a
+  // types/ build and a rolled-up index) — same strings, same counts.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'the harness host filesystem.', replace: 'the AI Shell host filesystem.', expect: 3, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'the harness listeners that raise their events.', replace: 'the AI Shell listeners that raise their events.', expect: 2, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/api-catalog.js', find: 'the harness listeners that raise their events.', replace: 'the AI Shell listeners that raise their events.', expect: 2, hard: true },
   // Context E ('test harnesses', the generic CS term) is DELIBERATELY
   // untouched: rebranding a common noun would corrupt the sentence.
@@ -511,6 +519,20 @@ export const brandRules = [
   // 0.2.2-rc.3's new package) names the product in its risk notice on
   // every locale row — user-visible, swap to the distribution's name.
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cua/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 45, hard: true },
+  // cua's host-side index.js carries its own permission prose (a separate
+  // compiled copy from client.js — the 0.3.0 multilingual permission
+  // notices), same brand family.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cua/lib/index.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
+  // cua-mcp: the MCP server's tool instructions and the profile command
+  // name — both travel to MCP clients as user-visible text.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cua-mcp/lib/index.js', find: 'DeepSeek Harness Computer Use', replace: 'AI Shell Computer Use', expect: 2, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cua-mcp/lib/index.js', find: 'dsh --profile ${profile.name}', replace: 'aishell --profile ${profile.name}', expect: 1, hard: true },
+  // mcp-account / mcp-client: authorization prose and the OAuth
+  // client_name the MCP server reports — both user/peer-visible.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-mcp-account/lib/index.js', find: 'running DSH', replace: 'running AI Shell', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js', find: 'client_name: "DeepSeek Harness"', replace: 'client_name: "AI Shell"', expect: 1, hard: true },
+  // cua-windows: the helper's log filename lands on the user's disk.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cua-windows/lib/index.js', find: 'dsh-cua-windows.log', replace: 'aishell-cua-windows.log', expect: 3, hard: true },
   // rc.3 new surface: the plugin market's update-eligibility describe
   // text names the running product (typert schema description — shown
   // in agent tool listings). The bundle compiles it into both typert
