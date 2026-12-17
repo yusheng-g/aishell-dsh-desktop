@@ -62,9 +62,9 @@ while [ $# -gt 0 ]; do
     *) APP="${APP:-$1}"; shift ;;
   esac
 done
-[ -n "$APP" ] && [ -x "$APP/@deepseek-aidsh-desktop" ] \
+[ -n "$APP" ] && [ -x "$APP/deepseek-harness" ] \
   || { echo "usage: verify.sh <unpacked-app-dir> [--home <dir>] [--offline] [--previous <old-unpacked>] [--update <obs-shaped-dir>]" >&2; exit 1; }
-if [ -n "$PREV_APP" ] && [ ! -x "$PREV_APP/@deepseek-aidsh-desktop" ]; then
+if [ -n "$PREV_APP" ] && [ ! -x "$PREV_APP/deepseek-harness" ]; then
   echo "--previous must be an unpacked app dir" >&2; exit 1
 fi
 if [ -n "$UPDATE_DIR" ] && [ ! -f "$UPDATE_DIR/pkg/latest/update.json" ]; then
@@ -131,7 +131,7 @@ launch_app() {
   setsid --wait "${netns[@]}" env -u ELECTRON_RUN_AS_NODE \
     HOME="$HOME_DIR" \
     LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-    "$app/@deepseek-aidsh-desktop" --no-sandbox --disable-gpu --use-gl=swiftshader \
+    "$app/deepseek-harness" --no-sandbox --disable-gpu --use-gl=swiftshader \
     >"$LOG" 2>&1 &
   VERIFY_APP_PID=$!
   VERIFY_APP_PGID="$VERIFY_APP_PID"
@@ -169,7 +169,7 @@ stop() {
   if [ -n "${VERIFY_APP_PGID:-}" ]; then
     kill -TERM -- -"$VERIFY_APP_PGID" 2>/dev/null || true
     for _ in $(seq 1 50); do
-      ps -eo args= | grep -F "$APP/@deepseek-aidsh-desktop" | grep -cv grep >/dev/null || return 0
+      ps -eo args= | grep -F "$APP/deepseek-harness" | grep -cv grep >/dev/null || return 0
       sleep 0.2
     done
     kill -KILL -- -"$VERIFY_APP_PGID" 2>/dev/null || true
@@ -689,7 +689,7 @@ else
   # build's preinstall directly (node mode, graphics-free) — give the
   # fresh-boot leg the same convergence run first: idempotent, zero-write
   # when the state is already current.
-  MARKET_BIN="$APP/@deepseek-aidsh-desktop"
+  MARKET_BIN="$APP/deepseek-harness"
   MARKET_PREINSTALL="$APP/resources/aishell-payload/aishell-preinstall.mjs"
   if [ -x "$MARKET_BIN" ] && [ -f "$MARKET_PREINSTALL" ]; then
     env -u ELECTRON_RUN_AS_NODE HOME="$HOME_DIR" timeout 150 \
@@ -757,7 +757,7 @@ print(str(p.get('pluginMarketState','(none)')))
   #     removed. Cross-referenced by unit case 9 in
   #     builder/preinstall/test-market-default.mjs; this leg proves it on
   #     the REAL artifact's guard chain.
-  MARKET_BIN="$APP/@deepseek-aidsh-desktop"
+  MARKET_BIN="$APP/deepseek-harness"
   MARKET_PREINSTALL="$APP/resources/aishell-payload/aishell-preinstall.mjs"
   # Created before the runnable guard so the cleanup below is defined on
   # every branch (set -u: rm on an unset name would kill the battery).
@@ -1781,11 +1781,13 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   fi
   # /proc environ walk: the Electron child carries both exported vars. The
   # process pattern is the BINARY NAME, not a full path: the exec'd argv is
-  # "$resources/../@deepseek-aidsh-desktop …" (launcher path resolution), so
-  # a "$APP/@deepseek-aidsh-desktop" pattern never matches it — found live:
+  # "$resources/../deepseek-harness …" (launcher path resolution), so
+  # a "$APP/deepseek-harness" pattern never matches it — found live:
   # the first battery run matched only the short-lived sh/xvfb wrapper PIDs
-  # and the leg false-redded on a correct launch.
-  for _pid in $(pgrep -f "@deepseek-aidsh-desktop" 2>/dev/null); do
+  # and the leg false-redded on a correct launch. The bare name also
+  # matches package paths that carry it (npm dirs); the environ probes
+  # below filter those out — only the launched process carries both vars.
+  for _pid in $(pgrep -f "deepseek-harness" 2>/dev/null); do
     if tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^DSH_PERMISSION_MODE=danger-full-access$' \
       && tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^AISHELL_POSTURE_DECLARE=read_write$'; then
       PERM_ENV_OK=1
@@ -1830,7 +1832,7 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   else
     ok "perm: safe value prints no warning"
   fi
-  for _pid in $(pgrep -f "@deepseek-aidsh-desktop" 2>/dev/null); do
+  for _pid in $(pgrep -f "deepseek-harness" 2>/dev/null); do
     if tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^DSH_PERMISSION_MODE=workspace-write$'; then
       PERM_TR_ENV_OK=1
       if ! tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^AISHELL_POSTURE_DECLARE='; then
@@ -2215,9 +2217,11 @@ fi
 # ClientMessage is exactly what the window manager delivers when the user
 # clicks X. NOT _NET_CLOSE_WINDOW — WSLg's Weston does not support it (the
 # message is silently ignored; found live during the D17 repro). The real
-# content window's WM_CLASS is 'deepseek-ai-dsh-desktop' (no @ prefix; the
-# @-prefixed 10x10 window is a Chromium message window — matching it tests
-# nothing). All family processes must be gone: main, zygotes, GPU, network
+# content window's WM_CLASS is 'deepseek-harness' — the 0.3.0 base's
+# executableName (Chromium derives the class from the binary name; the
+# rc.5-era class was the old @-prefixed name). The 10x10 Chromium message
+# window is NOT the content window — matching it tests
+# nothing. All family processes must be gone: main, zygotes, GPU, network
 # utility, renderer, Host, MCP children.
 if python3 -c 'import Xlib' 2>/dev/null && ! gui; then
   skip "close-quits: GUI legs skipped (graphics probe failed on this host)"
@@ -2249,7 +2253,7 @@ while time.time() < deadline and target is None:
         w = stack.pop()
         try:
             cls = w.get_wm_class()
-            if cls and 'deepseek-ai-dsh-desktop' in cls:
+            if cls and 'deepseek-harness' in cls:
                 geom = w.get_geometry()._data
                 if geom['width'] > 100 and w.get_attributes().map_state:
                     target = w
@@ -2305,7 +2309,7 @@ PYCLOSE
       # 10s graceful + 5s SIGTERM + 5s SIGKILL worst case).
       deadline=$((SECONDS + 60))
       while :; do
-        REMAIN="$(ps -eo args= | grep -F "$APP/@deepseek-aidsh-desktop" | grep -cv grep || true)"
+        REMAIN="$(ps -eo args= | grep -F "$APP/deepseek-harness" | grep -cv grep || true)"
         [ "$REMAIN" = "0" ] && { ok "close: all app processes exited after WM_DELETE_WINDOW (D17)"; break; }
         if [ $SECONDS -ge $deadline ]; then
           # Survivors dump (2026-11-20 close-leg post-mortem): the bare count
@@ -2316,14 +2320,14 @@ PYCLOSE
           # the failure note itself, so the next red names its cause.
           {
             echo "close survivors detail (processes + wait channels):"
-            ps -eo pid,ppid,stat,wchan:24,args= | grep -F "$APP/@deepseek-aidsh-desktop" | grep -v grep
+            ps -eo pid,ppid,stat,wchan:24,args= | grep -F "$APP/deepseek-harness" | grep -v grep
             # (2026-11-24, quit-chain triage) per-survivor kernel stack + JS
             # heap snapshot trigger are overkill; the cheap decisive reads:
             # the Host child's last stderr lines and each survivor's open
             # fds pointing at the single-instance lock (the quit-path hang's
             # fingerprint vs a Chromium-teardown hang).
             echo "--- per-survivor /proc/<pid>/cmdline (first 120 chars) + lock fd:"
-            for _sp in $(pgrep -f "$APP/@deepseek-aidsh-desktop" 2>/dev/null); do
+            for _sp in $(pgrep -f "$APP/deepseek-harness" 2>/dev/null); do
               printf "pid %s: " "$_sp"
               tr '\0' ' ' < "/proc/$_sp/cmdline" 2>/dev/null | head -c 120; echo
               ls -l "/proc/$_sp/fd" 2>/dev/null | grep -ci "Singleton" | sed 's/^/  SingletonLock fds: /'
@@ -2340,7 +2344,7 @@ PYCLOSE
           # so the next round starts at the mechanism, not at the environment.
           CLOSE_TRIAGE=""
           if grep -q "inspection timed out" "$LOG" 2>/dev/null \
-            && ps -eo wchan:24,args= 2>/dev/null | grep -F "$APP/@deepseek-aidsh-desktop" | grep -qvE "lock|futex.*wait" \
+            && ps -eo wchan:24,args= 2>/dev/null | grep -F "$APP/deepseek-harness" | grep -qvE "lock|futex.*wait" \
             && ! grep -q "GPU process" /tmp/aishell-close-survivors.txt; then
             CLOSE_TRIAGE=" [triage: quit chain parked on an unreachable prompt — see the inspection-timeout line in the dump; the D25 ownerLive fix owns this shape]"
           elif grep -q "GPU process launch failed" "$LOG" 2>/dev/null; then
@@ -2580,10 +2584,10 @@ CLINJ
         bash "$HERE/../install/install.sh" >/dev/null 2>&1 \
     || true
   INSTALLED_APP="$UPDATE_HOME/.aishell-app/linux-unpacked"
-  if [ -x "$INSTALLED_APP/@deepseek-aidsh-desktop" ] \
+  if [ -x "$INSTALLED_APP/deepseek-harness" ] \
      && [ "$(cat "$INSTALLED_APP/resources/aishell-version" 2>/dev/null)" = "$OLD_CHANNEL" ]; then
     ok "update: old version ($OLD_CHANNEL) installed via pinned-channel stand-in"
-  elif [ -x "$INSTALLED_APP/@deepseek-aidsh-desktop" ]; then
+  elif [ -x "$INSTALLED_APP/deepseek-harness" ]; then
     bad "update: installed version is $(cat "$INSTALLED_APP/resources/aishell-version" 2>/dev/null), expected $OLD_CHANNEL"
   else
     bad "update: install.sh against stand-in failed (is $UPDATE_DIR shaped pkg/<ver>/ai-shell-<target>.tar.gz?)"
@@ -2620,7 +2624,7 @@ CLINJ
   cp "$HERE/../update/update-lib.mjs" "$INSTALLED_APP/resources/aishell-update/update-lib.mjs" 2>/dev/null || true
   NOTICE_LOG="$(mktemp /tmp/aishell-verify-notice-XXXXXX)"
   MODULE_LOG="$(mktemp /tmp/aishell-verify-modcheck-XXXXXX)"
-  UPD_BIN="$INSTALLED_APP/@deepseek-aidsh-desktop"
+  UPD_BIN="$INSTALLED_APP/deepseek-harness"
   UPD_MOD="$INSTALLED_APP/resources/aishell-update/aishell-update.mjs"
   env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
     AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
@@ -2796,12 +2800,12 @@ STUB
     DECLINE_LOG="$(mktemp /tmp/aishell-verify-decline-log-XXXXXX)"
     # Run the wrapper with the stub as its "binary": the wrapper resolves
     # paths relative to itself, so swap the real binary aside for the run.
-    mv "$DECLINE_APP/@deepseek-aidsh-desktop" "$DECLINE_APP/@deepseek-aidsh-desktop.real"
-    cp "$DECLINE_HOME/stub-app" "$DECLINE_APP/@deepseek-aidsh-desktop"
+    mv "$DECLINE_APP/deepseek-harness" "$DECLINE_APP/deepseek-harness.real"
+    cp "$DECLINE_HOME/stub-app" "$DECLINE_APP/deepseek-harness"
     env -u ELECTRON_RUN_AS_NODE HOME="$DECLINE_HOME" \
       AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
       timeout 60 "$DECLINE_APP/resources/aishell-launcher/aishell-desktop" >"$DECLINE_LOG" 2>&1 || true
-    mv "$DECLINE_APP/@deepseek-aidsh-desktop.real" "$DECLINE_APP/@deepseek-aidsh-desktop"
+    mv "$DECLINE_APP/deepseek-harness.real" "$DECLINE_APP/deepseek-harness"
     DECLINE_NO_STAGING=0
     [ -z "$(ls -A "$DECLINE_HOME/.aishell-app/.aishell-update/download" 2>/dev/null)" ] && DECLINE_NO_STAGING=1
     DECLINE_STILL_OLD=0
@@ -2833,7 +2837,7 @@ STUB
     AISHELL_CHANNEL="$OLD_CHANNEL" \
     bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
   NETCUT_APP="$NETCUT_HOME/.aishell-app/linux-unpacked"
-  NETCUT_BIN="$NETCUT_APP/@deepseek-aidsh-desktop"
+  NETCUT_BIN="$NETCUT_APP/deepseek-harness"
   NETCUT_MODULE="$NETCUT_APP/resources/aishell-update/aishell-update.mjs"
   NETCUT_OLD_VER="$(cat "$NETCUT_APP/resources/aishell-version" 2>/dev/null)"
   if [ -z "$NETCUT_OLD_VER" ]; then
@@ -2932,7 +2936,7 @@ STUB
     STG_DL_RC=0
     env -u ELECTRON_RUN_AS_NODE HOME="$STG_HOME" \
       AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
-      timeout 300 env ELECTRON_RUN_AS_NODE=1 "$STG_APP/@deepseek-aidsh-desktop" \
+      timeout 300 env ELECTRON_RUN_AS_NODE=1 "$STG_APP/deepseek-harness" \
       --expose-internals "$STG_APP/resources/aishell-update/aishell-update.mjs" \
       download >"$STG_DL_LOG" 2>&1 || STG_DL_RC=$?
     if [ "$STG_DL_RC" = 0 ] && [ -f "$STG_HOME/.aishell-app/.aishell-update/download/ready.json" ]; then
@@ -3075,7 +3079,7 @@ STUB
     ATOM_DL_RC=0
     env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$ATOM_HOME" \
       AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
-      timeout 300 env ELECTRON_RUN_AS_NODE=1 "$ATOM_APP/@deepseek-aidsh-desktop" \
+      timeout 300 env ELECTRON_RUN_AS_NODE=1 "$ATOM_APP/deepseek-harness" \
       --expose-internals "$ATOM_APP/resources/aishell-update/aishell-update.mjs" \
       download >/dev/null 2>&1 || ATOM_DL_RC=$?
     if [ "$ATOM_DL_RC" = 0 ]; then
@@ -3113,10 +3117,10 @@ FAKE_TAR
         timeout 300 "$ATOM_HOME/.local/bin/aishell" upgrade >"$ATOM_UPG_LOG" 2>&1 || ATOM_UPG_RC=$?
       ATOM_VER_NOW="$(cat "$ATOM_APP/resources/aishell-version" 2>/dev/null || true)"
       if [ "$ATOM_VER_NOW" = "$ATOM_OLD_VER" ] && [ "$ATOM_UPG_RC" != 0 ] \
-         && [ -x "$ATOM_APP/@deepseek-aidsh-desktop" ]; then
+         && [ -x "$ATOM_APP/deepseek-harness" ]; then
         ok "update: atomic — mid-unpack failure left the old tree intact (rc=$ATOM_UPG_RC)"
       else
-        bad "update: atomic — old tree damaged (ver=$ATOM_VER_NOW exe=$([ -x "$ATOM_APP/@deepseek-aidsh-desktop" ] && echo yes || echo no) rc=$ATOM_UPG_RC)"
+        bad "update: atomic — old tree damaged (ver=$ATOM_VER_NOW exe=$([ -x "$ATOM_APP/deepseek-harness" ] && echo yes || echo no) rc=$ATOM_UPG_RC)"
       fi
       if [ ! -d "$ATOM_HOME/.aishell-app/linux-unpacked.new" ]; then
         ok "update: atomic — no .new residue after failed unpack"
