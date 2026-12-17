@@ -492,6 +492,13 @@ export const brandRules = [
   // The runner's typert catalog documents its package tools with 'dsh
   // plugin' command references — model-visible tool descriptions.
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'dsh plugin', replace: 'aishell plugin', expect: 2, hard: true },
+  // The same catalog's version-acceptance descriptions — anchored longer
+  // than the bare phrases so each row consumes exactly its own text (the
+  // 'running DSH version' forms embed shorter phrases; order is long
+  // before short).
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'accept the running DSH version', replace: 'accept the running AI Shell version', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'the exact running DSH version', replace: 'the exact running AI Shell version', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'follow the DSH version', replace: 'follow the AI Shell version', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/api-catalog.js', find: 'the harness listeners that raise their events.', replace: 'the AI Shell listeners that raise their events.', expect: 2, hard: true },
   // Context E ('test harnesses', the generic CS term) is DELIBERATELY
   // untouched: rebranding a common noun would corrupt the sentence.
