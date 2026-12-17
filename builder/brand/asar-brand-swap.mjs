@@ -272,6 +272,13 @@ export const brandRules = [
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin でパッケージ', replace: 'aishell plugin でパッケージ', expect: 1, hard: true },
   // 0.2.2 liveshare surface: the share-service name in UI dialogs.
   { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-liveshare/lib/client.js', find: 'DSH Liveshare', replace: 'AI Shell Liveshare', expect: 7, hard: true },
+  // The 0.3.0 identity-dialog locale family names the product in every
+  // login-return sentence.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-liveshare/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
+  // The chat-import settings prose carries the same locale family (its
+  // banner line is audit-exempt as a module id; the sentences below it
+  // are user copy).
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-deepseek-chat-import/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
   // 0.2.2's --unsigned lane compiles the client with profile 'local', which
   // injects no DSH_CLIENT_TITLE — the product title falls back to the
   // locale key brand.localBuild on every surface (sidebar brand row, the
@@ -480,7 +487,11 @@ export const brandRules = [
   // runner's index.js (the 0.3.0 publisher-workspace reorg ships both a
   // types/ build and a rolled-up index) — same strings, same counts.
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'the harness host filesystem.', replace: 'the AI Shell host filesystem.', expect: 3, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'the harness host into this filesystem', replace: 'the AI Shell host into this filesystem', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'the harness listeners that raise their events.', replace: 'the AI Shell listeners that raise their events.', expect: 2, hard: true },
+  // The runner's typert catalog documents its package tools with 'dsh
+  // plugin' command references — model-visible tool descriptions.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/index.js', find: 'dsh plugin', replace: 'aishell plugin', expect: 2, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/api-catalog.js', find: 'the harness listeners that raise their events.', replace: 'the AI Shell listeners that raise their events.', expect: 2, hard: true },
   // Context E ('test harnesses', the generic CS term) is DELIBERATELY
   // untouched: rebranding a common noun would corrupt the sentence.
@@ -526,6 +537,7 @@ export const brandRules = [
   // cua-mcp: the MCP server's tool instructions and the profile command
   // name — both travel to MCP clients as user-visible text.
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cua-mcp/lib/index.js', find: 'DeepSeek Harness Computer Use', replace: 'AI Shell Computer Use', expect: 2, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cua-mcp/lib/index.js', find: 'dsh: MCP startup failed', replace: 'aishell: MCP startup failed', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-cua-mcp/lib/index.js', find: 'dsh --profile ${profile.name}', replace: 'aishell --profile ${profile.name}', expect: 1, hard: true },
   // mcp-account / mcp-client: authorization prose and the OAuth
   // client_name the MCP server reports — both user/peer-visible.

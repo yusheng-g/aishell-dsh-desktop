@@ -83,7 +83,10 @@ const INTERNAL_LINE_PATTERNS = [
   // validator, session-log-deepseek registerHeader calls) name further
   // header suffixes (session-type, subagent-parent-session-id) — same
   // server-side protocol class; widen the family instead of listing each.
-  [/x-deepseek-harness-[0-9a-z-]+/, 'DeepSeek API private header contract'],
+  // The star quantifier also covers the typert DESCRIPTION form that
+  // names the prefix inside backticks without a suffix (a schema doc
+  // string, not a live header).
+  [/x-deepseek-harness-[0-9a-z`-]*/, 'DeepSeek API private header contract'],
   // The deepseek-chat-import / liveshare client.js module-loader banner
   // line names the module id (the npm package path itself).
   [/window\.__ModuleLoader__\.load\(\{id:`@deepseek-ai\//, 'module loader banner, package id'],
@@ -91,8 +94,9 @@ const INTERNAL_LINE_PATTERNS = [
   // (0.3.0 added it in every UI language). The link TEXT is translated
   // product copy; the URL is a content pointer that stays valid for this
   // distribution's users (the dist has no docs site of its own) — same
-  // class as a package-id: an external address, not brand copy.
-  [/deepseek-harness\.github\.io/, 'official docs-site URL, content link'],
+  // class as a package-id: an external address, not brand copy. The
+  // whole-URL form: the host AND the path segment both carry the name.
+  [/deepseek-harness\.github\.io\/deepseek-harness/, 'official docs-site URL, content link'],
 ]
 // Group C — the leak markers themselves (what a hit looks like). Covers
 // the bare command forms too ('dsh web', 'dsh plugin' without a 'dsh: '
