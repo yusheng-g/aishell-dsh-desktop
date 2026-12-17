@@ -29,7 +29,7 @@ HIDDEN_PATH=/opt/node24/bin:/usr/sbin:/sbin
 env -u ELECTRON_RUN_AS_NODE HOME="$GATE_HOME" DISPLAY="$XVFB_DISP" \
   PATH="$HIDDEN_PATH" \
   LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-  "$APP/@deepseek-aidsh-desktop" \
+  "$APP/deepseek-harness" \
   --no-sandbox --disable-gpu --use-gl=swiftshader --remote-debugging-port="$CDP_PORT" \
   > /tmp/a26-uigate.log 2>&1 &
 APP_PID=$!

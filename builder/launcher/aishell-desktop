@@ -66,12 +66,20 @@ launcher_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 # dirname up; the install root is two MORE (resources → linux-unpacked →
 # root) — the same walk the update module's installRoot() performs. The
 # binary sits directly BESIDE resources/ (the launcher's own form:
-# "$resources/../@deepseek-aidsh-desktop"); appending another
+# "$resources/../deepseek-harness"; pre-0.3.0 builds carry the
+# @-prefixed name); appending another
 # linux-unpacked segment doubled the path and the app never started
 # (found by the check agent's stub run — the battery never launches the
 # .desktop entry, so no leg saw it).
 resources=$(CDPATH= cd -- "$launcher_dir/.." && pwd -P)
-binary="$resources/../@deepseek-aidsh-desktop"
+binary=""
+for candidate in "$resources/../deepseek-harness" "$resources/../@deepseek-aidsh-desktop"; do
+  if [ -x "$candidate" ]; then binary="$candidate"; break; fi
+done
+if [ -z "$binary" ]; then
+  echo "aishell-desktop: no Electron binary beside $resources" >&2
+  exit 1
+fi
 install_root=$(CDPATH= cd -- "$resources/../.." && pwd -P)
 update_module="$resources/aishell-update/aishell-update.mjs"
 state_dir="$install_root/.aishell-update"

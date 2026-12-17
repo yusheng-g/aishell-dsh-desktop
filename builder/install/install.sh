@@ -270,7 +270,7 @@ fi
 # A running instance must stop before its files can be replaced (the app
 # holds a single-instance lock, and unpacking over a live binary is
 # unreliable). Ask the user; a refused question aborts the install.
-if pgrep -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
+if pgrep -f "$INSTALL_DIR/linux-unpacked/deepseek-harness" >/dev/null 2>&1; then
   echo "AI Shell is running. The install needs to close it first."
   # read from /dev/tty: under `curl | bash` stdin is the pipe, not the keyboard
   answer=""
@@ -280,7 +280,7 @@ if pgrep -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&
   fi
   case "$answer" in
     y|Y|yes|YES)
-      pkill -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
+      pkill -f "$INSTALL_DIR/linux-unpacked/deepseek-harness" 2>/dev/null || true
       sleep 1
       ;;
     *)
@@ -327,7 +327,7 @@ mv "$INSTALL_DIR/linux-unpacked.new/linux-unpacked" "$INSTALL_DIR/linux-unpacked
 rm -rf "$INSTALL_DIR/linux-unpacked.new"
 rm -f "/tmp/${TARBALL}"
 
-APP="$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop"
+APP="$INSTALL_DIR/linux-unpacked/deepseek-harness"
 chmod +x "$APP" 2>/dev/null || true
 
 # Electron runtime libraries (2026-10-20, born on a headless ECS: the CLI

@@ -11,16 +11,20 @@
 #
 # Layout (Linux unpacked, the only lane that registers a URL handler):
 #   <install-root>/linux-unpacked/resources/aishell-launcher/aishell-deeplink-helper
-#   → binary: resources/../@deepseek-aidsh-desktop
+#   → binary: resources/../deepseek-harness (the 0.3.0 base's
+#     executableName; pre-0.3.0 builds carry the @-prefixed name)
 #   → handler: resources/aishell-launcher/handler.mjs (this dir)
 set -e
 
 helper_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 resources=$(CDPATH= cd -- "$helper_dir/.." && pwd -P)
-binary="$resources/../@deepseek-aidsh-desktop"
+binary=""
+for candidate in "$resources/../deepseek-harness" "$resources/../@deepseek-aidsh-desktop"; do
+  if [ -x "$candidate" ]; then binary="$candidate"; break; fi
+done
 handler="$helper_dir/handler.mjs"
 
-if [ ! -x "$binary" ]; then
+if [ -z "$binary" ]; then
   echo "aishell-deeplink-helper: no Electron binary beside $resources" >&2
   exit 1
 fi

@@ -93,7 +93,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
   exit 0
 fi
 
-pkill -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
+pkill -f "$INSTALL_DIR/linux-unpacked/deepseek-harness" 2>/dev/null || true
 sleep 1
 
 rm -rf "$INSTALL_DIR"

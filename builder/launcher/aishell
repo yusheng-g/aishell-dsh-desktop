@@ -95,11 +95,14 @@ resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/.." && pwd -P)
 if [ -x "$resources/../MacOS/AI Shell" ]; then
   binary="$resources/../MacOS/AI Shell"
   is_mac=1
+elif [ -x "$resources/../deepseek-harness" ]; then
+  binary="$resources/../deepseek-harness"
+  is_mac=0
 elif [ -x "$resources/../@deepseek-aidsh-desktop" ]; then
   binary="$resources/../@deepseek-aidsh-desktop"
   is_mac=0
 else
-  echo "aishell: no Electron binary beside $resources (expected MacOS/AI Shell or @deepseek-aidsh-desktop)" >&2
+  echo "aishell: no Electron binary beside $resources (expected MacOS/AI Shell, deepseek-harness, or the pre-0.3.0 @-prefixed name)" >&2
   exit 1
 fi
 asar_cli="$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"
