@@ -210,12 +210,14 @@ export const brandRules = [
   // identifier shares the spelling).
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-settings-account/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 72, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'running DeepSeek Harness', replace: 'running AI Shell', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: '运行 DeepSeek Harness', replace: '运行 AI Shell', expect: 1, hard: true },
   // 0.2.2 widened the UI locale set (ja/es/fr/de/ru/pt rows joined the
   // en/zh pair the scoped rules above cover) - whole-file count rules
-  // like settings-account's, one per new 8-locale file.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: '运行 DeepSeek Harness', replace: '运行 AI Shell', expect: 1, hard: true },
+  // like settings-account's, one per new 8-locale file. The two scoped
+  // rows above run FIRST (each embeds the brand name), so this count is
+  // the remainder after them.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 6, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 6, hard: true },
   // Model-facing identity prose: the system-prompt harness-identity
   // section and the dev-context prompt/legacy-prefix paragraphs (mounted
   // in the web template — dump-config row harness-dev-context). Old
@@ -248,12 +250,21 @@ export const brandRules = [
   // 0.2.2 widened sessionInUse to eight locales (the scoped en/zh rules
   // above carry their two); the ja/pt rows' 'dsh web' mentions are what
   // the battery's brand grep flags. Whole-file count rules per file.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 4, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 4, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 2, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 2, hard: true },
+  // Incompatible-plugin notices that EMBED 'running DSH' / 'dsh plugin add'
+  // as substrings — they must run BEFORE the generic rows below, each
+  // consuming its own occurrence so the generic count is the remainder.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'This plugin is incompatible with the running DSH version; running it may cause crashes or data loss.', replace: 'This plugin is incompatible with the running AI Shell version; running it may cause crashes or data loss.', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: '中 dsh plugin add 或 pnpm add 之后的部分', replace: '中 aishell plugin add 或 pnpm add 之后的部分', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'the part after dsh plugin add or pnpm add', replace: 'the part after aishell plugin add or pnpm add', expect: 1, hard: true },
   // 0.2.2 plugin-manager UI locale rows mention 'dsh plugin add' and
-  // 'running DSH' beyond the scoped rules - whole-file counts.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin add', replace: 'aishell plugin add', expect: 6, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'running DSH', replace: 'running AI Shell', expect: 1, hard: true },
+  // 'running DSH' beyond the scoped rules - whole-file counts. Rule order
+  // is load-bearing: the two whole-sentence rows that EMBED 'dsh plugin
+  // add' as a substring run BEFORE this generic one (each consumes its
+  // own occurrence), so the generic count is the remainder after them —
+  // the file's whole-sentence rows carry the same text on their own.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin add', replace: 'aishell plugin add', expect: 4, hard: true },
   // The ja locale row's stop-profile advice says 'dsh plugin' (no add):
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin でパッケージ', replace: 'aishell plugin でパッケージ', expect: 1, hard: true },
   // 0.2.2 liveshare surface: the share-service name in UI dialogs.
@@ -293,7 +304,6 @@ export const brandRules = [
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-market/lib/client.js', find: 'This version is not compatible with the running DSH {runtime}; it requires DSH {range}.', replace: 'This version is not compatible with the running AI Shell {runtime}; it requires AI Shell {range}.', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-market/lib/client.js', find: 'This version is not compatible with the running DSH, but you set a compatibility exemption for it.', replace: 'This version is not compatible with the running AI Shell, but you set a compatibility exemption for it.', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'the change replaces a package the DSH installation provides', replace: 'the change replaces a package the AI Shell installation provides', expect: 1, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'This plugin is incompatible with the running DSH version; running it may cause crashes or data loss.', replace: 'This plugin is incompatible with the running AI Shell version; running it may cause crashes or data loss.', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-agent-preset/lib/client.js', find: '制作属于你的 DSH 插件', replace: '制作属于你的 AI Shell 插件', expect: 1, hard: true },
   // rc.5 navigation-entry customization (#6247): the createPrompt rows name
   // the product inside the sidebar/rightbar creation copy.
@@ -365,9 +375,7 @@ export const brandRules = [
   { path: 'dsh/node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', find: 'dsh plugin', replace: 'aishell plugin', expect: 2, hard: true },
   // Plugin-manager UI locale rows that teach the uninstall/add commands.
   // 'dsh-xxx' stays: a generic npm package-name example, not a command.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: '中 dsh plugin add 或 pnpm add 之后的部分', replace: '中 aishell plugin add 或 pnpm add 之后的部分', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: '要停止后用 dsh plugin 卸载', replace: '要停止后用 aishell plugin 卸载', expect: 1, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'the part after dsh plugin add or pnpm add', replace: 'the part after aishell plugin add or pnpm add', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'uninstall the package with dsh plugin.', replace: 'uninstall the package with aishell plugin.', expect: 1, hard: true },
   // app-boot compatibility diagnostic (user-visible on plugin refusal).
   // One long sentence carrying four brand tokens — the first covered
