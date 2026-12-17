@@ -718,8 +718,18 @@ if [ "${1-}" = "upgrade" ]; then
     CHANNEL="$AISHELL_CHANNEL"
     TARGET=linux-x64
     case "$(uname -m)" in aarch64) TARGET=linux-arm64 ;; esac
-    TARBALL="ai-shell-${TARGET}.tar.gz"
-    URL="${BUCKET%/}/${CHANNEL}/${TARBALL}"
+    # Per-target transport form (AppImage lane, S5): x64 ships the official
+    # AppImage, arm64 keeps our tar.gz lane. The name is HARDCODED per
+    # target, never taken from the feed: the chain is a bash block with no
+    # JSON parser (sed anchors only), and the curl path needs the name
+    # before any feed parse — the case block in install.sh is the same
+    # law. The staged-file leg keys on the file field of ready.json
+    # (feed-derived name), so a staged AppImage is consumed by name-match.
+    case "$TARGET" in
+      linux-x64)   ARTIFACT="ai-shell-${TARGET}.AppImage" ;;
+      *)           ARTIFACT="ai-shell-${TARGET}.tar.gz" ;;
+    esac
+    URL="${BUCKET%/}/${CHANNEL}/${ARTIFACT}"
     DIR="$HOME/.aishell-app"
     # staging reuse (settings-update-button, 2026-10-21): the desktop button
     # flow downloads into <installRoot>/.aishell-update/download with a
@@ -749,7 +759,7 @@ if [ "${1-}" = "upgrade" ]; then
       echo "insufficient disk space: need ~1.5GB, have $((DF_KB / 1024))MB" >&2
       exit 3
     fi
-    if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
+    if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" >/dev/null 2>&1; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
         # own dialog — the 下载更新 click IS the consent to close and replace;
@@ -768,7 +778,7 @@ if [ "${1-}" = "upgrade" ]; then
         # pattern text, and a bare 更新 there would make pkill kill the
         # chain itself (found live on the field machine).
         pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true
-        pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
+        pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true
         sleep 1
       else
         echo "AI Shell is running; the install needs to close it first."
@@ -796,7 +806,7 @@ if [ "${1-}" = "upgrade" ]; then
           fi
         fi
         case "$answer" in
-          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
+          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true; sleep 1 ;;
           *) echo "Install cancelled (nothing was changed)."; exit 90 ;;
         esac
       fi
@@ -820,7 +830,7 @@ if [ "${1-}" = "upgrade" ]; then
         # curl exit code is preserved (the feeder reads a file; curl is not
         # piped).
         rm -f /tmp/aishell-curl-progress.$$
-        curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" 2> /tmp/aishell-curl-progress.$$ &
+        curl -fL --retry 3 -o "/tmp/${ARTIFACT}" "$URL" 2> /tmp/aishell-curl-progress.$$ &
         CURL_PID=$!
         while kill -0 "$CURL_PID" 2>/dev/null; do
           # The curl meter rows are " 38  100M  38 38.1M ..." — the percent is a BARE
@@ -843,9 +853,9 @@ if [ "${1-}" = "upgrade" ]; then
         printf "100\n" >&9 2>/dev/null
         rm -f /tmp/aishell-curl-progress.$$
       else
-        curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
+        curl -fL --retry 3 -o "/tmp/${ARTIFACT}" "$URL" || exit 1
       fi
-      TARBALL_PATH="/tmp/${TARBALL}"
+      TARBALL_PATH="/tmp/${ARTIFACT}"
     fi
     # Verify: staged → the digest ready.json recorded (bound to these bytes);
     # downloaded → the sidecar beside it. Sidecar fetch only on the download
@@ -854,8 +864,8 @@ if [ "${1-}" = "upgrade" ]; then
     if [ -n "$STAGED_TARBALL" ]; then
       EXPECTED="$(sed -n "s/.*\"sha256\": *\"\([^\"]*\)\".*/\1/p" "$STAGING_DIR/ready.json" 2>/dev/null | head -1)"
     else
-      curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
-      EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
+      curl -fL --retry 3 -o "/tmp/${ARTIFACT}.sha256" "$URL.sha256" || exit 1
+      EXPECTED="$(cut -d" " -f1 "/tmp/${ARTIFACT}.sha256")"
     fi
     ACTUAL="$(sha256sum "$TARBALL_PATH" | cut -d" " -f1)"
     [ -n "$EXPECTED" ] && [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch (expected ${EXPECTED:-none})" >&2; exit 1; }
@@ -864,24 +874,49 @@ if [ "${1-}" = "upgrade" ]; then
     # was rm-then-tar — a disk-full or corrupt tarball mid-unpack left NO
     # working install (the app was already killed; the user had a corpse).
     # Now: failure at any point leaves the old tree intact, and the parent
-    # relaunches it (see the UPGRADE_RC != 0 tail). The tarball ROOT is
-    # linux-unpacked/, so the atomic form unpacks into .new/ and moves the
-    # inner tree up — a bare tar -C would write INTO the live dir.
+    # relaunches it (see the UPGRADE_RC != 0 tail). Per-target unpack
+    # primitive (S5, AppImage lane — kept in step with install.sh by hand):
+    # the AppImage extracts via its own runtime into squashfs-root/ (the
+    # the squashfs inside the static runtime sits behind its byte offset, so a plain
+    # unsquashfs cannot read it; the extracted root IS the old
+    # linux-unpacked content plus AppRun/.DirIcon/usr scaffolding, moved up
+    # one level by the normalization below); the tar root is
+    # linux-unpacked/ directly, so the atomic form unpacks into .new/ and
+    # moves the inner tree up — a bare tar -C would write INTO the live dir.
     rm -rf "$DIR/linux-unpacked.new"
     mkdir -p "$DIR/linux-unpacked.new"
-    if ! tar -xzf "$TARBALL_PATH" -C "$DIR/linux-unpacked.new"; then
+    UNPACK_OK=0
+    case "$ARTIFACT" in
+      *.AppImage)
+        if (cd "$DIR/linux-unpacked.new" && chmod +x "$TARBALL_PATH" && "$TARBALL_PATH" --appimage-extract >/dev/null 2>&1) \
+           && mv "$DIR/linux-unpacked.new/squashfs-root/"* "$DIR/linux-unpacked.new/" 2>/dev/null; then
+          rmdir "$DIR/linux-unpacked.new/squashfs-root" 2>/dev/null || true
+          UNPACK_OK=1
+        fi
+        ;;
+      *)
+        tar -xzf "$TARBALL_PATH" -C "$DIR/linux-unpacked.new" && UNPACK_OK=1
+        ;;
+    esac
+    if [ "$UNPACK_OK" != 1 ]; then
       rm -rf "$DIR/linux-unpacked.new"
       exit 1
     fi
     mv "$DIR/linux-unpacked" "$DIR/linux-unpacked.old.$$" 2>/dev/null || true
-    if ! mv "$DIR/linux-unpacked.new/linux-unpacked" "$DIR/linux-unpacked"; then
+    if [ -d "$DIR/linux-unpacked.new/linux-unpacked" ]; then
+      NEW_TREE="$DIR/linux-unpacked.new/linux-unpacked"
+    else
+      NEW_TREE="$DIR/linux-unpacked.new"
+    fi
+    if ! mv "$NEW_TREE" "$DIR/linux-unpacked"; then
       mv "$DIR/linux-unpacked.old.$$" "$DIR/linux-unpacked" 2>/dev/null
       rm -rf "$DIR/linux-unpacked.new"
       exit 1
     fi
     rm -rf "$DIR/linux-unpacked.old.$$" "$DIR/linux-unpacked.new"
-    [ -n "$STAGED_TARBALL" ] || rm -f "/tmp/${TARBALL}" "/tmp/${TARBALL}.sha256"
-    APP="$DIR/linux-unpacked/@deepseek-aidsh-desktop"
+    [ -n "$STAGED_TARBALL" ] || rm -f "/tmp/${ARTIFACT}" "/tmp/${ARTIFACT}.sha256"
+    APP="$DIR/linux-unpacked/deepseek-harness"
+    [ -x "$APP" ] || APP="$DIR/linux-unpacked/@deepseek-aidsh-desktop"
     chmod +x "$APP" 2>/dev/null || true
     LAUNCHER_SRC="$DIR/linux-unpacked/resources/aishell-launcher/aishell"
     [ -f "$LAUNCHER_SRC" ] || { echo "artifact missing CLI launcher" >&2; exit 1; }
@@ -938,8 +973,18 @@ DEEPLINK_ENTRY
     CHANNEL="$AISHELL_CHANNEL"
     TARGET=linux-x64
     case "$(uname -m)" in aarch64) TARGET=linux-arm64 ;; esac
-    TARBALL="ai-shell-${TARGET}.tar.gz"
-    URL="${BUCKET%/}/${CHANNEL}/${TARBALL}"
+    # Per-target transport form (AppImage lane, S5): x64 ships the official
+    # AppImage, arm64 keeps our tar.gz lane. The name is HARDCODED per
+    # target, never taken from the feed: the chain is a bash block with no
+    # JSON parser (sed anchors only), and the curl path needs the name
+    # before any feed parse — the case block in install.sh is the same
+    # law. The staged-file leg keys on the file field of ready.json
+    # (feed-derived name), so a staged AppImage is consumed by name-match.
+    case "$TARGET" in
+      linux-x64)   ARTIFACT="ai-shell-${TARGET}.AppImage" ;;
+      *)           ARTIFACT="ai-shell-${TARGET}.tar.gz" ;;
+    esac
+    URL="${BUCKET%/}/${CHANNEL}/${ARTIFACT}"
     DIR="$HOME/.aishell-app"
     # staging reuse + disk pre-check + atomic swap: same laws as the UI
     # branch above (settings-update-button task, 2026-10-21) — kept in step
@@ -960,7 +1005,7 @@ DEEPLINK_ENTRY
       echo "insufficient disk space: need ~1.5GB, have $((DF_KB / 1024))MB" >&2
       exit 3
     fi
-    if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" >/dev/null 2>&1; then
+    if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" >/dev/null 2>&1; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
         # own dialog — the 下载更新 click IS the consent to close and replace;
@@ -979,14 +1024,14 @@ DEEPLINK_ENTRY
         # pattern text, and a bare 更新 there would make pkill kill the
         # chain itself (found live on the field machine).
         pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true
-        pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true
+        pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true
         sleep 1
       else
         echo "AI Shell is running; the install needs to close it first."
         answer=""
         [ -r /dev/tty ] && { printf "Close it and continue? [y/N] "; read -r answer < /dev/tty || answer=""; }
         case "$answer" in
-          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop" 2>/dev/null || true; sleep 1 ;;
+          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true; sleep 1 ;;
           *) echo "Install cancelled (nothing was changed)."; exit 1 ;;
         esac
       fi
@@ -997,34 +1042,57 @@ DEEPLINK_ENTRY
       echo "staged artifact ready: $STAGED_FILE"
     else
       echo "downloading $URL …"
-      curl -fL --retry 3 -o "/tmp/${TARBALL}" "$URL" || exit 1
-      TARBALL_PATH="/tmp/${TARBALL}"
+      curl -fL --retry 3 -o "/tmp/${ARTIFACT}" "$URL" || exit 1
+      TARBALL_PATH="/tmp/${ARTIFACT}"
     fi
     # Verify: staged → the digest ready.json recorded (bound to these bytes);
     # downloaded → the sidecar beside it. Kept in step with the UI branch.
     if [ -n "$STAGED_TARBALL" ]; then
       EXPECTED="$(sed -n "s/.*\"sha256\": *\"\([^\"]*\)\".*/\1/p" "$STAGING_DIR/ready.json" 2>/dev/null | head -1)"
     else
-      curl -fL --retry 3 -o "/tmp/${TARBALL}.sha256" "$URL.sha256" || exit 1
-      EXPECTED="$(cut -d" " -f1 "/tmp/${TARBALL}.sha256")"
+      curl -fL --retry 3 -o "/tmp/${ARTIFACT}.sha256" "$URL.sha256" || exit 1
+      EXPECTED="$(cut -d" " -f1 "/tmp/${ARTIFACT}.sha256")"
     fi
     ACTUAL="$(sha256sum "$TARBALL_PATH" | cut -d" " -f1)"
     [ -n "$EXPECTED" ] && [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch (expected ${EXPECTED:-none})" >&2; exit 1; }
+    # Atomic swap + per-target unpack primitive — the same law as the UI
+    # branch above (failure-invariant, .new-first, AppImage via its own
+    # runtime + squashfs-root normalization, tar via -xzf; kept in step
+    # with install.sh by hand; the verify battery is the drift detector).
     rm -rf "$DIR/linux-unpacked.new"
     mkdir -p "$DIR/linux-unpacked.new"
-    if ! tar -xzf "$TARBALL_PATH" -C "$DIR/linux-unpacked.new"; then
+    UNPACK_OK=0
+    case "$ARTIFACT" in
+      *.AppImage)
+        if (cd "$DIR/linux-unpacked.new" && chmod +x "$TARBALL_PATH" && "$TARBALL_PATH" --appimage-extract >/dev/null 2>&1) \
+           && mv "$DIR/linux-unpacked.new/squashfs-root/"* "$DIR/linux-unpacked.new/" 2>/dev/null; then
+          rmdir "$DIR/linux-unpacked.new/squashfs-root" 2>/dev/null || true
+          UNPACK_OK=1
+        fi
+        ;;
+      *)
+        tar -xzf "$TARBALL_PATH" -C "$DIR/linux-unpacked.new" && UNPACK_OK=1
+        ;;
+    esac
+    if [ "$UNPACK_OK" != 1 ]; then
       rm -rf "$DIR/linux-unpacked.new"
       exit 1
     fi
     mv "$DIR/linux-unpacked" "$DIR/linux-unpacked.old.$$" 2>/dev/null || true
-    if ! mv "$DIR/linux-unpacked.new/linux-unpacked" "$DIR/linux-unpacked"; then
+    if [ -d "$DIR/linux-unpacked.new/linux-unpacked" ]; then
+      NEW_TREE="$DIR/linux-unpacked.new/linux-unpacked"
+    else
+      NEW_TREE="$DIR/linux-unpacked.new"
+    fi
+    if ! mv "$NEW_TREE" "$DIR/linux-unpacked"; then
       mv "$DIR/linux-unpacked.old.$$" "$DIR/linux-unpacked" 2>/dev/null
       rm -rf "$DIR/linux-unpacked.new"
       exit 1
     fi
-    rm -rf "$DIR/linux-unpacked.old.$$"
-    [ -n "$STAGED_TARBALL" ] || rm -f "/tmp/${TARBALL}" "/tmp/${TARBALL}.sha256"
-    APP="$DIR/linux-unpacked/@deepseek-aidsh-desktop"
+    rm -rf "$DIR/linux-unpacked.old.$$" "$DIR/linux-unpacked.new"
+    [ -n "$STAGED_TARBALL" ] || rm -f "/tmp/${ARTIFACT}" "/tmp/${ARTIFACT}.sha256"
+    APP="$DIR/linux-unpacked/deepseek-harness"
+    [ -x "$APP" ] || APP="$DIR/linux-unpacked/@deepseek-aidsh-desktop"
     chmod +x "$APP" 2>/dev/null || true
     LAUNCHER_SRC="$DIR/linux-unpacked/resources/aishell-launcher/aishell"
     [ -f "$LAUNCHER_SRC" ] || { echo "artifact missing CLI launcher" >&2; exit 1; }
