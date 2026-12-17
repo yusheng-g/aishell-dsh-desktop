@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
-index 39ec8a0f9a349d2ebcdaa46e0428f6317a956123..d86ba51400b1fa296753a8a11bc9da49dafe088b 100644
+index 39ec8a0f9a..d86ba51400 100644
 --- a/apps/desktop/scripts/desktop-package-environment.mjs
 +++ b/apps/desktop/scripts/desktop-package-environment.mjs
 @@ -15,8 +15,8 @@ import { resolveWindowsPackageSettings } from './windows-package-settings.mjs'
@@ -14,7 +14,7 @@ index 39ec8a0f9a349d2ebcdaa46e0428f6317a956123..d86ba51400b1fa296753a8a11bc9da49
  const MACOS_SETTING = /^(?:DSH_DESKTOP_MACOS_(?:SIGNING_IDENTITY|TEAM_ID|SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|ZIP_COMPRESSION_LEVEL|DOWNLOAD_PROXY|NOTARIZATION_PROXY)|APPLE_(?:API_KEY|API_KEY_ID|API_ISSUER|ID|APP_SPECIFIC_PASSWORD|TEAM_ID|KEYCHAIN|KEYCHAIN_PROFILE)|CSC_(?:LINK|KEY_PASSWORD))$/u
  const AMBIENT_RELEASE_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|MANDATORY_UPDATE_.*|WINDOWS_.*|MACOS_.*)|APPLE_.*|(?:WIN_)?CSC_.*|DOWNLOAD_(?:TEST|PROD)_.*)$/iu
 diff --git a/apps/desktop/scripts/desktop-policy-environment.mjs b/apps/desktop/scripts/desktop-policy-environment.mjs
-index dafaa417eabddfc9c09887b9a3c53e4f7b9cb1e2..6c00aa56020873cafed135d322d97f0c3c90e949 100644
+index dafaa417ea..6c00aa5602 100644
 --- a/apps/desktop/scripts/desktop-policy-environment.mjs
 +++ b/apps/desktop/scripts/desktop-policy-environment.mjs
 @@ -13,9 +13,16 @@ function origin(value, name) {
@@ -36,41 +36,55 @@ index dafaa417eabddfc9c09887b9a3c53e4f7b9cb1e2..6c00aa56020873cafed135d322d97f0c
    const name = deployment === 'test' ? 'DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN' : 'DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN'
    const selected = origin(environment[name], name)
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index a385767f76cc2ec515e93bc03a84e84d393955a0..ca1f74b8a5a73982216bca36eda559b9c7b94914 100644
+index a385767f76..caef69565f 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -177,6 +177,30 @@ export function createElectronBuilderConfig(
+@@ -71,6 +71,12 @@ export function createElectronBuilderConfig(
+   if (unsigned && resolvedPlatform !== 'win32' && resolvedPlatform !== 'linux' && resolvedPlatform !== 'darwin') throw new Error('desktop package: unsigned builds require Windows, Linux, or macOS')
+   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
+   const packagesWindows = resolvedPlatform === 'win32'
++  // AI Shell distribution (linux-support): the x64 AppImage is a sealed
++  // packager just like the .exe and the dmg — mksquashfs snapshots the
++  // unpacked tree in one pass and nothing can inject afterwards. Only x64
++  // rides the seal; the arm64 lane stays a --dir product whose unpacked
++  // directory keeps the post-build inject.
++  const packagesLinuxX64 = resolvedPlatform === 'linux' && resolvedArch === 'x64'
+   const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
+   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
+   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
+@@ -177,6 +183,31 @@ export function createElectronBuilderConfig(
        { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
-+      // AI Shell: payload injected pre-pack so the one-shot packager seals it
-+      // into the artifact (.exe via NSIS, .dmg via hdiutil — both are sealed
-+      // once written; post-inject cannot reach either).
-+      ...((packagesWindows || packagesMacOS) ? [{ from: join(buildPaths.root, 'aishell-payload'), to: 'aishell-payload', filter: ['**/*'] }] : []),
++      // AI Shell: payload injected pre-pack so every one-shot packager seals
++      // it into the artifact (.exe via NSIS, .dmg via hdiutil, .AppImage via
++      // mksquashfs — all three are sealed once written; post-inject cannot
++      // reach any of them).
++      ...((packagesWindows || packagesMacOS || packagesLinuxX64) ? [{ from: join(buildPaths.root, 'aishell-payload'), to: 'aishell-payload', filter: ['**/*'] }] : []),
 +      // AI Shell (A3): version identity + first-party updater ride the same
-+      // pre-pack seal as the payload for the sealed packagers (.exe NSIS,
-+      // .dmg hdiutil); the unpacked-dir packagers (Linux --dir) keep the
-+      // post-build inject — the unpacked directory stays writable.
-+      ...((packagesWindows || packagesMacOS) ? [
++      // pre-pack seal as the payload for the sealed packagers; the
++      // unpacked-dir packagers (the arm64 --dir lane) keep the post-build
++      // inject — the unpacked directory stays writable.
++      ...((packagesWindows || packagesMacOS || packagesLinuxX64) ? [
 +        { from: join(buildPaths.root, 'aishell-update-src'), to: 'aishell-update', filter: ['**/*'] },
 +        { from: join(buildPaths.root, 'aishell-version'), to: 'aishell-version' },
 +      ] : []),
 +      // AI Shell (aishell command, D12 rev3): the dist CLI launcher rides the
-+      // same pre-pack seal for the dmg — install.sh symlinks the `aishell`
-+      // command at it. Mac-only: Windows ships aishell.cmd through prepare-cli
-+      // into runtime/cli/bin (D12), Linux injects the launcher post-build (the
-+      // unpacked directory stays writable).
-+      ...(packagesMacOS ? [{ from: join(buildPaths.root, 'aishell-launcher-src'), to: 'aishell-launcher', filter: ['aishell'] }] : []),
++      // same pre-pack seal for the dmg and the AppImage — install.sh
++      // symlinks the `aishell` command at it. Windows ships aishell.cmd
++      // through prepare-cli into runtime/cli/bin (D12); the arm64 --dir lane
++      // injects the launcher post-build (the unpacked directory stays
++      // writable).
++      ...((packagesMacOS || packagesLinuxX64) ? [{ from: join(buildPaths.root, 'aishell-launcher-src'), to: 'aishell-launcher', filter: ['aishell', 'aishell-desktop', 'aishell-deeplink-helper', 'handler.mjs'] }] : []),
 +      // AI Shell (credentials CLI): the first-party CLI tools directory rides
-+      // the same pre-pack seal for the sealed packagers (.exe NSIS, .dmg
-+      // hdiutil); the launcher's credentials branch spawns the script from
-+      // resources/aishell-cli/. Linux keeps the post-build inject (the
-+      // unpacked directory stays writable).
-+      ...((packagesWindows || packagesMacOS) ? [{ from: join(buildPaths.root, 'aishell-cli-src'), to: 'aishell-cli', filter: ['**/*'] }] : []),
++      // the same pre-pack seal for the sealed packagers; the launcher's
++      // credentials branch spawns the script from resources/aishell-cli/.
++      // The arm64 --dir lane keeps the post-build inject.
++      ...((packagesWindows || packagesMacOS || packagesLinuxX64) ? [{ from: join(buildPaths.root, 'aishell-cli-src'), to: 'aishell-cli', filter: ['**/*'] }] : []),
      ],
      mac: {
        icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
-@@ -184,7 +208,7 @@ export function createElectronBuilderConfig(
+@@ -184,7 +215,7 @@ export function createElectronBuilderConfig(
        // macOS matches the application locale against this bundle, not Electron Framework resources.
        extendInfo: {
          CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
