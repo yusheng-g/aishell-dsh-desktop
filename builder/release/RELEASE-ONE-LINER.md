@@ -58,6 +58,17 @@ Green → stage + tag, automatically (no separate instruction needed):
 out=builder/out/<VERSION>
 hcloud obs cp "$out/ai-shell-linux-x64.AppImage" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.AppImage" -f -acl=public-read -threshold=419430400
 hcloud obs cp "$out/ai-shell-linux-x64.AppImage.sha256" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.AppImage.sha256" -f -acl=public-read
+# 1b) the tar-form companion (x64 only — the pre-AppImage upgrade-chain
+# bridge): the version dir serves BOTH forms. The feed still advertises
+# ONLY the AppImage (fresh installs and migrated chains pull the image);
+# the companion exists for installs whose own upgrade chains still
+# hardcode ai-shell-linux-x64.tar.gz — they curl the channel dir for it
+# and tar-unpack it, landing the new tree through their own upgrade path.
+# Not copied to latest/ (no consumer resolves that name against latest:
+# the chain's channel pin is the feed's VERSION, and latest-tracking
+# installs download from the version dir too).
+hcloud obs cp "$out/ai-shell-linux-x64.tar.gz" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.tar.gz" -f -acl=public-read -threshold=419430400
+hcloud obs cp "$out/ai-shell-linux-x64.tar.gz.sha256" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.tar.gz.sha256" -f -acl=public-read
 # update.json: MERGE, never blind-copy. If pkg/<VERSION>/ already carries a
 # feed (another arch published here first), pulling your single-platform
 # local feed over it ERASES their entries — the alpha.38 win incident
