@@ -93,7 +93,10 @@ if [ "$(uname -s)" = "Darwin" ]; then
   exit 0
 fi
 
-pkill -f "$INSTALL_DIR/linux-unpacked/deepseek-harness" 2>/dev/null || true
+# Running app must stop before its files can be removed. The anchor is
+# the install directory layout — both era binaries run from it (0.3.0's
+# deepseek-harness and the pre-0.3.0 @-prefixed name).
+pkill -f "$INSTALL_DIR/linux-unpacked/@?[a-z-]*dsh[a-z-]*" 2>/dev/null || true
 sleep 1
 
 rm -rf "$INSTALL_DIR"

@@ -4,9 +4,10 @@
 # End users run:
 #   curl -fsSL <bucket-url>/install.sh | bash
 #
-# Linux x64 + arm64: downloads the artifact tarball from the same bucket,
-# unpacks it under ~/.aishell-app, creates an `aishell` launcher on the PATH,
-# and prints next steps.
+# Linux x64: downloads the AppImage artifact from the same bucket,
+# verifies the sha256 sidecar, extracts it under ~/.aishell-app into the
+# unpacked-tree layout, creates an `aishell` launcher on the PATH, and
+# prints next steps. Linux arm64: same flow with a tar.gz artifact.
 #
 # macOS arm64 + x64 (dmg contract, docs/mac-build-guide.md §8): downloads
 # ai-shell-mac-<arch>.dmg, verifies the sha256 sidecar, mounts it, copies
@@ -16,22 +17,33 @@
 # with an rc PATH line — the same command allocation Linux and Windows use).
 #
 # Artifact naming contract (builder/cli.mjs):
-#   ai-shell-<target>.tar.gz   (linux-x64 / linux-arm64, tar directory form)
-#   ai-shell-<target>.dmg      (mac-x64 / mac-arm64, disk image form)
+#   ai-shell-<target>.AppImage  (linux-x64, the official 0.3.0 AppImage lane)
+#   ai-shell-<target>.tar.gz   (linux-arm64, tar directory form)
+#   ai-shell-<target>.dmg       (mac-x64 / mac-arm64, disk image form)
 #   (+ .sha256 sidecar for every artifact)
+#
+# Linux layout law: the install directory is the extracted tree
+# ~/.aishell-app/linux-unpacked (binary beside resources/) — the same
+# shape the tar lane shipped and every dist-owned walker (CLI launcher
+# resolution, update-module installRoot(), desktop wrapper, uninstaller)
+# anchors on. The AppImage is the TRANSPORT form; --appimage-extract is
+# the unpack primitive (the static runtime's squashfs begins at the
+# runtime's byte offset, so a plain unsquashfs cannot read it).
 set -euo pipefail
 
 BUCKET_BASE="${AISHELL_BUCKET_BASE:-https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg}"
 # Release directory: 'latest' (default) or a dist version directory such as
 # '0.1.0-alpha.1' to pin a specific release. The directory identifies the
-# version; the tarball filename is fixed.
+# version; the artifact filename is fixed per platform.
 CHANNEL="${AISHELL_CHANNEL:-latest}"
 # Target defaults to the host CPU the user is running (x86_64 → x64 build,
 # aarch64 → arm64 build); AISHELL_TARGET overrides for pinning tests.
 TARGET="${AISHELL_TARGET:-}"
-TARBALL="ai-shell-${TARGET}.tar.gz"
+# The linux-x64 artifact is the AppImage; arm64 keeps the tar.gz (the
+# official base has no arm64 AppImage target — our custom lane). Resolved
+# per-target below.
+ARTIFACT=""
 INSTALL_DIR="$HOME/.aishell-app"
-URL="${BUCKET_BASE%/}/${CHANNEL}/${TARBALL}"
 
 command -v curl >/dev/null || { echo "curl is required" >&2; exit 1; }
 
@@ -256,21 +268,32 @@ if [ "$(uname -s)" = "Darwin" ]; then
   exit 0
 fi
 
-# ─── Linux flow (unchanged) ────────────────────────────────────────────────
+# ─── Linux flow ────────────────────────────────────────────────────────────
 if [ -z "$TARGET" ]; then
   case "$(uname -m)" in
     x86_64)  TARGET="linux-x64" ;;
     aarch64) TARGET="linux-arm64" ;;
     *)       echo "unsupported CPU architecture: $(uname -m) (supported: x86_64, aarch64)" >&2; exit 1 ;;
   esac
-  TARBALL="ai-shell-${TARGET}.tar.gz"
-  URL="${BUCKET_BASE%/}/${CHANNEL}/${TARBALL}"
 fi
+# The artifact form per target: x64 ships the AppImage (the official 0.3.0
+# lane), arm64 the tar.gz (our custom lane, S7's future AppImage extension
+# aside).
+case "$TARGET" in
+  linux-x64)    ARTIFACT="ai-shell-linux-x64.AppImage" ;;
+  linux-arm64)  ARTIFACT="ai-shell-linux-arm64.tar.gz" ;;
+  *)            echo "AISHELL_TARGET=$TARGET is not a linux target" >&2; exit 1 ;;
+esac
+URL="${BUCKET_BASE%/}/${CHANNEL}/${ARTIFACT}"
 
 # A running instance must stop before its files can be replaced (the app
-# holds a single-instance lock, and unpacking over a live binary is
-# unreliable). Ask the user; a refused question aborts the install.
-if pgrep -f "$INSTALL_DIR/linux-unpacked/deepseek-harness" >/dev/null 2>&1; then
+# holds a single-instance lock, and replacing a live binary tree is
+# unreliable). The anchor is the install directory layout — both era
+# binaries run from it (0.3.0's deepseek-harness and the pre-0.3.0
+# @-prefixed name), so an upgrading user on the old build is asked to
+# close too. Scoped to the layout so unrelated processes never match.
+# Ask the user; a refused question aborts the install.
+if pgrep -f "$INSTALL_DIR/linux-unpacked/@?[a-z-]*dsh[a-z-]*" >/dev/null 2>&1; then
   echo "AI Shell is running. The install needs to close it first."
   # read from /dev/tty: under `curl | bash` stdin is the pipe, not the keyboard
   answer=""
@@ -280,7 +303,7 @@ if pgrep -f "$INSTALL_DIR/linux-unpacked/deepseek-harness" >/dev/null 2>&1; then
   fi
   case "$answer" in
     y|Y|yes|YES)
-      pkill -f "$INSTALL_DIR/linux-unpacked/deepseek-harness" 2>/dev/null || true
+      pkill -f "$INSTALL_DIR/linux-unpacked/@?[a-z-]*dsh[a-z-]*" 2>/dev/null || true
       sleep 1
       ;;
     *)
@@ -292,17 +315,17 @@ fi
 
 echo "Downloading AI Shell ($URL)…"
 mkdir -p "$INSTALL_DIR"
-fetch "$URL" "/tmp/${TARBALL}" || { echo "download failed: $URL" >&2; rm -f "/tmp/${TARBALL}"; exit 1; }
+fetch "$URL" "/tmp/${ARTIFACT}" || { echo "download failed: $URL" >&2; rm -f "/tmp/${ARTIFACT}"; exit 1; }
 
 # Verify the download against the published checksum before unpacking.
 SUM_URL="${URL}.sha256"
-fetch "$SUM_URL" "/tmp/${TARBALL}.sha256" || { echo "download failed: $SUM_URL" >&2; rm -f "/tmp/${TARBALL}"; exit 1; }
-EXPECTED="$(cut -d' ' -f1 "/tmp/${TARBALL}.sha256")"
-rm -f "/tmp/${TARBALL}.sha256"
+fetch "$SUM_URL" "/tmp/${ARTIFACT}.sha256" || { echo "download failed: $SUM_URL" >&2; rm -f "/tmp/${ARTIFACT}"; exit 1; }
+EXPECTED="$(cut -d' ' -f1 "/tmp/${ARTIFACT}.sha256")"
+rm -f "/tmp/${ARTIFACT}.sha256"
 command -v sha256sum >/dev/null || { echo "sha256sum is required to verify the download" >&2; exit 1; }
-ACTUAL="$(sha256sum "/tmp/${TARBALL}" | cut -d' ' -f1)"
+ACTUAL="$(sha256sum "/tmp/${ARTIFACT}" | cut -d' ' -f1)"
 if [ "$ACTUAL" != "$EXPECTED" ]; then
-  rm -f "/tmp/${TARBALL}"
+  rm -f "/tmp/${ARTIFACT}"
   echo "checksum mismatch: download is corrupted" >&2
   echo "  expected $EXPECTED" >&2
   echo "  actual   $ACTUAL" >&2
@@ -311,23 +334,52 @@ fi
 echo "Checksum OK ($EXPECTED)"
 
 # Atomic unpack (settings-update-button task, 2026-10-21 — same-class fix as
-# the launcher's embedded chains): the tarball's ROOT is linux-unpacked/, so
-# atomicity needs an intermediate extract dir: unpack into .new/, then swap
-# in one mv. install.sh is a FRESH install with no old tree to protect, but
-# a half-unpacked install dir is still a corpse (a re-run would rm it, yet a
+# the launcher's embedded chains): unpack into .new/, then swap in one mv.
+# install.sh is a FRESH install with no old tree to protect, but a
+# half-unpacked install dir is still a corpse (a re-run would rm it, yet a
 # user who inspects first sees a broken tree); the atomic form leaves either
 # nothing or a complete install. Kept in step with the launcher chains by
-# hand — the verify battery is the drift detector.
+# hand — the verify battery is the drift detector. Per-target unpack
+# primitive: the AppImage extracts via its own runtime into
+# squashfs-root/ (the static runtime's squashfs sits behind its byte
+# offset, so a plain unsquashfs cannot read it; the extracted root IS the
+# old linux-unpacked content plus AppRun/.DirIcon/usr scaffolding — the
+# battery's own normalization moves it up one level); the tar's root is
+# linux-unpacked/ directly.
 echo "Unpacking to $INSTALL_DIR…"
 rm -rf "$INSTALL_DIR/linux-unpacked.new"
 mkdir -p "$INSTALL_DIR/linux-unpacked.new"
-tar -xzf "/tmp/${TARBALL}" -C "$INSTALL_DIR/linux-unpacked.new" || { rm -rf "$INSTALL_DIR/linux-unpacked.new"; exit 1; }
+case "$ARTIFACT" in
+  *.AppImage)
+    if ! (cd "$INSTALL_DIR/linux-unpacked.new" && chmod +x "/tmp/${ARTIFACT}" && "/tmp/${ARTIFACT}" --appimage-extract >/dev/null 2>&1) \
+       || ! mv "$INSTALL_DIR/linux-unpacked.new/squashfs-root/"* "$INSTALL_DIR/linux-unpacked.new/" 2>/dev/null; then
+      rm -rf "$INSTALL_DIR/linux-unpacked.new" "/tmp/${ARTIFACT}"
+      echo "AppImage extraction failed (is the download complete?)" >&2
+      exit 1
+    fi
+    rmdir "$INSTALL_DIR/linux-unpacked.new/squashfs-root" 2>/dev/null || true
+    ;;
+  *)
+    tar -xzf "/tmp/${ARTIFACT}" -C "$INSTALL_DIR/linux-unpacked.new" || { rm -rf "$INSTALL_DIR/linux-unpacked.new" "/tmp/${ARTIFACT}"; exit 1; }
+    ;;
+esac
 rm -rf "$INSTALL_DIR/linux-unpacked"
-mv "$INSTALL_DIR/linux-unpacked.new/linux-unpacked" "$INSTALL_DIR/linux-unpacked"
+if [ -d "$INSTALL_DIR/linux-unpacked.new/linux-unpacked" ]; then
+  mv "$INSTALL_DIR/linux-unpacked.new/linux-unpacked" "$INSTALL_DIR/linux-unpacked"
+else
+  mv "$INSTALL_DIR/linux-unpacked.new" "$INSTALL_DIR/linux-unpacked"
+fi
 rm -rf "$INSTALL_DIR/linux-unpacked.new"
-rm -f "/tmp/${TARBALL}"
+rm -f "/tmp/${ARTIFACT}"
 
+# Dual-era binary resolution: 0.3.0 renamed the executable to
+# deepseek-harness; pre-0.3.0 installs carry the @-prefixed name. The
+# install dir's binary is whichever the artifact ships — probe both so a
+# re-install over an older era keeps working through this same script.
 APP="$INSTALL_DIR/linux-unpacked/deepseek-harness"
+if [ ! -x "$APP" ] && [ -x "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop" ]; then
+  APP="$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop"
+fi
 chmod +x "$APP" 2>/dev/null || true
 
 # Electron runtime libraries (2026-10-20, born on a headless ECS: the CLI

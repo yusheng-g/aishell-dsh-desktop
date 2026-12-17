@@ -2223,12 +2223,15 @@ fi
 # ClientMessage is exactly what the window manager delivers when the user
 # clicks X. NOT _NET_CLOSE_WINDOW — WSLg's Weston does not support it (the
 # message is silently ignored; found live during the D17 repro). The real
-# content window's WM_CLASS is 'deepseek-harness' — the 0.3.0 base's
-# executableName (Chromium derives the class from the binary name; the
-# rc.5-era class was the old @-prefixed name). The 10x10 Chromium message
-# window is NOT the content window — matching it tests
-# nothing. All family processes must be gone: main, zygotes, GPU, network
-# utility, renderer, Host, MCP children.
+# content window's WM_CLASS is 'deepseek-ai-dsh-desktop' on BOTH sides of
+# the 0.3.0 rename — Electron derives the class from the app's package
+# identity, not from executableName (X11 enumeration on a real X server,
+# 2026-12-18: the 1280x820 content window classes as
+# deepseek-ai-dsh-desktop while the 10x10 Chromium message window classes
+# as deepseek-harness/Deepseek-harness). The 10x10 message window is NOT
+# the content window — matching it tests nothing. All family processes
+# must be gone: main, zygotes, GPU, network utility, renderer, Host, MCP
+# children.
 if python3 -c 'import Xlib' 2>/dev/null && ! gui; then
   skip "close-quits: GUI legs skipped (graphics probe failed on this host)"
 elif python3 -c 'import Xlib' 2>/dev/null; then
@@ -2259,7 +2262,7 @@ while time.time() < deadline and target is None:
         w = stack.pop()
         try:
             cls = w.get_wm_class()
-            if cls and 'deepseek-harness' in cls:
+            if cls and 'deepseek-ai-dsh-desktop' in cls:
                 geom = w.get_geometry()._data
                 if geom['width'] > 100 and w.get_attributes().map_state:
                     target = w

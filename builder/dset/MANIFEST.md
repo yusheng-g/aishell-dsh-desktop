@@ -129,7 +129,12 @@ brand PNGs the build injects (tracked modifications only; the chain's NEW
 files stay untracked and enter the count only through the recorded
 audit-convention stats in the history below — a fresh worktree reads this
 line exactly, a built one reads it once the injected PNGs are excluded).
-Keep THIS line current with every patch-chain change (the historical audit
+The same injected-asset convention covers the artifactName template line
+in electron-builder-config.mjs (deepseek-harness → ai-shell, injected at
+source by cli.mjs injectBrandAssets on every build, no patch owns it —
+the same class as the PNGs): it accounts for the +1/-1 insertion drift a
+built worktree shows against this file's recorded stats. Keep THIS line
+current with every patch-chain change (the historical audit
 records below keep their as-measured numbers and must not be edited).
 
 **D = 20** — four single-point patches (D1, D2, D3, D5), each independently rebasable and
