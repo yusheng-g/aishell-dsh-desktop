@@ -500,11 +500,14 @@ function findAppImage(args) {
   const targets = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', args.target)
   for (const root of [join(targets, 'unsigned-artifacts'), join(targets, 'artifacts')]) {
     if (!existsSync(root)) continue
+    // The ${os}-${arch} macros render as electron-builder's platform labels
+    // (linux-x86_64, linux-arm64), not the target names — match the suffix
+    // generically over both forms.
     const image = readdirSync(root).find(f =>
-      (f.startsWith('ai-shell-') || f.startsWith('deepseek-harness-')) && f.endsWith('-linux-x64-unsigned.AppImage'))
+      (f.startsWith('ai-shell-') || f.startsWith('deepseek-harness-')) && /-linux-(x86_64|arm64|x64)-unsigned\.AppImage$/.test(f))
     if (image !== undefined) return { imagePath: join(root, image), sourceName: image }
   }
-  throw new Error(`no AppImage under ${targets} — the official chain may not have produced one (expected *-linux-x64-unsigned.AppImage)`)
+  throw new Error(`no AppImage under ${targets} — the official chain may not have produced one (expected *-linux-<arch>-unsigned.AppImage)`)
 }
 
 /**
