@@ -24,7 +24,7 @@ The one table that maps every change to where it lives (plan §9):
 | Platform support | `builder/dset/linux-support.patch` (rebase on tag bumps) | rebuild | verify.sh |
 | Base upgrade | `builder/dset/MANIFEST.md` (pin) → rebase patches → rebuild | rebuild | full verify suite |
 | Plugin management boundary (internalization) | `builder/dset/internalize-plugins.patch` + `builder/preinstall/aishell-preinstall.mjs` (stamp selection check) | rebuild | verify.sh internalize/restore checks |
-| Installer behavior | `builder/install/install.sh` | publish | corrupted-tarball smoke |
+| Installer behavior | `builder/install/install.sh` | publish | corrupted-artifact smoke |
 | CLI launcher / dual-profile preinstall / drift health check | `builder/launcher/aishell` + `builder/preinstall/aishell-preinstall.mjs` (guard reuses the same module) | rebuild | verify.sh cli-form checks |
 
 ## Building an artifact
