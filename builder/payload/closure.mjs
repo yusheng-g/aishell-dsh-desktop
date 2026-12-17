@@ -231,6 +231,9 @@ function satisfiesSpec(spec, version) {
   if (spec.includes('||')) {
     return spec.split('||').map(s => s.trim()).some(alt => satisfiesSpec(alt, version))
   }
+  // Any-version and latest-star forms (a shipped package declaring
+  // "@types/node": "*" — the store's installed version is the resolution).
+  if (spec === '*' || spec === '' || spec === 'latest') return true
   if (spec === version) return true
   const caret = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(spec)
   if (caret !== null) {
