@@ -1163,21 +1163,22 @@ build_spot_checks() {
   esac
 
   # Linux x64 AppImage branch (2026-12-17): the product is a squashed
-  # image — unsquashfs lays the tree out (the image's root IS the former
-  # linux-unpacked content plus the AppRun scaffolding), and the same
-  # four spot families read the extracted bytes. The arm64 tar keeps the
-  # tar block below.
+  # image — the AppImage's own runtime extraction (--appimage-extract,
+  # supported by the static runtime) lays the tree out under squashfs-root
+  # (the image's root IS the former linux-unpacked content plus the
+  # AppRun scaffolding), and the same four spot families read the
+  # extracted bytes. The arm64 tar keeps the tar block below.
   if [ "$target" = "linux-x64" ]; then
     local appimg spot
     appimg="$out_dir/$tar_name"
     spot="$(mktemp -d /tmp/aishell-build-spot-XXXXXX)"
-    if ! unsquashfs -q -no-progress -d "$spot/root" "$appimg" >/dev/null 2>&1; then
-      echo "FAIL: spot a: unsquashfs could not extract $appimg" >&2
+    if ! (cd "$spot" && "$appimg" --appimage-extract >/dev/null 2>&1); then
+      echo "FAIL: spot a: --appimage-extract failed for $appimg" >&2
       rm -rf "$spot"; return 1
     fi
     # a. dist version identity inside the image.
     local stamped
-    stamped="$(cat "$spot/root/resources/aishell-version" 2>/dev/null | tr -d '\n')" || stamped=""
+    stamped="$(cat "$spot/squashfs-root/resources/aishell-version" 2>/dev/null | tr -d '\n')" || stamped=""
     if [ "$stamped" = "$v" ]; then
       echo "  spot a: aishell-version == $v"
     else
@@ -1192,9 +1193,9 @@ build_spot_checks() {
     if [ -z "$asar_bin" ]; then
       warn "  spot b/c: SKIP (no @electron/asar under $KEEP_WORKTREE — rebuild the worktree to enable the asar checks)"
     else
-      (cd "$spot" && node "$asar_bin" extract-file "$spot/root/resources/app.asar" package.json >/dev/null 2>&1) \
+      (cd "$spot" && node "$asar_bin" extract-file "$spot/squashfs-root/resources/app.asar" package.json >/dev/null 2>&1) \
         || { echo "FAIL: spot b: asar package.json extraction failed" >&2; rm -rf "$spot"; return 1; }
-      (cd "$spot" && node "$asar_bin" extract-file "$spot/root/resources/app.asar" lib/main.js >/dev/null 2>&1) \
+      (cd "$spot" && node "$asar_bin" extract-file "$spot/squashfs-root/resources/app.asar" lib/main.js >/dev/null 2>&1) \
         || { echo "FAIL: spot c: asar lib/main.js extraction failed" >&2; rm -rf "$spot"; return 1; }
       local asar_ver policy
       asar_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$spot/package.json")"
@@ -1212,7 +1213,7 @@ build_spot_checks() {
         rm -rf "$spot"; return 1
       fi
       if grep -aqF 'aishell-update' "$spot/main.js" \
-         && [ -f "$spot/root/resources/aishell-update/aishell-update.mjs" ]; then
+         && [ -f "$spot/squashfs-root/resources/aishell-update/aishell-update.mjs" ]; then
         echo "  spot c: first-party update module present (asar main.js marker + resources/aishell-update/aishell-update.mjs in image)"
       else
         echo "FAIL: spot c: first-party update module missing (no aishell-update marker in asar main.js or extracted image)" >&2
@@ -1342,19 +1343,23 @@ cmd_battery() {
     cp "$out_dir/$f" "$BATTERY_ROOT/pkg/latest/$f"
   done
   # Battery consumption differs by product form (2026-12-17): the x64
-  # AppImage unsquashfs-extracts into the unpacked dir (the image root IS
-  # the old linux-unpacked content, plus the AppRun/.DirIcon scaffolding —
-  # verify.sh boots the binary directly, exactly as the tar lane did);
-  # arm64 stays a tar.gz. The --update feed scenario stays OUT of the
-  # AppImage battery until the install/upgrade chains speak the image form
-  # (their lane, S4/S5): the feed url names the .AppImage, and the
-  # launcher's upgrade chain tar-unpacks — running it here would
+  # AppImage's own runtime extraction (--appimage-extract, supported by
+  # the static runtime) lays the tree out under the unpacked dir (the
+  # image root IS the old linux-unpacked content, plus the AppRun/.DirIcon
+  # scaffolding — verify.sh boots the binary directly, exactly as the tar
+  # lane did); arm64 stays a tar.gz. The --update feed scenario stays OUT
+  # of the AppImage battery until the install/upgrade chains speak the
+  # image form (their lane, S4/S5): the feed url names the .AppImage, and
+  # the launcher's upgrade chain tar-unpacks — running it here would
   # manufacture a red for a migration that is S5's deliverable.
   if [ "$TARGET" = "linux-x64" ]; then
-    if ! unsquashfs -q -no-progress -d "$BATTERY_ROOT/unpacked/linux-unpacked" "$out_dir/$tar_name" >/dev/null 2>&1; then
-      echo "error: unsquashfs could not extract $out_dir/$tar_name for the battery" >&2
+    mkdir -p "$BATTERY_ROOT/unpacked/linux-unpacked"
+    if ! (cd "$BATTERY_ROOT/unpacked/linux-unpacked" && "$out_dir/$tar_name" --appimage-extract >/dev/null 2>&1) \
+       || ! mv "$BATTERY_ROOT/unpacked/linux-unpacked/squashfs-root/"* "$BATTERY_ROOT/unpacked/linux-unpacked/" 2>/dev/null; then
+      echo "error: --appimage-extract failed for $out_dir/$tar_name (battery)" >&2
       return 1
     fi
+    rmdir "$BATTERY_ROOT/unpacked/linux-unpacked/squashfs-root" 2>/dev/null || true
     SKIP_UPGRADE_LEG=1
     echo "battery: AppImage lane — update-scenario + upgrade legs deferred to the install/upgrade migration (S4/S5); close/smoke product-face runs in full"
   else
