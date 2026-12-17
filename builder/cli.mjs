@@ -895,6 +895,32 @@ function renameArtifact(args, appDir) {
     const sizeMb = (statSync(imagePathOut).size / 1024 / 1024).toFixed(1)
     record(`  artifact: ${imagePathOut} (${sizeMb} MB; chain source name: ${sourceName})`)
     record(`  sha256: ${sha}`)
+    // Tar companion for the pre-AppImage upgrade chains (S5 migration): the
+    // launcher upgrade chains shipped in every tar-era install HARDCODE the
+    // ai-shell-linux-x64.tar.gz name — they curl the channel dir for it and
+    // tar -xzf it. Serving only the AppImage would 404 every still-tar-era
+    // upgrade (the executing bytes are the OLD install's, unfixable in
+    // place). The companion is the same tree the AppImage transports, packed
+    // as a tar.gz with the linux-unpacked/ inner root the old chains unpack
+    // — the bridge that lets those installs migrate through their own
+    // `aishell upgrade` in one hop. The feed never advertises it (fresh
+    // installs and the migrated chains both pull the AppImage), so it is
+    // absent from update.json; later version dirs stop needing it once the
+    // tar-era base has upgraded past it. Built from the STAGED unpacked dir
+    // beside the image, byte-equivalent to the sealed tree.
+    const stagedDir = join(dirname(imagePath), 'linux-unpacked')
+    if (existsSync(stagedDir)) {
+      const companionName = 'ai-shell-linux-x64.tar.gz'
+      const tarPathOut = join(versionDir, companionName)
+      rmSync(tarPathOut, { force: true })
+      execSync('tar', ['-czf', tarPathOut, 'linux-unpacked'], { cwd: dirname(stagedDir) })
+      const cSha = createHash('sha256').update(readFileSync(tarPathOut)).digest('hex')
+      writeFileSync(`${tarPathOut}.sha256`, `${cSha}  ${companionName}\n`)
+      const cMb = (statSync(tarPathOut).size / 1024 / 1024).toFixed(1)
+      record(`  companion: ${tarPathOut} (${cMb} MB, tar-form twin for pre-AppImage upgrade chains; not in the feed)`)
+    } else {
+      record('  companion: no staged linux-unpacked beside the image — companion skipped (old-chain migration unavailable for this build)')
+    }
     return imagePathOut
   }
 
