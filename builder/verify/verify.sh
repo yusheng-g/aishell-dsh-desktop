@@ -64,7 +64,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$APP" ] && [ -x "$APP/deepseek-harness" ] \
   || { echo "usage: verify.sh <unpacked-app-dir> [--home <dir>] [--offline] [--previous <old-unpacked>] [--update <obs-shaped-dir>]" >&2; exit 1; }
-if [ -n "$PREV_APP" ] && [ ! -x "$PREV_APP/deepseek-harness" ]; then
+if [ -n "$PREV_APP" ] && [ ! -x "$PREV_APP/deepseek-harness" ] && [ ! -x "$PREV_APP/@deepseek-aidsh-desktop" ]; then
   echo "--previous must be an unpacked app dir" >&2; exit 1
 fi
 if [ -n "$UPDATE_DIR" ] && [ ! -f "$UPDATE_DIR/pkg/latest/update.json" ]; then
@@ -113,6 +113,12 @@ launch_app() {
   if [ "$OFFLINE" = 1 ]; then
     netns=(unshare --net -- sh -c 'ip link set lo up 2>/dev/null || true; exec "$@"' --)
   fi
+  # The 0.3.0 base renamed the executable (deepseek-harness); pre-0.3.0
+  # builds carry the old @-prefixed name. The upgrade leg boots BOTH
+  # eras (a pre-0.3.0 seed app and the new build), so resolve whichever
+  # binary the directory actually carries.
+  local bin="$app/deepseek-harness"
+  [ -x "$bin" ] || bin="$app/@deepseek-aidsh-desktop"
   # Setsid launch (2026-11-20 close-leg post-mortem): a bare kill of the
   # main PID leaves Electron's GPU/network/renderer children orphaned and
   # alive (live-proven: SIGKILL of the main left three children reparented to
@@ -131,7 +137,7 @@ launch_app() {
   setsid --wait "${netns[@]}" env -u ELECTRON_RUN_AS_NODE \
     HOME="$HOME_DIR" \
     LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-    "$app/deepseek-harness" --no-sandbox --disable-gpu --use-gl=swiftshader \
+    "$bin" --no-sandbox --disable-gpu --use-gl=swiftshader \
     >"$LOG" 2>&1 &
   VERIFY_APP_PID=$!
   VERIFY_APP_PGID="$VERIFY_APP_PID"
