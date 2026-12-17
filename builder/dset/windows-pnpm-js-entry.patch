@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index fd55e5df0183f57b10eb8042ffb11a67457bb398..c706b7ecd8806b9e1f9e526716c9fd6f7b263c85 100644
+index 2dcfed71e27a66637b7e5dbb850c3f177205addc..db6dc2689b5752c4c2df540a78e675ebacb83f2b 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
 @@ -1,9 +1,9 @@
@@ -14,7 +14,7 @@ index fd55e5df0183f57b10eb8042ffb11a67457bb398..c706b7ecd8806b9e1f9e526716c9fd6f
  import {
    desktopBuildRecordFilename,
    resolveDesktopAutoUpdateConfig,
-@@ -314,10 +314,37 @@ function runPnpm(
+@@ -312,10 +312,37 @@ function runPnpm(
    cwd: string = APP_ROOT,
    run?: ReturnType<typeof createPackagingRun>,
  ): Promise<void> {

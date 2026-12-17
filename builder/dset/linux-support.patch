@@ -78,7 +78,7 @@ index 48a66b457ab4e0d8c327f9bef8434d3fdbbe6fbe..39ec8a0f9a349d2ebcdaa46e0428f631
    }
  }
 diff --git a/apps/desktop/scripts/desktop-upload-plan.ts b/apps/desktop/scripts/desktop-upload-plan.ts
-index d74cb2878addfaaa9e40fdc26aa5a0a819f9fa1b..71377b702c1ef616f2e4c125643c4ef0c9ba67ea 100644
+index d74cb2878addfaaa9e40fdc26aa5a0a819f9fa1b..37b067a8543c893f671846cf44ec447a959ba04a 100644
 --- a/apps/desktop/scripts/desktop-upload-plan.ts
 +++ b/apps/desktop/scripts/desktop-upload-plan.ts
 @@ -26,6 +26,7 @@ const TARGETS = {
@@ -89,6 +89,28 @@ index d74cb2878addfaaa9e40fdc26aa5a0a819f9fa1b..71377b702c1ef616f2e4c125643c4ef0
    'win-x64': { platform: 'win32', arch: 'x64' },
  } as const satisfies Record<DesktopPackageTargetName, {
    readonly platform: NodeJS.Platform
+@@ -167,6 +168,10 @@ export async function createDesktopUploadPlan(
+   if (target === undefined) {
+     throw new Error(`desktop upload: unsupported target ${String(targetName)}`)
+   }
++  // AI Shell distribution (linux-support): the upload plan follows the
++  // official updater targets; the arm64 lane rides the distribution's own
++  // channel and has no official upload plan.
++  if (targetName === 'linux-arm64') throw new Error('desktop upload: linux-arm64 has no official upload plan')
+   const update = resolveDesktopUploadConfig(options.environment ?? process.env, target.platform, target.arch)
+   const release = await validateDesktopUploadFiles(targetName, options)
+   return { ...release, bucket: update.bucket, secretIdEnvName: update.secretIdEnvName, secretKeyEnvName: update.secretKeyEnvName }
+@@ -180,6 +185,10 @@ export async function createDesktopUploadPlan(
+  */
+ export async function validateDesktopUploadFiles(targetName: DesktopPackageTargetName, options: DesktopUploadPlanOptions) {
+   const target = TARGETS[targetName]
++  // AI Shell distribution (linux-support): the validation inventory follows
++  // the official updater targets; the arm64 lane rides the distribution's
++  // own channel and publishes no official upload inventory.
++  if (targetName === 'linux-arm64') throw new Error('desktop upload: linux-arm64 has no official upload inventory')
+   const environment = options.environment ?? process.env
+   const repositoryRoot = options.repositoryRoot ?? REPOSITORY_ROOT
+   const appRoot = options.appRoot ?? APP_ROOT
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
 index 8061e5493ee21ddf7514fc09abd46184bb05dea0..7aea950d57bc0968ac685e9c25d3a8f8268b0b20 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
@@ -104,20 +126,13 @@ index 8061e5493ee21ddf7514fc09abd46184bb05dea0..7aea950d57bc0968ac685e9c25d3a8f8
    const packagesWindows = resolvedPlatform === 'win32'
    const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index 0142f9d7458ce122debbc3feb37e514b49d188eb..fd55e5df0183f57b10eb8042ffb11a67457bb398 100644
+index 0142f9d7458ce122debbc3feb37e514b49d188eb..2dcfed71e27a66637b7e5dbb850c3f177205addc 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
-@@ -83,6 +83,20 @@ const TARGETS: Record<DesktopBuildTarget, DesktopPackageTarget> = {
+@@ -83,6 +83,13 @@ const TARGETS: Record<DesktopBuildTarget, DesktopPackageTarget> = {
      builderPlatform: '--win',
      builderArch: '--x64',
    },
-+  'linux-x64': {
-+    name: 'linux-x64',
-+    platform: 'linux',
-+    arch: 'x64',
-+    builderPlatform: '--linux',
-+    builderArch: '--x64',
-+  },
 +  'linux-arm64': {
 +    name: 'linux-arm64',
 +    platform: 'linux',
@@ -128,7 +143,19 @@ index 0142f9d7458ce122debbc3feb37e514b49d188eb..fd55e5df0183f57b10eb8042ffb11a67
  }
  
  /**
-@@ -244,6 +258,7 @@ export function parseDesktopPackageInvocation(
+@@ -148,6 +155,11 @@ function writeReleaseRecord(
+   }
+   const buildVersion = resolveDesktopBuildVersion(environment, dshVersion)
+   const packaged = resolveDesktopBuildCommit(environment)
++  // AI Shell distribution (linux-support): the completion record and its
++  // update configuration follow the official updater targets; the arm64
++  // lane rides the distribution's own channel, so a record cannot be cut
++  // for it (the call sites guard this path to official updater targets).
++  if (target.name === 'linux-arm64') throw new Error('desktop package: linux-arm64 publishes no desktop release record')
+   const update = resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
+   const recordPath = join(artifactsRoot, desktopBuildRecordFilename(target.name))
+   const temporaryPath = `${recordPath}.tmp`
+@@ -244,6 +256,7 @@ export function parseDesktopPackageInvocation(
    if (positionals.length > 1) throw new Error('desktop package: expected at most one target')
    const name = positionals[0] ?? hostTargetName(hostPlatform, hostArch)
    if (values.unsigned && values['prepare-only']) throw new Error('desktop package: --unsigned cannot use --prepare-only')
@@ -136,7 +163,16 @@ index 0142f9d7458ce122debbc3feb37e514b49d188eb..fd55e5df0183f57b10eb8042ffb11a67
    if (values['skip-notarization'] && (!name.startsWith('mac-') || values.unsigned || values['prepare-only'])) {
      throw new Error('desktop package: --skip-notarization requires a signed macOS build, without --prepare-only')
    }
-@@ -587,8 +602,12 @@ export async function packageTarget(
+@@ -433,7 +446,7 @@ export async function packageTarget(
+   const packConcurrency = target.platform === 'win32' ? resolveWindowsPackageSettings(environment).packConcurrency : mac?.packConcurrency
+   const packArguments = packConcurrency === undefined ? [] : ['--concurrency', String(packConcurrency)]
+   const buildPaths = desktopTargetBuildPaths(target.name, environment)
+-  if (!invocation.prepareOnly && !invocation.unsigned && !invocation.skipNotarization) {
++  if (!invocation.prepareOnly && !invocation.unsigned && !invocation.skipNotarization && target.name !== 'linux-arm64') {
+     const releaseRecordPath = join(buildPaths.artifacts, desktopBuildRecordFilename(target.name))
+     rmSync(releaseRecordPath, { force: true })
+     rmSync(`${releaseRecordPath}.tmp`, { force: true })
+@@ -587,8 +600,12 @@ export async function packageTarget(
      } else {
        await signedStage('artifacts', () => execute(desktopElectronBuilderArguments(target, invocation.directory), electronBuilderEnv))
      }
@@ -152,7 +188,7 @@ index 0142f9d7458ce122debbc3feb37e514b49d188eb..fd55e5df0183f57b10eb8042ffb11a67
    if (!invocation.directory && !invocation.unsigned && !invocation.skipNotarization) {
      writeReleaseRecord(target, electronBuilderEnv, buildPaths.artifacts)
 diff --git a/apps/desktop/scripts/retain-desktop-ci.ts b/apps/desktop/scripts/retain-desktop-ci.ts
-index 3aca764b3e30259a3a4ad8cf50e0a22fe40de6ab..a94e28f03e939dbb7f65ff2a1dc8b8ee7b4d32d1 100644
+index 3aca764b3e30259a3a4ad8cf50e0a22fe40de6ab..f838a7da35c22de17cab37b2777dcfb21c4ca0a9 100644
 --- a/apps/desktop/scripts/retain-desktop-ci.ts
 +++ b/apps/desktop/scripts/retain-desktop-ci.ts
 @@ -26,6 +26,14 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -170,6 +206,18 @@ index 3aca764b3e30259a3a4ad8cf50e0a22fe40de6ab..a94e28f03e939dbb7f65ff2a1dc8b8ee
    const routes = desktopPublishRunnersSchema.parse(JSON.parse(required(env, 'DESKTOP_PUBLISH_RUNNERS')))
    const route = routes[required(env, 'RUNNER_NAME')]
    if (!route || !route.target.includes(target)
+@@ -43,6 +51,11 @@ export function resolveDesktopRetentionRunner(env: NodeJS.ProcessEnv): string {
+  */
+ export async function retainDesktopCi(env: NodeJS.ProcessEnv, appRoot = resolve(import.meta.dirname, '..')): Promise<string> {
+   const target = resolveDesktopBuildTarget(env)
++  // AI Shell distribution (linux-support): official CI retention covers the
++  // provisioned updater targets only; the arm64 lane rides the
++  // distribution's own channel, so there is no retained release store
++  // entry to write for it.
++  if (target === 'linux-arm64') throw new Error(`desktop retention: target ${target} has no retained release store`)
+   const runnerLabel = resolveDesktopRetentionRunner(env)
+   const windows = target === 'win-x64'
+   const linux = target === 'linux-x64'
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
 index ede9ee2cb1cda235cd9e0a8894ff04cd44bb5c68..0f402b1b5096f8f98c75083edd3daf960b248adb 100644
 --- a/apps/desktop/src/main.ts
@@ -214,3 +262,19 @@ index ede9ee2cb1cda235cd9e0a8894ff04cd44bb5c68..0f402b1b5096f8f98c75083edd3daf96
  const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
  
  if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
+
+diff --git a/apps/desktop/scripts/desktop-edgeone.ts b/apps/desktop/scripts/desktop-edgeone.ts
+index f1f1875f4a..dc2a822828 100644
+--- a/apps/desktop/scripts/desktop-edgeone.ts
++++ b/apps/desktop/scripts/desktop-edgeone.ts
+@@ -21,6 +21,10 @@ export function resolveDesktopPurgeConfig(
+   env: NodeJS.ProcessEnv, target: DesktopPackageTargetName, publicUrl?: string,
+ ): DesktopPurgeConfig {
+   if (resolveDesktopAutoUpdateEnvironment(env) !== 'production') throw new DesktopPurgeError('desktop purge: production is required')
++  // AI Shell distribution (linux-support): EdgeOne cache purges follow the
++  // official fixed-installer targets; the arm64 lane rides the
++  // distribution's own channel and has no EdgeOne object to purge.
++  if (target === 'linux-arm64') throw new DesktopPurgeError('desktop purge: linux-arm64 has no fixed installer object')
+   const { platform, arch } = desktopTargetPlatform(target)
+   const update = resolveDesktopUploadConfig(env, platform, arch)
+   const zoneId = requiredEnvironmentValue(env, 'DOWNLOAD_PROD_EO_ZONE_ID')

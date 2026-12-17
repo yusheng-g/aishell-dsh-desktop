@@ -195,10 +195,10 @@ index 907f05e11fb3f6ed9bca3d075a6dda89b0fe8a39..e0086e688552694255a4a7b428deee06
        summarizationModel: '',
 diff --git a/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts b/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..ca699877d8e56942d28d30cd89b165f32552a585
+index 0000000000000000000000000000000000000000..8bc5431712c7c8bf7888ff478092098c5c8367f3
 --- /dev/null
 +++ b/packages/compaction/compaction-basic/tests/small-window-budget.spec.ts
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,194 @@
 +import { describe, expect, it, vi } from 'vitest'
 +import { Context } from '@deepseek-ai/cordis'
 +import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
@@ -302,10 +302,14 @@ index 0000000000000000000000000000000000000000..ca699877d8e56942d28d30cd89b165f3
 +class ExposedCompactionEngine extends BasicCompactionEngine {
 +  runSummarize(
 +    input: SummarizationInput,
-+    owner: Agent,
++    owner: Pick<Agent, 'session' | 'options'>,
 +    signal?: AbortSignal,
 +  ): Promise<SummaryResult> {
-+    return this.summarize(input, owner, signal)
++    // The engine's parameter type is the full Agent interface, but the
++    // summarize path reads only the session history and the fallback
++    // options (conversationTarget + summarizeWithLlm); a fixture agent
++    // with exactly those two members is the runtime-complete shape.
++    return this.summarize(input, owner as Agent, signal)
 +  }
 +}
 +
@@ -328,12 +332,12 @@ index 0000000000000000000000000000000000000000..ca699877d8e56942d28d30cd89b165f3
 +  return { ctx, adapter, compact }
 +}
 +
-+async function owner(model = MODEL): Promise<Agent> {
++async function owner(model = MODEL): Promise<Pick<Agent, 'session' | 'options'>> {
 +  const ctx = new Context()
 +  await ctx.plugin(MemorySessionDataService)
 +  await ctx.plugin(SessionStore)
 +  const session = await createDetachedSession(ctx, { id: SessionId('small-window-summary') })
-+  return { session, options: { provider: model, model } } as Agent
++  return { session, options: { provider: model, model } }
 +}
 +
 +function historyInput() {

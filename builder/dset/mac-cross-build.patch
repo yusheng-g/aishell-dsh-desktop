@@ -1,8 +1,8 @@
 diff --git a/apps/desktop/scripts/package-target.ts b/apps/desktop/scripts/package-target.ts
-index c706b7ecd8806b9e1f9e526716c9fd6f7b263c85..a447793b233925cb13bcb96a2bac35a0b6172012 100644
+index db6dc2689b5752c4c2df540a78e675ebacb83f2b..18e3597d0c4812d13fe4b5ed6e7d4f436ea4268d 100644
 --- a/apps/desktop/scripts/package-target.ts
 +++ b/apps/desktop/scripts/package-target.ts
-@@ -204,7 +204,19 @@ export function resolveDesktopPackageTarget(
+@@ -202,7 +202,19 @@ export function resolveDesktopPackageTarget(
      throw new Error(`desktop package: ${name} requires a macOS build host`)
    }
    if (name === 'mac-arm64' && hostArch !== 'arm64') {
