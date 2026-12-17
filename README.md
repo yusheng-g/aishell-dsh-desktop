@@ -93,10 +93,12 @@ proved safe:
 - **Shell-layer brand swap** — locale strings, welcome wordmark, and icons in
   the packaged asar (outside the digest-protected dsh tree).
 
-Output: `builder/out/<dist>/ai-shell-<platform>.tar.gz` with a `.sha256`
+Output: `builder/out/<dist>/ai-shell-<platform>.<form>` with a `.sha256`
 sidecar — the directory is the version and the filename is fixed, mirroring
-the OBS layout (pkg/<version>/ai-shell-<platform>.tar.gz) so publishing
-is a directory copy. The base tag travels in the payload manifest and the
+the OBS layout (pkg/<version>/ai-shell-<platform>.<form>) so publishing
+is a directory copy. The form is the target's product shape: the linux-x64
+AppImage, the linux-arm64 tar.gz, the win-x64 NSIS .exe, the mac dmg.
+The base tag travels in the payload manifest and the
 build log.
 
 Build-machine recipe (China network): [builder/BUILD-LINUX.md](builder/BUILD-LINUX.md) —
@@ -458,7 +460,8 @@ installer prints a note when it detects an official `dsh` on the machine.
 - Dist versions are independent semver (plan §8); 0.x marks the
   externally-unstable stage. First release: `0.0.1-alpha.1`.
 - OBS layout: version directories side by side with a `latest/` pointer —
-  `pkg/<version>/ai-shell-<platform>.tar.gz` (+ `.sha256`) and the same
+  `pkg/<version>/ai-shell-<platform>.<form>` (+ `.sha256`; the form is
+  the target's product shape — AppImage, tar.gz, exe, dmg) and the same
   file set under `pkg/latest/`; the installer defaults to `latest`
   (`AISHELL_CHANNEL=<version>` pins a release) and verifies the checksum
   before unpacking.

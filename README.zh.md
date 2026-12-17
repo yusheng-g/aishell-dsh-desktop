@@ -80,9 +80,11 @@ arm64 环境配方与首次实战经验见
 - **壳层品牌替换**——产物 asar 内的 locale 字符串、欢迎页字标、图标
   (digest 保护区之外的壳层)。
 
-输出:`builder/out/<dist>/ai-shell-<platform>.tar.gz`,附 `.sha256` 校验
+输出:`builder/out/<dist>/ai-shell-<platform>.<form>`,附 `.sha256` 校验
 文件——**目录即版本、文件名固定**,与 OBS 布局
-(pkg/<版本>/ai-shell-<平台>.tar.gz)同构,发布即整目录拷贝。底座
+(pkg/<版本>/ai-shell-<平台>.<form>)同构,发布即整目录拷贝;form 是
+各目标的产品形态(linux-x64 为 AppImage,linux-arm64 为 tar.gz,win
+为 exe,mac 为 dmg)。底座
 tag 记录在 payload manifest 与构建日志中。
 
 构建机配方(国内网络):[builder/BUILD-LINUX.md](builder/BUILD-LINUX.md)——
@@ -397,7 +399,8 @@ aishell upgrade           # 检查 + 下载 + 安装更新的版本
 - dist 版本独立语义化(方案 §8);0.x 表示对外未稳定阶段。首个版本:
   `0.0.1-alpha.1`;
 - OBS 布局:版本目录平铺 + `latest/` 指针——
-  `pkg/<版本>/ai-shell-<平台>.tar.gz`(附 `.sha256`),同一套文件复制到
+  `pkg/<版本>/ai-shell-<平台>.<form>`(附 `.sha256`;form 为各目标的
+  产品形态——AppImage、tar.gz、exe、dmg),同一套文件复制到
   `pkg/latest/`;安装器默认 `latest`(`AISHELL_CHANNEL=<版本>` 钉定
   指定版),解包前强制校验;
 - 上传仅在维护者明确指令后执行。

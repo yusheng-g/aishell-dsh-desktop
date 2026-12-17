@@ -56,8 +56,8 @@ Green → stage + tag, automatically (no separate instruction needed):
 ```bash
 # 1) the version dir (the hand-test area)
 out=builder/out/<VERSION>
-hcloud obs cp "$out/ai-shell-linux-x64.tar.gz" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.tar.gz" -f -acl=public-read -threshold=419430400
-hcloud obs cp "$out/ai-shell-linux-x64.tar.gz.sha256" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.tar.gz.sha256" -f -acl=public-read
+hcloud obs cp "$out/ai-shell-linux-x64.AppImage" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.AppImage" -f -acl=public-read -threshold=419430400
+hcloud obs cp "$out/ai-shell-linux-x64.AppImage.sha256" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.AppImage.sha256" -f -acl=public-read
 # update.json: MERGE, never blind-copy. If pkg/<VERSION>/ already carries a
 # feed (another arch published here first), pulling your single-platform
 # local feed over it ERASES their entries — the alpha.38 win incident
@@ -80,8 +80,8 @@ IS the formal release, all three parts in one step:
 ```bash
 # a) this target's artifacts to latest/ (own-target law: never touch
 #    another platform's files)
-hcloud obs cp "$out/ai-shell-linux-x64.tar.gz" "obs://aishell/pkg/latest/ai-shell-linux-x64.tar.gz" -f -acl=public-read -threshold=419430400
-hcloud obs cp "$out/ai-shell-linux-x64.tar.gz.sha256" "obs://aishell/pkg/latest/ai-shell-linux-x64.tar.gz.sha256" -f -acl=public-read
+hcloud obs cp "$out/ai-shell-linux-x64.AppImage" "obs://aishell/pkg/latest/ai-shell-linux-x64.AppImage" -f -acl=public-read -threshold=419430400
+hcloud obs cp "$out/ai-shell-linux-x64.AppImage.sha256" "obs://aishell/pkg/latest/ai-shell-linux-x64.AppImage.sha256" -f -acl=public-read
 # b) merge latest/update.json: pull the remote feed, swap THIS target's
 #    entry (sha from this build), keep every other platform's entry as-is,
 #    set version/channel to <VERSION>, update releasedAt, push back.
