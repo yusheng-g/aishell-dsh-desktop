@@ -1347,11 +1347,12 @@ cmd_battery() {
   # the static runtime) lays the tree out under the unpacked dir (the
   # image root IS the old linux-unpacked content, plus the AppRun/.DirIcon
   # scaffolding — verify.sh boots the binary directly, exactly as the tar
-  # lane did); arm64 stays a tar.gz. The --update feed scenario stays OUT
-  # of the AppImage battery until the install/upgrade chains speak the
-  # image form (their lane, S4/S5): the feed url names the .AppImage, and
-  # the launcher's upgrade chain tar-unpacks — running it here would
-  # manufacture a red for a migration that is S5's deliverable.
+  # lane did); arm64 stays a tar.gz. The update-scenario + upgrade legs
+  # run in FULL for both forms since the S5 migration: the launcher's
+  # upgrade chains speak the image form (x64) or the tar form (arm64),
+  # and the x64 stand-in carries the tar-form companion beside the image
+  # so the scenario's fake-old install path (which installs through the
+  # feed-advertised name) and the re-stamp machinery have their inputs.
   if [ "$TARGET" = "linux-x64" ]; then
     mkdir -p "$BATTERY_ROOT/unpacked/linux-unpacked"
     if ! (cd "$BATTERY_ROOT/unpacked/linux-unpacked" && "$out_dir/$tar_name" --appimage-extract >/dev/null 2>&1) \
@@ -1360,8 +1361,21 @@ cmd_battery() {
       return 1
     fi
     rmdir "$BATTERY_ROOT/unpacked/linux-unpacked/squashfs-root" 2>/dev/null || true
-    SKIP_UPGRADE_LEG=1
-    echo "battery: AppImage lane — update-scenario + upgrade legs deferred to the install/upgrade migration (S4/S5); close/smoke product-face runs in full"
+    # Tar companion into the stand-in's version dirs (S5): the update
+    # scenario's old-version install rides the feed-advertised AppImage,
+    # but the scenario ALSO re-stamps a fake-old tar for its launcher-leg
+    # inputs; and a battery that serves only the image starves any
+    # old-chain-style consumer the scenario synthesizes. Present when the
+    # build produced one; absent (older builds) the scenario's AppImage
+    # legs still run and the tar-based re-stamp legs fall back to the
+    # image-derived tree the scenario extracts itself.
+    if [ -f "$out_dir/ai-shell-linux-x64.tar.gz" ]; then
+      cp "$out_dir/ai-shell-linux-x64.tar.gz" "$BATTERY_ROOT/pkg/$V/ai-shell-linux-x64.tar.gz"
+      cp "$out_dir/ai-shell-linux-x64.tar.gz.sha256" "$BATTERY_ROOT/pkg/$V/ai-shell-linux-x64.tar.gz.sha256"
+      cp "$out_dir/ai-shell-linux-x64.tar.gz" "$BATTERY_ROOT/pkg/latest/ai-shell-linux-x64.tar.gz"
+      cp "$out_dir/ai-shell-linux-x64.tar.gz.sha256" "$BATTERY_ROOT/pkg/latest/ai-shell-linux-x64.tar.gz.sha256"
+    fi
+    echo "battery: AppImage lane — unpacked via --appimage-extract; update scenario + upgrade legs run in full (S5 migration landed)"
   else
     tar -xzf "$out_dir/$tar_name" -C "$BATTERY_ROOT/unpacked"
   fi
@@ -1375,10 +1389,10 @@ cmd_battery() {
   # (stale @deepseek-ai symlinks into the old base's official tree), so
   # this leg is a gate, not a nicety. Bypass ONLY via --skip-upgrade-leg
   # with the same discipline as --skip-battery (version-identity bump with
-  # base AND payload unchanged — the law's D lane). The x64 AppImage lane
-  # sets the flag itself above (the upgrade chain still speaks tar; S5
-  # migrates it) — the prev scan then records the skip reason instead of
-  # preparing a leg this artifact cannot feed.
+  # base AND payload unchanged — the law's D lane). Per-form prev
+  # consumption (S5): a previous-version AppImage extracts via its own
+  # runtime; a previous-version tar unpacks directly — both converge on
+  # the linux-unpacked/ tree verify.sh boots.
   local prev_dir="" prev_v
   if [ "$SKIP_UPGRADE_LEG" = 1 ]; then
     echo "battery: upgrade leg SKIPPED by flag (operator asserts base+payload unchanged — base-upgrade-law lane D)"
@@ -1393,12 +1407,36 @@ cmd_battery() {
     # every version in ascending order, so "strictly below V" is exactly the
     # lines BEFORE V's own position; the last of those is the previous.
     prev_v="$(ls -1 "$DIST_REPO/builder/out" 2>/dev/null | grep -E '^0\.[0-9]+\.[0-9]+(-|$)' | sort -V | awk -v cur="$V" '$0 == cur { exit } { prev = $0 } END { print prev }')"
-    if [ -n "$prev_v" ] && [ -f "$DIST_REPO/builder/out/$prev_v/$tar_name" ]; then
+    if [ -n "$prev_v" ] && { [ -f "$DIST_REPO/builder/out/$prev_v/$tar_name" ] || [ -f "$DIST_REPO/builder/out/$prev_v/ai-shell-linux-x64.tar.gz" ]; }; then
       rm -rf "$BATTERY_ROOT/prev-unpacked"
       mkdir -p "$BATTERY_ROOT/prev-unpacked"
-      tar -xzf "$DIST_REPO/builder/out/$prev_v/$tar_name" -C "$BATTERY_ROOT/prev-unpacked"
-      prev_dir="$BATTERY_ROOT/prev-unpacked/linux-unpacked"
-      echo "battery: upgrade leg — previous version $prev_v (local builder/out)"
+      # Previous-version consumption follows the FORM THE PREVIOUS BUILD
+      # SHIPPED, not this build's form (an AppImage-era battery upgrading
+      # over a tar-era previous version unpacks THAT tar): prefer the
+      # previous dir's tar when present (both forms of that era shipped one
+      # — the tar IS the layout the old chain unpacks), else extract the
+      # previous AppImage through its own runtime.
+      if [ -f "$DIST_REPO/builder/out/$prev_v/ai-shell-linux-x64.tar.gz" ]; then
+        tar -xzf "$DIST_REPO/builder/out/$prev_v/ai-shell-linux-x64.tar.gz" -C "$BATTERY_ROOT/prev-unpacked"
+        prev_dir="$BATTERY_ROOT/prev-unpacked/linux-unpacked"
+      elif [ -f "$DIST_REPO/builder/out/$prev_v/$tar_name" ]; then
+        case "$tar_name" in
+          *.AppImage)
+            if ! (cd "$BATTERY_ROOT/prev-unpacked" && "$DIST_REPO/builder/out/$prev_v/$tar_name" --appimage-extract >/dev/null 2>&1) \
+               || ! mv "$BATTERY_ROOT/prev-unpacked/squashfs-root/"* "$BATTERY_ROOT/prev-unpacked/" 2>/dev/null; then
+              echo "battery: WARN previous-version AppImage extraction failed ($prev_v) — upgrade leg cannot run; treat as lane-D only if base+payload unchanged, otherwise STOP (base-upgrade-law §2)" >&2
+            else
+              rmdir "$BATTERY_ROOT/prev-unpacked/squashfs-root" 2>/dev/null || true
+              prev_dir="$BATTERY_ROOT/prev-unpacked"
+            fi
+            ;;
+          *)
+            tar -xzf "$DIST_REPO/builder/out/$prev_v/$tar_name" -C "$BATTERY_ROOT/prev-unpacked"
+            prev_dir="$BATTERY_ROOT/prev-unpacked/linux-unpacked"
+            ;;
+        esac
+      fi
+      [ -n "$prev_dir" ] && echo "battery: upgrade leg — previous version $prev_v (local builder/out)"
     else
       echo "battery: WARN no previous version found in builder/out — upgrade leg cannot run; treat as lane-D only if base+payload unchanged, otherwise STOP (base-upgrade-law §2)" >&2
     fi
@@ -1422,13 +1460,11 @@ cmd_battery() {
   # battery window. Verification note: an X11 window-tree snapshot of the
   # real display CANNOT see Wayland windows — "no new X window" is not
   # "no new window"; ask the human at the screen.
-  # The x64 AppImage lane drops --update from the invocation (the feed
-  # scenario is S4/S5's migration, recorded above); every other lane keeps
-  # the full scenario.
+  # The x64 AppImage lane runs the full update scenario (S5): the upgrade
+  # chains and the scenario's feed consumers all speak the image form.
   local update_args=(--update "$BATTERY_ROOT")
   if [ "$TARGET" = "linux-x64" ]; then
-    echo "battery: running verify.sh (AppImage lane, no update scenario) under xvfb (virtual display, WAYLAND_DISPLAY scrubbed + GDK_BACKEND=x11)"
-    update_args=()
+    echo "battery: running verify.sh (AppImage lane, full update scenario) under xvfb (virtual display, WAYLAND_DISPLAY scrubbed + GDK_BACKEND=x11)"
   else
     echo "battery: running verify.sh --update under xvfb (virtual display, WAYLAND_DISPLAY scrubbed + GDK_BACKEND=x11)"
   fi

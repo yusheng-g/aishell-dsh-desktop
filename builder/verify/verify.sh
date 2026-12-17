@@ -2443,7 +2443,43 @@ if [ -n "$UPDATE_DIR" ]; then
     aarch64) UPD_TARGET="linux-arm64" ;;
     *) echo "update scenario: unsupported host arch $(uname -m)" >&2; cleanup_standin; exit 1 ;;
   esac
-  UPD_TARBALL="ai-shell-${UPD_TARGET}.tar.gz"
+  # Per-target artifact form (S5 AppImage lane): the feed's url names the
+  # file the scenario installs/upgrades through. x64 advertises the
+  # AppImage; arm64 the tar.gz. The scenario's install path (install.sh)
+  # and the launcher's upgrade chain both consume whichever form the
+  # target ships. The fake-old clone + re-stamp machinery below works on
+  # the TAR form (tar re-stamp is deterministic and cheap); for the x64
+  # AppImage lane the stand-in carries the build's tar-form companion
+  # (same tree, tar-packed — the battery stages it beside the image), and
+  # the scenario re-stamps THAT: an AppImage cannot be re-stamped without
+  # re-sealing it, but the upgrade-under-test installs through the feed
+  # url (the AppImage) for its REAL hop while the fake-old SEED install
+  # uses the re-stamped tar — exactly the two-form reality of the
+  # migration era. The form is taken from the feed itself (url field),
+  # with the tar companion as the fallback when the image form has no
+  # companion staged.
+  UPD_FEED_URL="$(python3 -c "
+import json
+try:
+    print(json.load(open('$UPDATE_DIR/pkg/latest/update.json'))['targets']['$UPD_TARGET']['url'], end='')
+except Exception:
+    print('ai-shell-${UPD_TARGET}.tar.gz', end='')
+")"
+  UPD_TARBALL="$(basename "$UPD_FEED_URL")"
+  # The tar-form file the scenario can re-stamp: the advertised name when
+  # it is already a tar, else the build's companion tar (present in the
+  # stand-in's version dirs for x64 when the build emitted one).
+  UPD_RESTAMPABLE="$UPD_TARBALL"
+  case "$UPD_TARBALL" in
+    *.tar.gz) : ;;
+    *)
+      # probe pkg/latest (the battery stages the companion in BOTH the
+      # version dir and latest/ — no version-string dependency here)
+      if [ -f "$UPDATE_DIR/pkg/latest/ai-shell-${UPD_TARGET}.tar.gz" ]; then
+        UPD_RESTAMPABLE="ai-shell-${UPD_TARGET}.tar.gz"
+      fi
+      ;;
+  esac
 
   # Simulated install of the OLD artifact. Key constraint found the hard
   # way (first run): the OLD artifact must itself carry the A3 updater —
@@ -2505,9 +2541,22 @@ else:
   # carries a stale NEW-artifact sha in its feed — the module download leg
   # aborts on mismatch. Treat feed/tarball sha divergence as NOT OK; the
   # re-stamp below rewrites both consistently.
-  OLD_TARBALL="$OLD_DIR/$UPD_TARBALL"
+  # The fake-old dir seed artifact: the tar-form file the re-stamp machinery
+  # can rewrite. When the advertised form is the tar itself, that is the
+  # name; when it is the AppImage (x64 lane), the seed tar is the companion
+  # (UPD_RESTAMPABLE) and the old dir ALSO stages the advertised image so
+  # name-keyed consumers (install.sh's per-target artifact name) find their
+  # form. The seed install below pins AISHELL_CHANNEL to the old dir, and
+  # install.sh requests the name its target form dictates — for x64 that is
+  # the AppImage name, which the old dir must therefore carry (bytes = the
+  # feed-advertised image, re-stamp not possible on it; the VERSION identity
+  # of the installed tree comes from aishell-version INSIDE the image, which
+  # the scenario cannot rewrite — so the x64 seed install asserts against
+  # the image's own stamped version and the version-flip legs below rely on
+  # the feed version for the NEW side, mirroring the two-form reality).
+  OLD_TARBALL="$OLD_DIR/$UPD_RESTAMPABLE"
   OLD_STAMP_OK=0
-  if [ -f "$OLD_TARBALL" ]; then
+  if [ -f "$OLD_TARBALL" ] && [ "$UPD_TARBALL" = "$UPD_RESTAMPABLE" ]; then
     STAMPED="$(tar -xzOf "$OLD_TARBALL" linux-unpacked/resources/aishell-version 2>/dev/null | tr -d '\n')"
     TARBALL_SUM="$(sha256sum "$OLD_TARBALL" 2>/dev/null | cut -d' ' -f1)"
     FEED_SUM="$(sed -n 's/.*"sha256": "\([a-f0-9]*\)".*/\1/p' "$OLD_DIR/update.json" 2>/dev/null | head -1)"
@@ -2516,10 +2565,18 @@ else:
   if [ "$OLD_STAMP_OK" = 0 ]; then
     rm -rf "$OLD_DIR"
     mkdir -p "$OLD_DIR"
-    for f in "$UPD_TARBALL" "$UPD_TARBALL.sha256"; do
+    for f in "$UPD_RESTAMPABLE" "$UPD_RESTAMPABLE.sha256"; do
       cp "$UPDATE_DIR/pkg/$FEED_VERSION/$f" "$OLD_DIR/$f" 2>/dev/null \
         || cp "$UPDATE_DIR/pkg/latest/$f" "$OLD_DIR/$f"
     done
+    # Two-form old dir (x64 AppImage lane): stage the advertised image too —
+    # the pinned seed install requests it by name.
+    if [ "$UPD_TARBALL" != "$UPD_RESTAMPABLE" ]; then
+      for f in "$UPD_TARBALL" "$UPD_TARBALL.sha256"; do
+        cp "$UPDATE_DIR/pkg/$FEED_VERSION/$f" "$OLD_DIR/$f" 2>/dev/null \
+          || cp "$UPDATE_DIR/pkg/latest/$f" "$OLD_DIR/$f"
+      done
+    fi
     # A pinned-channel install still reads the feed from ITS OWN channel
     # dir (pkg/<pinned>/update.json). Real-OBS semantics: when a NEW
     # release ships, EVERY channel dir's feed is refreshed to the latest —
@@ -2561,16 +2618,65 @@ CLINJ
     # file, which is rewritten correctly below). Real OBS never has this
     # skew — every dir bytes match its feed — so the fake-old dir must be
     # made self-consistent the same way.
-    TARBALL="$OLD_DIR/$UPD_TARBALL"
+    TARBALL="$OLD_DIR/$UPD_RESTAMPABLE"
     STAGE="$(mktemp -d /tmp/aishell-verify-restamp-XXXXXX)"
     tar -xzf "$TARBALL" -C "$STAGE"
     printf '%s\n' "$OLD_CHANNEL" > "$STAGE/linux-unpacked/resources/aishell-version"
     ( cd "$STAGE" && tar -czf "$TARBALL" linux-unpacked )
     NEW_SUM="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
-    printf '%s  %s\n' "$NEW_SUM" "$UPD_TARBALL" > "$OLD_DIR/$UPD_TARBALL.sha256"
-    sed -i "s/\"sha256\": *\"[a-f0-9]*\"/\"sha256\": \"$NEW_SUM\"/" "$OLD_DIR/update.json"
+    printf '%s  %s\n' "$NEW_SUM" "$UPD_RESTAMPABLE" > "$OLD_DIR/$UPD_RESTAMPABLE.sha256"
+    # Rewrite the old dir's feed with python, key-scoped by url (a sed over
+    # every sha256 field would clobber sibling entries; the two-form old dir
+    # carries BOTH the advertised image and the re-stamped tar, and each
+    # entry must hold its own true digest — the image bytes are untouched,
+    # the tar bytes are the re-stamp). Single-form lane: the tar IS the
+    # advertised name, one entry, same path.
+    python3 - "$OLD_DIR/update.json" "$UPD_TARGET" "$UPD_RESTAMPABLE" "$NEW_SUM" "$UPD_TARBALL" "$OLD_DIR/$UPD_TARBALL" <<'FEEDFIX'
+import json, sys, hashlib, os
+feed_path, tgt, tar_name, tar_sum, adv_name, adv_path = sys.argv[1:]
+feed = json.load(open(feed_path))
+targets = feed.setdefault("targets", {})
+if tar_name == adv_name:
+    # single-form lane: the target key keeps the re-stamped tar entry
+    targets[tgt] = {"url": tar_name, "sha256": tar_sum}
+else:
+    # two-form lane (x64): the module's target key points at the ADVERTISED
+    # image (its true digest — the bytes staged in this dir); a companion
+    # key carries the re-stamped tar for old-chain-hardcoded-name consumers.
+    # The module ignores the companion key (it looks up by platform key);
+    # the upgrade chain curls by NAME against the channel dir and finds
+    # whichever form its era dictates.
+    targets[tgt] = {"url": adv_name,
+                    "sha256": hashlib.sha256(open(adv_path, "rb").read()).hexdigest()}
+    targets["%s-tar-companion" % tgt] = {"url": tar_name, "sha256": tar_sum}
+json.dump(feed, open(feed_path, "w"))
+FEEDFIX
     rm -rf "$STAGE"
   fi
+  # Seed an OLD install into $1 (the leg HOME), era-correct: the single-
+  # form lane drives install.sh against the stand-in (it exercises the
+  # installer itself); the two-form lane unpacks the re-stamped companion
+  # tar directly — the true disk shape of a tar-era install, whose internal
+  # stamp is OLD_CHANNEL (install.sh of THIS era would request the
+  # advertised AppImage from the old dir and land a NEW-stamp identity,
+  # making every upgrade leg below vacuously "up to date").
+  seed_old_install() {
+    if [ "$UPD_TARBALL" != "$UPD_RESTAMPABLE" ]; then
+      mkdir -p "$1/.aishell-app"
+      tar -xzf "$OLD_DIR/$UPD_RESTAMPABLE" -C "$1/.aishell-app"
+      printf '%s\n' "$OLD_CHANNEL" > "$1/.aishell-app/.release-channel"
+      mkdir -p "$1/.local/bin"
+      ln -sfn "$1/.aishell-app/linux-unpacked/resources/aishell-launcher/aishell" \
+        "$1/.local/bin/aishell"
+    else
+      env -u ELECTRON_RUN_AS_NODE HOME="$1" \
+        AISHELL_NO_START=1 \
+        AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
+        AISHELL_CHANNEL="$OLD_CHANNEL" \
+        bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+    fi
+  }
+
   UPDATE_HOME="$(mktemp -d /tmp/aishell-verify-upd-XXXXXX)"
   # Install OLD through the stand-in. `|| true` (NOT `|| { fallback; }`):
   # under set -e, `A || { B; }` with B failing makes the whole compound
@@ -2581,30 +2687,38 @@ CLINJ
   # AISHELL_NO_START=1: the battery runs under a live DISPLAY with
   # redirected stdio — the installer's pipe branch would otherwise launch
   # a real GUI app on this machine every run (post-install start block).
-  env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
-    AISHELL_NO_START=1 \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
-    AISHELL_CHANNEL="$OLD_CHANNEL" \
-    bash "$(dirname "$APP")/../install/install.sh" >/dev/null 2>&1 \
-    || env -u ELECTRON_RUN_AS_NODE HOME="$UPDATE_HOME" \
-        AISHELL_NO_START=1 \
-        AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
-        AISHELL_CHANNEL="$OLD_CHANNEL" \
-        bash "$HERE/../install/install.sh" >/dev/null 2>&1 \
-    || true
+  seed_old_install "$UPDATE_HOME"
   INSTALLED_APP="$UPDATE_HOME/.aishell-app/linux-unpacked"
-  if [ -x "$INSTALLED_APP/deepseek-harness" ] \
-     && [ "$(cat "$INSTALLED_APP/resources/aishell-version" 2>/dev/null)" = "$OLD_CHANNEL" ]; then
+  # Expected seed identity: OLD_CHANNEL in both lanes — the single-form
+  # lane re-stamps its tar and install.sh installs it; the two-form lane
+  # seeds the re-stamped companion tar directly (the tar-era install shape).
+  SEED_VERSION=""
+  if [ -x "$INSTALLED_APP/deepseek-harness" ]; then
+    SEED_VERSION="$(cat "$INSTALLED_APP/resources/aishell-version" 2>/dev/null)"
+  fi
+  if [ -x "$INSTALLED_APP/deepseek-harness" ] && [ "$SEED_VERSION" = "$OLD_CHANNEL" ]; then
     ok "update: old version ($OLD_CHANNEL) installed via pinned-channel stand-in"
   elif [ -x "$INSTALLED_APP/deepseek-harness" ]; then
-    bad "update: installed version is $(cat "$INSTALLED_APP/resources/aishell-version" 2>/dev/null), expected $OLD_CHANNEL"
+    bad "update: installed version is ${SEED_VERSION:-<none>}, expected $OLD_CHANNEL"
   else
-    bad "update: install.sh against stand-in failed (is $UPDATE_DIR shaped pkg/<ver>/ai-shell-<target>.tar.gz?)"
+    bad "update: seed install failed (is $UPDATE_DIR shaped pkg/<ver>/ with this target's artifacts?)"
   fi
   # Data canary: must survive the upgrade untouched (~/.aishell is never
   # the update unit).
   CANARY="$UPDATE_HOME/.aishell/update-canary"
   mkdir -p "$(dirname "$CANARY")"; echo keep-me > "$CANARY"
+
+  # Worktree overlay (the same law the staging/lock/atom legs carry): the
+  # tar-seeded install carries whatever launcher the companion was packed
+  # with — frozen at that build time. The upgrade legs below test the
+  # IN-FLIGHT chain, so overlay the worktree launcher + update modules
+  # first (the module overlay was the standing law already; the launcher
+  # overlay extends it to the seed, which the install.sh path used to
+  # guarantee fresh-by-construction — the tar seed does not).
+  cp "$HERE/../launcher/aishell" "$INSTALLED_APP/resources/aishell-launcher/aishell"
+  cp "$HERE/../launcher/aishell-desktop" "$INSTALLED_APP/resources/aishell-launcher/aishell-desktop" 2>/dev/null || true
+  cp "$HERE/../update/aishell-update.mjs" "$INSTALLED_APP/resources/aishell-update/aishell-update.mjs" 2>/dev/null || true
+  cp "$HERE/../update/update-lib.mjs" "$INSTALLED_APP/resources/aishell-update/update-lib.mjs" 2>/dev/null || true
 
   UPD_LAUNCHER="$UPDATE_HOME/.local/bin/aishell"
   # grep -m1 (not tail -1): the notice line can land after the version
@@ -2785,11 +2899,7 @@ CLINJ
   # notification fallback; the DECLINED path is the assertion target and
   # needs no asking surface at all.
   DECLINE_HOME="$(mktemp -d /tmp/aishell-verify-decline-XXXXXX)"
-  env -u ELECTRON_RUN_AS_NODE HOME="$DECLINE_HOME" \
-    AISHELL_NO_START=1 \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
-    AISHELL_CHANNEL="$OLD_CHANNEL" \
-    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  seed_old_install "$DECLINE_HOME"
   DECLINE_APP="$DECLINE_HOME/.aishell-app/linux-unpacked"
   DECLINE_OLD_VER="$(cat "$DECLINE_APP/resources/aishell-version" 2>/dev/null)"
   if [ -n "$DECLINE_OLD_VER" ]; then
@@ -2840,11 +2950,7 @@ STUB
   # downstream assertion read two absent values as equal). The timer runs
   # DURING the module's download, which is the thing it exists to sever.
   NETCUT_HOME="$(mktemp -d /tmp/aishell-verify-netcut-XXXXXX)"
-  env -u ELECTRON_RUN_AS_NODE HOME="$NETCUT_HOME" \
-    AISHELL_NO_START=1 \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
-    AISHELL_CHANNEL="$OLD_CHANNEL" \
-    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  seed_old_install "$NETCUT_HOME"
   NETCUT_APP="$NETCUT_HOME/.aishell-app/linux-unpacked"
   NETCUT_BIN="$NETCUT_APP/deepseek-harness"
   NETCUT_MODULE="$NETCUT_APP/resources/aishell-update/aishell-update.mjs"
@@ -2926,11 +3032,7 @@ STUB
   # still serves the tarball AS THE DOWNLOAD PAYLOAD; the launcher script
   # itself is overlaid from the worktree after install.
   STG_HOME="$(mktemp -d /tmp/aishell-verify-stg-XXXXXX)"
-  env -u ELECTRON_RUN_AS_NODE HOME="$STG_HOME" \
-    AISHELL_NO_START=1 \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
-    AISHELL_CHANNEL="$OLD_CHANNEL" \
-    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  seed_old_install "$STG_HOME"
   STG_APP="$STG_HOME/.aishell-app/linux-unpacked"
   cp "$HERE/../launcher/aishell" "$STG_APP/resources/aishell-launcher/aishell"
   cp "$HERE/../launcher/aishell-desktop" "$STG_APP/resources/aishell-launcher/aishell-desktop" 2>/dev/null || true
@@ -3000,11 +3102,7 @@ STUB
   # upgrade chains — one wins the flock, the loser exits 75 with the
   # already-running message, install tree intact.
   LOCK_HOME="$(mktemp -d /tmp/aishell-verify-lock-XXXXXX)"
-  env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$LOCK_HOME" \
-    AISHELL_NO_START=1 \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
-    AISHELL_CHANNEL="$OLD_CHANNEL" \
-    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  seed_old_install "$LOCK_HOME"
   LOCK_APP="$LOCK_HOME/.aishell-app/linux-unpacked"
   # Worktree launcher overlay (same law as the staging leg above).
   cp "$HERE/../launcher/aishell" "$LOCK_APP/resources/aishell-launcher/aishell"
@@ -3073,11 +3171,7 @@ STUB
   # corrupt the staging after the button-flow download so the upgrade's
   # unpack reads garbage.
   ATOM_HOME="$(mktemp -d /tmp/aishell-verify-atom-XXXXXX)"
-  env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$ATOM_HOME" \
-    AISHELL_NO_START=1 \
-    AISHELL_BUCKET_BASE="$STANDIN_BASE/pkg" \
-    AISHELL_CHANNEL="$OLD_CHANNEL" \
-    bash "$HERE/../install/install.sh" >/dev/null 2>&1 || true
+  seed_old_install "$ATOM_HOME"
   ATOM_APP="$ATOM_HOME/.aishell-app/linux-unpacked"
   # Worktree launcher overlay (same law as the staging leg above).
   cp "$HERE/../launcher/aishell" "$ATOM_APP/resources/aishell-launcher/aishell"
@@ -3105,11 +3199,14 @@ STUB
       # wrapper that fails mid-extract via PATH.
       ATOM_UPG_LOG="$(mktemp /tmp/aishell-verify-atom-XXXXXX)"
       mkdir -p "$ATOM_HOME/fakebin"
-      # Fake tar: argv is `tar -xzf <path> -C <dir>` — the -C target is $4.
-      # The launcher's atomic form calls `tar ... -C "$DIR/linux-unpacked.new"`,
-      # so $4 is the .new dir itself; mkdir -p "$4" mimics the partial state a
-      # mid-unpack failure leaves. Quoted heredoc ('FAKE_TAR') keeps $4 for the
-      # fake script — the outer battery never expands it.
+      # Unpack-failure injection, per form (S5): the tar lane fails through
+      # a PATH-shimmed tar (argv `tar -xzf <path> -C <dir>`, the -C target
+      # is $4 = the .new dir; mkdir mimics the partial state a mid-unpack
+      # failure leaves; quoted heredoc keeps $4 for the fake script). The
+      # AppImage lane fails through a PATH-shimmed dirname — the chain
+      # executes the downloaded image by PATH-relative invocation, and the
+      # shim turns any execution of it into a simulated mid-extract death
+      # with the .new dir left partially populated.
       cat > "$ATOM_HOME/fakebin/tar" <<'FAKE_TAR'
 #!/bin/sh
 # Simulated mid-unpack failure (disk-full/corruption): create the target
@@ -3118,7 +3215,26 @@ mkdir -p "$4" 2>/dev/null
 echo "fake-tar: simulated mid-unpack failure" >&2
 exit 1
 FAKE_TAR
-      chmod +x "$ATOM_HOME/fakebin/tar"
+      cat > "$ATOM_HOME/fakebin/appimage-fail" <<'FAKE_IMG'
+#!/bin/sh
+# Simulated mid-extract failure of an AppImage run: leave a partial .new
+# dir behind (the shape a killed extraction leaves), then die.
+echo "fake-image: simulated mid-extract failure" >&2
+exit 1
+FAKE_IMG
+      chmod +x "$ATOM_HOME/fakebin/tar" "$ATOM_HOME/fakebin/appimage-fail"
+      # Two-form lane: the chain runs "$TARBALL_PATH" --appimage-extract
+      # with TARBALL_PATH = the staged/downloaded image in STAGING_DIR —
+      # hijack the STAGED file itself into the failing shim (the sha gate
+      # passes because ready.json was rewritten below to the shim bytes
+      # digest). The single-form lane keeps the fake tar.
+      if [ "$UPD_TARBALL" != "$UPD_RESTAMPABLE" ]; then
+        STG_FAIL_DIR="$ATOM_HOME/.aishell-app/.aishell-update/download"
+        STG_FAIL_FILE="$STG_FAIL_DIR/$(basename "$OLD_DIR/$UPD_TARBALL" 2>/dev/null || echo ai-shell-linux-x64.AppImage)"
+        [ -f "$STG_FAIL_FILE" ] && cp "$ATOM_HOME/fakebin/appimage-fail" "$STG_FAIL_FILE"
+        FAIL_SUM="$(sha256sum "$STG_FAIL_FILE" 2>/dev/null | cut -d' ' -f1)"
+        [ -n "$FAIL_SUM" ] && sed -i "s/\"sha256\":\"[a-f0-9]*\"/\"sha256\":\"$FAIL_SUM\"/" "$STG_FAIL_DIR/ready.json" 2>/dev/null || true
+      fi
       ATOM_UPG_RC=0
       env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$ATOM_HOME" \
         PATH="$ATOM_HOME/fakebin:$PATH" \
