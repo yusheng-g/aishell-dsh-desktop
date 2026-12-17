@@ -63,12 +63,22 @@ release law; changing one is a release decision, not a refactor):
   pre-pack extraResources seal; `--appimage-extract` is the extraction
   primitive), `ai-shell-linux-arm64.tar.gz`,
   `ai-shell-win-x64-setup.exe`; sidecar format `<sha256>  <name>`.
+  The x64 build ALSO emits `ai-shell-linux-x64.tar.gz` + sidecar — the
+  tar-form companion, the same tree packed in the form every
+  pre-AppImage install's upgrade chain consumes by its hardcoded name
+  (2026-12-18): old chains curl `<bucket>/<feed-version>/ai-shell-linux-x64.tar.gz`
+  and `tar -xzf` it, so the first AppImage-era version dir serves both
+  forms; the feed advertises only the image, latest/ carries no
+  companion, and later version dirs can drop it once the tar-era base
+  has upgraded past the bridge.
 - Stand-in shape (battery): `<root>/pkg/<V>/` + `<root>/pkg/latest/`
   each carrying artifact + sidecar + update.json — exactly what verify.sh's
   `--update` validates (`<root>/pkg/latest/update.json`). The AppImage
-  battery extracts the image into the unpacked dir and runs the
-  product-face suite WITHOUT the update scenario (the install/upgrade
-  chains still speak tar; their migration is the S4/S5 lane).
+  battery extracts the image into the unpacked dir and runs the FULL
+  update scenario with the companion staged in the stand-in
+  (2026-12-18: the upgrade chains speak the image form; the scenario's
+  seed installs unpack the re-stamped companion tar, the upgrade legs
+  pull the feed-advertised image).
 - tarball inner dir is ALWAYS `linux-unpacked/` (cli.mjs renameArtifact
   normalizes arm64's `linux-arm64-unpacked` — install.sh contract).
 - `--fast` = `--resume-post` = operator's ASSERTION that asar-compiled
