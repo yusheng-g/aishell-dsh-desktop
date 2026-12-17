@@ -365,14 +365,16 @@ function injectBrandAssets(args) {
     record(`  brand: installer assets swapped at source (${brandSwaps.length} files)`)
   }
 
-  // 3. artifactName template: deepseek-harness → ai-shell
+  // 3. artifactName template: deepseek-harness → ai-shell. The 0.3.0 base
+  //    escapes the dollars in the template literal
+  //    (`deepseek-harness-\${version}-\${os}-\${arch}`); the escaped and
+  //    unescaped byte forms both name the official product, so both swap.
   const configPath = join(desktop, 'scripts', 'electron-builder-config.mjs')
   if (existsSync(configPath)) {
     const before = readFileSync(configPath, 'utf8')
-    const after = before.replaceAll(
-      'deepseek-harness-${version}-${os}-${arch}',
-      'ai-shell-${version}-${os}-${arch}',
-    )
+    const after = before
+      .replaceAll('deepseek-harness-${version}-${os}-${arch}', 'ai-shell-${version}-${os}-${arch}')
+      .replaceAll('deepseek-harness-\\${version}-\\${os}-\\${arch}', 'ai-shell-\\${version}-\\${os}-\\${arch}')
     if (after !== before) {
       writeFileSync(configPath, after)
       record('  brand: artifactName patched (deepseek-harness -> ai-shell)')
@@ -721,7 +723,7 @@ function injectLauncherPreChain(args) {
   const dst = join(launcherDir, 'aishell')
   cpSync(join(HERE, 'launcher', 'aishell'), dst)
   chmodSync(dst, 0o755)
-  record('  launcher (pre-chain): aishell staged for the dmg seal (D12 rev3 mac leg)')
+  record(`  launcher (pre-chain): aishell staged for the seal (${args.target.startsWith('mac-') ? 'dmg, D12 rev3 mac leg' : 'AppImage'})`)
   if (args.target === 'linux-x64') {
     // The AppImage seal copies the whole launcher directory (D14 rev3's
     // filter names each file), so the desktop wrapper, the deep-link
