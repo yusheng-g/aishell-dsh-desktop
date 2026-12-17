@@ -152,7 +152,10 @@ semver_shaped() {
 # do under AISHELL_CHECK_SCOPE=build), and latest staging REFUSES the version
 # outright — a test artifact must never reach the public channel.
 test_version() {
-  printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]-[0-9A-Za-z.-]*test([-.]|$)'
+  # Multi-digit segments: the patch number grows past 9 (0.0.10+) — a
+  # single-digit class silently refuses every later test version (found
+  # when the first 0.0.10-form number reached this gate).
+  printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]*test([-.]|$)'
 }
 
 while [ $# -gt 0 ]; do
