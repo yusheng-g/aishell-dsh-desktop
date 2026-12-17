@@ -58,16 +58,25 @@ release law; changing one is a release decision, not a refactor):
 | `OBS_BUCKET` / `OBS_PUBLIC` | `obs://aishell/pkg` / `https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg` | refresh-feeds.sh, install.sh |
 | `BATTERY_ROOT` | `/tmp/aishell-release-battery` | fixed path; RED runs leave it for post-mortem, GREEN removes it |
 
-- Artifact names: `ai-shell-{linux-x64,linux-arm64}.tar.gz`,
+- Artifact names: `ai-shell-linux-x64.AppImage` (the sealed image,
+  2026-12-17: the official 0.3.0 AppImage lane — the dist layer rides the
+  pre-pack extraResources seal; `--appimage-extract` is the extraction
+  primitive), `ai-shell-linux-arm64.tar.gz`,
   `ai-shell-win-x64-setup.exe`; sidecar format `<sha256>  <name>`.
 - Stand-in shape (battery): `<root>/pkg/<V>/` + `<root>/pkg/latest/`
-  each carrying tar + sidecar + update.json — exactly what verify.sh's
-  `--update` validates (`<root>/pkg/latest/update.json`).
+  each carrying artifact + sidecar + update.json — exactly what verify.sh's
+  `--update` validates (`<root>/pkg/latest/update.json`). The AppImage
+  battery extracts the image into the unpacked dir and runs the
+  product-face suite WITHOUT the update scenario (the install/upgrade
+  chains still speak tar; their migration is the S4/S5 lane).
 - tarball inner dir is ALWAYS `linux-unpacked/` (cli.mjs renameArtifact
   normalizes arm64's `linux-arm64-unpacked` — install.sh contract).
 - `--fast` = `--resume-post` = operator's ASSERTION that asar-compiled
   content is unchanged (the script cannot detect this; full chain is the
-  default). `--force` wipes an existing `builder/out/<V>/` for rebuilds.
+  default). REFUSED for linux-x64: the AppImage seals the asar inside
+  squashfs — no tool can re-stamp the {{dist}} version fields, so a
+  version bump needs the FULL chain (a same-version post-build resume
+  remains valid). `--force` wipes an existing `builder/out/<V>/` for rebuilds.
 - **Own-target law** (owner decision 2026-10-20, the alpha.34 arm64
   incident): an upload puts ONLY its own target's tar + sidecar plus the
   (merged) feed onto `<V>/` and `latest/` — never another platform's
@@ -198,10 +207,11 @@ node builder/cli.mjs --dist "$V" && echo "release built"   # log success ≠ art
 
 ### Correct — independent byte-level spot checks after every build
 ```bash
-tar -xzOf "$tar" linux-unpacked/resources/aishell-version | grep -qx "$V"
+# tar lane (arm64): tar -xzOf "$tar" linux-unpacked/resources/aishell-version | grep -qx "$V"
+# AppImage lane (x64): extract via "$img" --appimage-extract; read squashfs-root/resources/aishell-version
 asar package.json version == OFFICIAL_BASE_VERSION && no dshMandatoryUpdatePolicy
-grep -aqF aishell-update "$spot/main.js" && tar member check
-sha256sum "$tar" == sidecar first field
+grep -aqF aishell-update "$spot/main.js" && artifact member check
+sha256sum "$artifact" == sidecar first field
 ```
 
 ### Wrong — upload then discover the feed is inconsistent
