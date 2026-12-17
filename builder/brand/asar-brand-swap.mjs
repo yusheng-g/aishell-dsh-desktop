@@ -56,10 +56,14 @@ export const brandRules = [
   // dsh-web-app/lib/index.js — runtime URL line, browser-handoff notice,
   // plain-HTTP warning, shell-env description, startup-audit label ("dsh web"
   // is a diagnostics prefix, not a storage key — verified in dsh-app-boot).
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'dsh web: ', replace: 'aishell web: ', expect: 3, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'dsh web: ', replace: 'aishell web: ', expect: 2, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'use the dsh web URL printed at startup', replace: 'use the aishell web URL printed at startup', expect: 1, soft: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'Advertised URL of the DeepSeek Harness Web GUI serving this session.', replace: 'Advertised URL of the AI Shell Web GUI serving this session.', expect: 1, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'auditStartupEntries(connectionCtx.root, "dsh web"', replace: 'auditStartupEntries(connectionCtx.root, "aishell web"', expect: 1, soft: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-web-app/lib/index.js', find: 'auditStartupEntries(ctx[Context.root], "dsh web"', replace: 'auditStartupEntries(ctx[Context.root], "aishell web"', expect: 1, soft: true },
+  // The 0.3.0 web-server URL line composes its prefix from this entry label
+  // (the web-app's own hard-coded URL line is gone upstream); the label is
+  // user-visible in every `label: url` startup print.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-host-authentication-token/lib/index.js', find: 'label: "dsh web"', replace: 'label: "aishell web"', expect: 1, hard: true },
   // dsh-headless/lib/startup.js — `aishell headless -h` surface (the outer
   // help example documents the command, so it is reachable in this dist).
   { path: 'dsh/node_modules/@deepseek-ai/dsh-headless/lib/startup.js', find: 'dsh --profile headless', replace: 'aishell headless', expect: 8, hard: true },
@@ -209,8 +213,8 @@ export const brandRules = [
   // 0.2.2 widened the UI locale set (ja/es/fr/de/ru/pt rows joined the
   // en/zh pair the scoped rules above cover) - whole-file count rules
   // like settings-account's, one per new 8-locale file.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 6, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 7, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.js', find: '运行 DeepSeek Harness', replace: '运行 AI Shell', expect: 1, hard: true },
   // Model-facing identity prose: the system-prompt harness-identity
   // section and the dev-context prompt/legacy-prefix paragraphs (mounted
@@ -235,7 +239,7 @@ export const brandRules = [
   // measured against the rc.2 compiled asar.
   // dsh-client-connection: the auth-required HTML body — user-visible in
   // a browser tab.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-connection/lib/index.js', find: 'dsh web authentication required; reopen the URL printed by dsh web.', replace: 'aishell web authentication required; reopen the URL printed by aishell web.', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-host-authentication-token/lib/index.js', find: 'dsh web authentication required; reopen the URL printed by dsh web.', replace: 'aishell web authentication required; reopen the URL printed by aishell web.', expect: 1, hard: true },
   // UI locale tables, sessionInUse error (zh+en), 2 lines per file.
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: '当前会话已被占用，可能是其他正在运行的 DSH 导致的（如其他 dsh web、桌面端），请退出其他正在运行的 DSH 后重试。', replace: '当前会话已被占用，可能是其他正在运行的 AI Shell 导致的（如其他 aishell web、桌面端），请退出其他正在运行的 AI Shell 后重试。', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: 'This session is already in use, possibly by another running DSH instance (such as dsh web or the desktop app). Quit other running DSH instances and try again.', replace: 'This session is already in use, possibly by another running AI Shell instance (such as aishell web or the desktop app). Quit other running AI Shell instances and try again.', expect: 1, hard: true },
@@ -244,12 +248,12 @@ export const brandRules = [
   // 0.2.2 widened sessionInUse to eight locales (the scoped en/zh rules
   // above carry their two); the ja/pt rows' 'dsh web' mentions are what
   // the battery's brand grep flags. Whole-file count rules per file.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 2, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 2, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-model-selection/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 4, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', find: 'dsh web', replace: 'aishell web', expect: 4, hard: true },
   // 0.2.2 plugin-manager UI locale rows mention 'dsh plugin add' and
   // 'running DSH' beyond the scoped rules - whole-file counts.
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin add', replace: 'aishell plugin add', expect: 6, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'running DSH', replace: 'running AI Shell', expect: 2, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'running DSH', replace: 'running AI Shell', expect: 1, hard: true },
   // The ja locale row's stop-profile advice says 'dsh plugin' (no add):
   { path: 'dsh/node_modules/@deepseek-ai/dsh-client-ui-plugin-manager/lib/client.js', find: 'dsh plugin でパッケージ', replace: 'aishell plugin でパッケージ', expect: 1, hard: true },
   // 0.2.2 liveshare surface: the share-service name in UI dialogs.
@@ -305,7 +309,7 @@ export const brandRules = [
   // voice-input locale: "the machine running DSH" ×8 — scoped
   // whole-phrase rule (every occurrence is locale prose; no functional
   // identifier shares the spelling).
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-client-ui-voice-input/lib/client.js', find: 'the machine running DSH', replace: 'the machine running AI Shell', expect: 8, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-experimental-client-ui-voice-input/lib/client.js', find: 'the machine running DSH', replace: 'the machine running AI Shell', expect: 9, hard: true },
   // MCP/typert tool-schema descriptions (model-visible: describe()
   // strings travel to LLM tool consumers) — 13 identical rows per file.
   // 0.2.2 KEEPS the 17x 'packages the running DSH version rejects' family
@@ -460,8 +464,8 @@ export const brandRules = [
   { path: 'dsh/node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js', find: 'already normalized by the harness;', replace: 'already normalized by AI Shell;', expect: 2, hard: true },
   // Context D: tool-cordis API catalog descriptions (model-facing):
   // 'the harness host' = this product's host process.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-tool-cordis/lib/types/api-catalog.js', find: 'the harness host filesystem.', replace: 'the AI Shell host filesystem.', expect: 3, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-tool-cordis/lib/types/api-catalog.js', find: 'the harness listeners that raise their events.', replace: 'the AI Shell listeners that raise their events.', expect: 2, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/api-catalog.js', find: 'the harness host filesystem.', replace: 'the AI Shell host filesystem.', expect: 3, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cordis-host-runner/lib/types/api-catalog.js', find: 'the harness listeners that raise their events.', replace: 'the AI Shell listeners that raise their events.', expect: 2, hard: true },
   // Context E ('test harnesses', the generic CS term) is DELIBERATELY
   // untouched: rebranding a common noun would corrupt the sentence.
   // Terminal prompt (2026-11-04, found while answering the bare-dsh
@@ -498,7 +502,7 @@ export const brandRules = [
   // rc.3 new surface: the computer-use authorization dialog (dsh-cua,
   // 0.2.2-rc.3's new package) names the product in its risk notice on
   // every locale row — user-visible, swap to the distribution's name.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-cua/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 8, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cua/lib/client.js', find: 'DeepSeek Harness', replace: 'AI Shell', expect: 45, hard: true },
   // rc.3 new surface: the plugin market's update-eligibility describe
   // text names the running product (typert schema description — shown
   // in agent tool listings). The bundle compiles it into both typert
@@ -520,8 +524,8 @@ export const brandRules = [
   // official adapters the aggregate layer disables — module NAMES, not
   // row ids (entry.options.name carries the yml `name:` value).
   // Keep the two lists in sync when the closure changes.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-host-plugin-inventory/lib/index.js', find: 'async function readPluginInventory(ctx) {\n\tconst entries = [];\n\tconst packages = ctx.get("pluginPackages");\n\tfor (const entry of ctx.loader.entries()) {', replace: 'async function readPluginInventory(ctx) {\n\tconst entries = [];\n\tconst packages = ctx.get("pluginPackages");\n\tconst AISHELL_HIDDEN = new Set(["@deepseek-ai/dsh-client-ui-settings-account", "@deepseek-ai/dsh-deepseek-account", "@deepseek-ai/dsh-client-ui-account-notifications", "@deepseek-ai/dsh-client-ui-settings-session-log", "@deepseek-ai/dsh-session-log-deepseek", "@deepseek-ai/dsh-deepseek-llm-api-extensions", "@deepseek-ai/dsh-llm-deepseek-api-key", "@deepseek-ai/dsh-llm-deepseek-account", "@deepseek-ai/dsh-plugin-package-inventory-deepseek"]);\n\tfor (const entry of ctx.loader.entries()) {\n\t\tif (AISHELL_HIDDEN.has(entry.options.name)) continue;', expect: 1, hard: true },
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-host-plugin-inventory/lib/types/index.js', find: 'export async function readPluginInventory(ctx) {\n    const entries = [];\n    const packages = ctx.get(\'pluginPackages\');\n    for (const entry of ctx.loader.entries()) {', replace: 'export async function readPluginInventory(ctx) {\n    const entries = [];\n    const packages = ctx.get(\'pluginPackages\');\n    const AISHELL_HIDDEN = new Set(["@deepseek-ai/dsh-client-ui-settings-account", "@deepseek-ai/dsh-deepseek-account", "@deepseek-ai/dsh-client-ui-account-notifications", "@deepseek-ai/dsh-client-ui-settings-session-log", "@deepseek-ai/dsh-session-log-deepseek", "@deepseek-ai/dsh-deepseek-llm-api-extensions", "@deepseek-ai/dsh-llm-deepseek-api-key", "@deepseek-ai/dsh-llm-deepseek-account", "@deepseek-ai/dsh-plugin-package-inventory-deepseek"]);\n    for (const entry of ctx.loader.entries()) {\n        if (AISHELL_HIDDEN.has(entry.options.name))\n            continue;', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-host-plugin-inventory/lib/index.js', find: 'async function readPluginInventory(ctx, metaOf) {\n\tconst entries = [];\n\tfor (const entry of ctx.loader.entries()) {\n\t\tif (entry.options.group) continue;', replace: 'async function readPluginInventory(ctx, metaOf) {\n\tconst entries = [];\n\tconst AISHELL_HIDDEN = new Set(["@deepseek-ai/dsh-client-ui-settings-account", "@deepseek-ai/dsh-deepseek-account", "@deepseek-ai/dsh-client-ui-account-notifications", "@deepseek-ai/dsh-client-ui-settings-session-log", "@deepseek-ai/dsh-session-log-deepseek", "@deepseek-ai/dsh-deepseek-llm-api-extensions", "@deepseek-ai/dsh-llm-deepseek-api-key", "@deepseek-ai/dsh-llm-deepseek-account", "@deepseek-ai/dsh-plugin-package-inventory-deepseek"]);\n\tfor (const entry of ctx.loader.entries()) {\n\t\tif (entry.options.group) continue;\n\t\tif (AISHELL_HIDDEN.has(entry.options.name)) continue;', expect: 1, hard: true },
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-host-plugin-inventory/lib/types/index.js', find: 'export async function readPluginInventory(ctx, metaOf) {\n    const entries = [];\n    for (const entry of ctx.loader.entries()) {\n        if (entry.options.group)\n            continue;', replace: 'export async function readPluginInventory(ctx, metaOf) {\n    const entries = [];\n    const AISHELL_HIDDEN = new Set(["@deepseek-ai/dsh-client-ui-settings-account", "@deepseek-ai/dsh-deepseek-account", "@deepseek-ai/dsh-client-ui-account-notifications", "@deepseek-ai/dsh-client-ui-settings-session-log", "@deepseek-ai/dsh-session-log-deepseek", "@deepseek-ai/dsh-deepseek-llm-api-extensions", "@deepseek-ai/dsh-llm-deepseek-api-key", "@deepseek-ai/dsh-llm-deepseek-account", "@deepseek-ai/dsh-plugin-package-inventory-deepseek"]);\n    for (const entry of ctx.loader.entries()) {\n        if (entry.options.group)\n            continue;\n        if (AISHELL_HIDDEN.has(entry.options.name))\n            continue;', expect: 1, hard: true },
 ]
   // Anchor-INSERT rules (brand-sweep task, 2026-10-29): content ADDITION,
   // not replacement — the launcher help's Examples block has no acp row and
