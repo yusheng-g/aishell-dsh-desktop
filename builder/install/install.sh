@@ -288,12 +288,13 @@ URL="${BUCKET_BASE%/}/${CHANNEL}/${ARTIFACT}"
 
 # A running instance must stop before its files can be replaced (the app
 # holds a single-instance lock, and replacing a live binary tree is
-# unreliable). The anchor is the install directory layout — both era
-# binaries run from it (0.3.0's deepseek-harness and the pre-0.3.0
-# @-prefixed name), so an upgrading user on the old build is asked to
+# unreliable). The anchor enumerates both era binary names under the
+# install layout (deepseek-harness and the pre-0.3.0 @-prefixed
+# name) — an alternation, not a character class: deepseek-harness
+# shares no substring with the old name that a class could catch, so an upgrading user on the old build is asked to
 # close too. Scoped to the layout so unrelated processes never match.
 # Ask the user; a refused question aborts the install.
-if pgrep -f "$INSTALL_DIR/linux-unpacked/@?[a-z-]*dsh[a-z-]*" >/dev/null 2>&1; then
+if pgrep -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" >/dev/null 2>&1; then
   echo "AI Shell is running. The install needs to close it first."
   # read from /dev/tty: under `curl | bash` stdin is the pipe, not the keyboard
   answer=""
@@ -303,7 +304,7 @@ if pgrep -f "$INSTALL_DIR/linux-unpacked/@?[a-z-]*dsh[a-z-]*" >/dev/null 2>&1; t
   fi
   case "$answer" in
     y|Y|yes|YES)
-      pkill -f "$INSTALL_DIR/linux-unpacked/@?[a-z-]*dsh[a-z-]*" 2>/dev/null || true
+      pkill -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true
       sleep 1
       ;;
     *)
