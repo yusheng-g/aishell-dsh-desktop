@@ -32,7 +32,7 @@ PRESWEEP=0
 [ "${2:-}" = "--pre-sweep" ] && PRESWEEP=1
 BASE="https://aishell.obs.cn-north-4.myhuaweicloud.com/pkg"
 
-FILES="linux-x64:ai-shell-linux-x64.tar.gz linux-arm64:ai-shell-linux-arm64.tar.gz mac-x64:ai-shell-mac-x64.dmg mac-arm64:ai-shell-mac-arm64.dmg win-x64:ai-shell-win-x64-setup.exe"
+FILES="linux-x64:ai-shell-linux-x64.AppImage linux-arm64:ai-shell-linux-arm64.tar.gz mac-x64:ai-shell-mac-x64.dmg mac-arm64:ai-shell-mac-arm64.dmg win-x64:ai-shell-win-x64-setup.exe"
 
 FAIL=0
 for d in latest $(hcloud obs ls obs://aishell/pkg/ 2>/dev/null | grep -oE 'pkg/[0-9][^/]+/' | sed 's|pkg/||;s|/||' | sort -u); do
@@ -55,7 +55,7 @@ ver = feed.get("version", "?")
 dirurl = f"{base}/{d}"
 refdir = f"{base}/{ver}"
 files = {
-    "linux-x64": "ai-shell-linux-x64.tar.gz",
+    "linux-x64": "ai-shell-linux-x64.AppImage",
     "linux-arm64": "ai-shell-linux-arm64.tar.gz",
     "mac-x64": "ai-shell-mac-x64.dmg",
     "mac-arm64": "ai-shell-mac-arm64.dmg",
@@ -90,14 +90,17 @@ for other_v in _re.findall(r"pkg/([0-9][^/\s]+)/", listing):
 
 bad, stale = [], []
 for k, t in feed.get("targets", {}).items():
-    f = files.get(k)
-    if f is None:
+    if k not in files:
         bad.append(f"{k}(unknown-target)")
         continue
+    # The feed's own url is the filename authority — the linux-x64 product
+    # moved from tar.gz to AppImage, and each era's feed names the file it
+    # actually serves (the map above stays the TARGET whitelist).
+    fname = t.get("url") or files[k]
     ok = False
     for root in (dirurl, refdir):
         try:
-            side = urllib.request.urlopen(f"{root}/{f}.sha256", timeout=15).read().decode().split()[0]
+            side = urllib.request.urlopen(f"{root}/{fname}.sha256", timeout=15).read().decode().split()[0]
             ok = ok or side == t.get("sha256")
         except Exception:
             pass

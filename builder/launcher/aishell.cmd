@@ -52,9 +52,10 @@ rem      --permission <read-only|workspace-write|danger-full-access>
 rem        exports DSH_PERMISSION_MODE - the local sandbox + approval
 rem        posture the base bundle reads.
 rem      --huaweicloud-permission <read-only|read-write>
-rem        exports AISHELL_POSTURE_DECLARE - the posture literal; the
-rem        preinstall guard turns it into the deploy plugin's
-rem        startupPosture config (plugins 0.0.38: env carries no posture
+rem        exports AISHELL_POSTURE_DECLARE - the posture literal
+rem        (readOnly/approvedWrite, the connector framework's vocabulary);
+rem        the preinstall guard turns it into the connectors plugin's
+rem        startupPosture config (plugins 0.0.43: env carries no posture
 rem        authority, so an agent cannot steer the cloud posture).
 rem      Two INDEPENDENT permission systems; the usage text shows both side
 rem      by side. Precedence: flag > ambient export > built-in default.
@@ -214,8 +215,8 @@ exit /b
 :perm_apply_cloud
 set "PERM_VAL=%~1"
 set "PERM_FLAG_SEEN=1"
-if "%PERM_VAL%"=="read-only" set "AISHELL_POSTURE_DECLARE=read_only" & set "PERM_CLOUD_DANGER=0" & exit /b
-if "%PERM_VAL%"=="read-write" set "AISHELL_POSTURE_DECLARE=read_write" & set "PERM_CLOUD_DANGER=1" & exit /b
+if "%PERM_VAL%"=="read-only" set "AISHELL_POSTURE_DECLARE=readOnly" & set "PERM_CLOUD_DANGER=0" & exit /b
+if "%PERM_VAL%"=="read-write" set "AISHELL_POSTURE_DECLARE=approvedWrite" & set "PERM_CLOUD_DANGER=1" & exit /b
 call :perm_usage_error "invalid value for --huaweicloud-permission: %PERM_VAL% (the valid values are listed below)"
 exit /b
 

@@ -1795,7 +1795,7 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   # below filter those out — only the launched process carries both vars.
   for _pid in $(pgrep -f "deepseek-harness" 2>/dev/null); do
     if tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^DSH_PERMISSION_MODE=danger-full-access$' \
-      && tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^AISHELL_POSTURE_DECLARE=read_write$'; then
+      && tr '\0' '\n' < "/proc/$_pid/environ" 2>/dev/null | grep -q '^AISHELL_POSTURE_DECLARE=approvedWrite$'; then
       PERM_ENV_OK=1
       break
     fi

@@ -30,7 +30,28 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.40 line (team/main @ d1f9311, 2026-11-30): FOURTEEN
+Current pin — the 0.0.43 line (team/main @ 2b53057, 2026-12-17): NINETEEN
+registry tarballs, sha1-verified against `npm view dist.shasum` per package
+on registry.npmjs.org (the tgz provenance law). The first line vetted for
+the 0.3.0-rc.2 base: 9b73234 moves every dsh-* range to `0.3.0-rc.2`
+exactly (the bundle compatibility gate the 0.2.2-rc.5 era required, cut
+again for the minor-version jump — the 0.0.40 line's rc.5-stopped ranges
+made the aggregate silently skip on a 0.3.0-rc.2 runtime). The package set
+RE-COMPOSED over the 0.0.40 line: eaad5d4 replaces the deploy package with
+the connector framework (aishell-connectors), ddce980 folds the
+huawei-cloud documentation pointer into aishell-huaweicloud and drops the
+skills market, 07f4e9c adds the cross-workspace Recents block
+(aishell-recents), 547d7fc replaces the browser login with an identity
+provider (aishell-oidc), and the huaweicloud integration absorbed the
+deploy surface (aishell-huaweicloud) with the kubernetes/mysql/redis/ssh
+connector packages riding the framework. 7ef9621 (huaweicloud) reads every
+ECS page; 908b278 (connectors) states the route's rule where a caller
+reads it; 9d2aea4 drops the AK/SK surface. All nineteen tarballs were
+fetched from registry.npmjs.org directly at pin time (no mirror
+dependence). No MCP server package ships in the set (the 0.0.12 line
+removed it — in-process cloud tools).
+
+Previous pin — the 0.0.40 line (team/main @ d1f9311, 2026-11-30): FOURTEEN
 registry tarballs, sha1-verified against `npm view dist.shasum` per package
 on registry.npmjs.org (the tgz provenance law). One commit over 0.0.39:
 44897a0 (credentials) opens the login page directly when the staging tab
@@ -564,20 +585,25 @@ to the OBS channel.
 
 | Package | Version | File |
 |---|---|---|
-| @huaweidevtools/aishell-dsh-base | 0.0.40 | huaweidevtools-aishell-dsh-base-0.0.40.tgz |
-| @huaweidevtools/aishell-dsh-brand | 0.0.40 | huaweidevtools-aishell-dsh-brand-0.0.40.tgz |
-| @huaweidevtools/aishell-dsh-client-credentials | 0.0.40 | huaweidevtools-aishell-dsh-client-credentials-0.0.40.tgz |
-| @huaweidevtools/aishell-dsh-credentials-store | 0.0.40 | huaweidevtools-aishell-dsh-credentials-store-0.0.40.tgz |
-| @huaweidevtools/aishell-dsh-deeplink | 0.0.40 | huaweidevtools-aishell-dsh-deeplink-0.0.40.tgz |
-| @huaweidevtools/aishell-dsh-deploy | 0.0.40 | huaweidevtools-aishell-dsh-deploy-0.0.40.tgz |
-| @huaweidevtools/aishell-dsh-e2b | 0.0.39 | huaweidevtools-aishell-dsh-e2b-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-handbook | 0.0.39 | huaweidevtools-aishell-dsh-handbook-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-huaweicloud-docs | 0.0.39 | huaweidevtools-aishell-dsh-huaweicloud-docs-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-llm | 0.0.39 | huaweidevtools-aishell-dsh-llm-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-share | 0.0.39 | huaweidevtools-aishell-dsh-share-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-qr | 0.0.39 | huaweidevtools-aishell-dsh-qr-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-huaweicloud-skills-market | 0.0.39 | huaweidevtools-aishell-dsh-huaweicloud-skills-market-0.0.39.tgz |
-| @huaweidevtools/aishell-dsh-audit | 0.0.39 | huaweidevtools-aishell-dsh-audit-0.0.39.tgz |
+| @huaweidevtools/aishell-dsh-base | 0.0.43 | huaweidevtools-aishell-dsh-base-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-brand | 0.0.43 | huaweidevtools-aishell-dsh-brand-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-client-credentials | 0.0.43 | huaweidevtools-aishell-dsh-client-credentials-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-connectors | 0.0.43 | huaweidevtools-aishell-dsh-connectors-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-credentials-store | 0.0.43 | huaweidevtools-aishell-dsh-credentials-store-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-deeplink | 0.0.43 | huaweidevtools-aishell-dsh-deeplink-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-e2b | 0.0.43 | huaweidevtools-aishell-dsh-e2b-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-handbook | 0.0.43 | huaweidevtools-aishell-dsh-handbook-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-huaweicloud | 0.0.43 | huaweidevtools-aishell-dsh-huaweicloud-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-kubernetes | 0.0.43 | huaweidevtools-aishell-dsh-kubernetes-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-llm | 0.0.43 | huaweidevtools-aishell-dsh-llm-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-mysql | 0.0.43 | huaweidevtools-aishell-dsh-mysql-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-oidc | 0.0.43 | huaweidevtools-aishell-dsh-oidc-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-qr | 0.0.43 | huaweidevtools-aishell-dsh-qr-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-recents | 0.0.43 | huaweidevtools-aishell-dsh-recents-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-redis | 0.0.43 | huaweidevtools-aishell-dsh-redis-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-share | 0.0.43 | huaweidevtools-aishell-dsh-share-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-ssh | 0.0.43 | huaweidevtools-aishell-dsh-ssh-0.0.43.tgz |
+| @huaweidevtools/aishell-dsh-audit | 0.0.43 | huaweidevtools-aishell-dsh-audit-0.0.43.tgz |
 
 Refresh procedure: copy `aishell-dsh-plugins/packed/aishell/<scope>-*.tgz` over this
 directory and update the table above. The server tgz comes from

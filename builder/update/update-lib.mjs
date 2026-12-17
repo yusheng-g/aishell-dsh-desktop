@@ -187,7 +187,7 @@ export function parseFeed(text, { format = FEED_FORMAT } = {}) {
       return { available: false, reason: `target ${name} is not an object` }
     }
     if (typeof target.url !== 'string' || target.url === '' || /^[a-z][a-z0-9+.-]*:\/\//i.test(target.url) === false && target.url.startsWith('/') === false) {
-      // relative "ai-shell-linux-x64.tar.gz" (resolved against the feed URL) is the contract;
+      // relative "ai-shell-linux-x64.AppImage" (resolved against the feed URL) is the contract;
       // an absolute URL is tolerated (same-origin publishing mistake that still works).
       if (typeof target.url !== 'string' || target.url === '') {
         return { available: false, reason: `target ${name} has no url` }

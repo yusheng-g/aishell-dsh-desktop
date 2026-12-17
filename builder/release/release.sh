@@ -114,7 +114,7 @@ EOF
 
 artifact_name() {
   case "$1" in
-    linux-x64)  echo "ai-shell-linux-x64.tar.gz" ;;
+    linux-x64)  echo "ai-shell-linux-x64.AppImage" ;;
     linux-arm64) echo "ai-shell-linux-arm64.tar.gz" ;;
     win-x64)    echo "ai-shell-win-x64-setup.exe" ;;
     mac-x64)    echo "ai-shell-mac-x64.dmg" ;;
@@ -547,16 +547,24 @@ cmd_check() {
             *aishell-dsh-brand-*)                    pkg_dir=aishell-brand;     npm_name=aishell-dsh-brand ;;
             *aishell-dsh-client-credentials-*)       pkg_dir=aishell-credentials; npm_name=aishell-dsh-client-credentials ;;
             *aishell-dsh-credentials-store-*)        pkg_dir=credentials-store; npm_name=aishell-dsh-credentials-store ;;
-            *aishell-dsh-huaweicloud-docs-*)         pkg_dir=aishell-huaweicloud-docs; npm_name=aishell-dsh-huaweicloud-docs ;;
             *aishell-dsh-llm-*)                      pkg_dir=aishell-llm;       npm_name=aishell-dsh-llm ;;
-            *aishell-dsh-deploy-*)                   pkg_dir=aishell-deploy;    npm_name=aishell-dsh-deploy ;;
             *aishell-dsh-e2b-*)                      pkg_dir=aishell-e2b;       npm_name=aishell-dsh-e2b ;;
             *aishell-dsh-handbook-*)                 pkg_dir=aishell-handbook;  npm_name=aishell-dsh-handbook ;;
             *aishell-dsh-deeplink-*)                 pkg_dir=aishell-deeplink;  npm_name=aishell-dsh-deeplink ;;
             *aishell-dsh-share-*)                    pkg_dir=aishell-share;     npm_name=aishell-dsh-share ;;
             *aishell-dsh-audit-*)                    pkg_dir=aishell-audit;     npm_name=aishell-dsh-audit ;;
-            *aishell-dsh-huaweicloud-skills-market-*) pkg_dir=aishell-huaweicloud-skills-market; npm_name=aishell-dsh-huaweicloud-skills-market ;;
             *aishell-dsh-qr-*)                       pkg_dir=aishell-qr;       npm_name=aishell-dsh-qr ;;
+            # The 0.0.43 line: the connector framework replaced the deploy
+            # package and the huaweicloud integration absorbed the
+            # documentation and skills-market packages.
+            *aishell-dsh-connectors-*)               pkg_dir=aishell-connectors; npm_name=aishell-dsh-connectors ;;
+            *aishell-dsh-huaweicloud-0.*)            pkg_dir=aishell-huaweicloud; npm_name=aishell-dsh-huaweicloud ;;
+            *aishell-dsh-kubernetes-*)               pkg_dir=aishell-kubernetes; npm_name=aishell-dsh-kubernetes ;;
+            *aishell-dsh-mysql-*)                    pkg_dir=aishell-mysql;     npm_name=aishell-dsh-mysql ;;
+            *aishell-dsh-oidc-*)                     pkg_dir=aishell-oidc;      npm_name=aishell-dsh-oidc ;;
+            *aishell-dsh-recents-*)                  pkg_dir=aishell-recents;   npm_name=aishell-dsh-recents ;;
+            *aishell-dsh-redis-*)                    pkg_dir=aishell-redis;     npm_name=aishell-dsh-redis ;;
+            *aishell-dsh-ssh-*)                      pkg_dir=aishell-ssh;       npm_name=aishell-dsh-ssh ;;
             *) fail "10. plugins pin: $(basename "$pin") matches no name-map entry — update this gate's case list (a pin the map cannot check is a pin nothing checks)"; pin_bad=1; continue ;;
           esac
           # The two resolution commands below are deliberately wrapped in
@@ -930,11 +938,20 @@ cmd_build() {
   # auto-detect that (source or D-set changes are not observable from here
   # without a full content diff), so FULL (~45 min) is the safe default and
   # --fast is the operator's assertion that nothing but the version moved.
+  # AppImage lane (2026-12-17): the x64 image seals the asar inside
+  # squashfs — no tool can re-stamp the {{dist}} version fields the resume
+  # path exists to refresh, so the fast lane cannot produce a correct
+  # version-bumped AppImage and refuses outright. arm64 keeps it (--dir
+  # leaves the asar editable).
+  if [ "$FAST" = 1 ] && [ "$TARGET" = "linux-x64" ]; then
+    echo "error: --fast is not available for linux-x64 — the AppImage seals the asar in squashfs; a version bump needs the FULL chain" >&2
+    return 1
+  fi
   if [ "$FAST" = 1 ]; then
     echo "build: FAST lane (--resume-post, ~3 min) — operator asserts asar-compiled content is UNCHANGED since the last full build"
   else
     echo "build: FULL chain (~45 min) — pristine tag -> D-set -> official chain -> injections"
-    echo "build: hint — if ONLY the version identity changed since the last full build, --fast runs the ~3 min resume-post lane"
+    [ "$TARGET" = "linux-arm64" ] && echo "build: hint — if ONLY the version identity changed since the last full build, --fast runs the ~3 min resume-post lane"
   fi
 
   if [ "$FAST" = 1 ]; then
@@ -1142,6 +1159,77 @@ build_spot_checks() {
       ;;
   esac
 
+  # Linux x64 AppImage branch (2026-12-17): the product is a squashed
+  # image — unsquashfs lays the tree out (the image's root IS the former
+  # linux-unpacked content plus the AppRun scaffolding), and the same
+  # four spot families read the extracted bytes. The arm64 tar keeps the
+  # tar block below.
+  if [ "$target" = "linux-x64" ]; then
+    local appimg spot
+    appimg="$out_dir/$tar_name"
+    spot="$(mktemp -d /tmp/aishell-build-spot-XXXXXX)"
+    if ! unsquashfs -q -no-progress -d "$spot/root" "$appimg" >/dev/null 2>&1; then
+      echo "FAIL: spot a: unsquashfs could not extract $appimg" >&2
+      rm -rf "$spot"; return 1
+    fi
+    # a. dist version identity inside the image.
+    local stamped
+    stamped="$(cat "$spot/root/resources/aishell-version" 2>/dev/null | tr -d '\n')" || stamped=""
+    if [ "$stamped" = "$v" ]; then
+      echo "  spot a: aishell-version == $v"
+    else
+      echo "FAIL: spot a: image aishell-version is '${stamped:-<missing>}', expected $v" >&2
+      rm -rf "$spot"; return 1
+    fi
+    # b/c. asar manifest identity (official base version, NO
+    #      dshMandatoryUpdatePolicy — the D14 baseline) and the update-module
+    #      marker, read from the extracted tree.
+    local asar_bin
+    asar_bin="$(ls "$KEEP_WORKTREE"/node_modules/.pnpm/@electron+asar@*/node_modules/@electron/asar/bin/asar.js 2>/dev/null | head -1 || true)"
+    if [ -z "$asar_bin" ]; then
+      warn "  spot b/c: SKIP (no @electron/asar under $KEEP_WORKTREE — rebuild the worktree to enable the asar checks)"
+    else
+      (cd "$spot" && node "$asar_bin" extract-file "$spot/root/resources/app.asar" package.json >/dev/null 2>&1) \
+        || { echo "FAIL: spot b: asar package.json extraction failed" >&2; rm -rf "$spot"; return 1; }
+      (cd "$spot" && node "$asar_bin" extract-file "$spot/root/resources/app.asar" lib/main.js >/dev/null 2>&1) \
+        || { echo "FAIL: spot c: asar lib/main.js extraction failed" >&2; rm -rf "$spot"; return 1; }
+      local asar_ver policy
+      asar_ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$spot/package.json")"
+      if [ "$asar_ver" = "$OFFICIAL_BASE_VERSION" ]; then
+        echo "  spot b: asar manifest version == $OFFICIAL_BASE_VERSION (dist version lives only in aishell-version)"
+      else
+        echo "FAIL: spot b: asar manifest version is '$asar_ver', expected the official base $OFFICIAL_BASE_VERSION" >&2
+        rm -rf "$spot"; return 1
+      fi
+      policy="$(python3 -c 'import json,sys; print("present" if "dshMandatoryUpdatePolicy" in json.load(open(sys.argv[1])) else "absent")' "$spot/package.json")"
+      if [ "$policy" = absent ]; then
+        echo "  spot b: dshMandatoryUpdatePolicy absent (D14 baseline)"
+      else
+        echo "FAIL: spot b: dshMandatoryUpdatePolicy present in the packaged manifest (D14 regression — dead-origin supply-chain surface)" >&2
+        rm -rf "$spot"; return 1
+      fi
+      if grep -aqF 'aishell-update' "$spot/main.js" \
+         && [ -f "$spot/root/resources/aishell-update/aishell-update.mjs" ]; then
+        echo "  spot c: first-party update module present (asar main.js marker + resources/aishell-update/aishell-update.mjs in image)"
+      else
+        echo "FAIL: spot c: first-party update module missing (no aishell-update marker in asar main.js or extracted image)" >&2
+        rm -rf "$spot"; return 1
+      fi
+    fi
+    rm -rf "$spot"
+    # d. sidecar sha256 matches the recomputed artifact bytes.
+    local h_local h_side
+    h_local="$(sha256sum "$appimg" | cut -d' ' -f1)"
+    h_side="$(cut -d' ' -f1 "$sidecar")"
+    if [ "$h_local" = "$h_side" ]; then
+      echo "  spot d: sidecar sha256 matches recomputed artifact hash"
+    else
+      echo "FAIL: spot d: sidecar sha256 '$h_side' != recomputed '$h_local'" >&2
+      return 1
+    fi
+    return 0
+  fi
+
   # a. dist version identity inside the tarball.
   local stamped
   stamped="$(tar -xzOf "$tar" linux-unpacked/resources/aishell-version 2>/dev/null | tr -d '\n')" || stamped=""
@@ -1242,7 +1330,7 @@ cmd_battery() {
   [ "$missing" = 0 ] || return 1
 
   # OBS-shaped stand-in at a FIXED path: <root>/pkg/<V>/ + pkg/latest/,
-  # each carrying tar + sidecar + update.json — exactly the shape verify.sh's
+  # each carrying artifact + sidecar + update.json — exactly the shape verify.sh's
   # --update expects (it checks <root>/pkg/latest/update.json).
   rm -rf "$BATTERY_ROOT"
   mkdir -p "$BATTERY_ROOT/pkg/$V" "$BATTERY_ROOT/pkg/latest" "$BATTERY_ROOT/unpacked"
@@ -1250,7 +1338,25 @@ cmd_battery() {
     cp "$out_dir/$f" "$BATTERY_ROOT/pkg/$V/$f"
     cp "$out_dir/$f" "$BATTERY_ROOT/pkg/latest/$f"
   done
-  tar -xzf "$out_dir/$tar_name" -C "$BATTERY_ROOT/unpacked"
+  # Battery consumption differs by product form (2026-12-17): the x64
+  # AppImage unsquashfs-extracts into the unpacked dir (the image root IS
+  # the old linux-unpacked content, plus the AppRun/.DirIcon scaffolding —
+  # verify.sh boots the binary directly, exactly as the tar lane did);
+  # arm64 stays a tar.gz. The --update feed scenario stays OUT of the
+  # AppImage battery until the install/upgrade chains speak the image form
+  # (their lane, S4/S5): the feed url names the .AppImage, and the
+  # launcher's upgrade chain tar-unpacks — running it here would
+  # manufacture a red for a migration that is S5's deliverable.
+  if [ "$TARGET" = "linux-x64" ]; then
+    if ! unsquashfs -q -no-progress -d "$BATTERY_ROOT/unpacked/linux-unpacked" "$out_dir/$tar_name" >/dev/null 2>&1; then
+      echo "error: unsquashfs could not extract $out_dir/$tar_name for the battery" >&2
+      return 1
+    fi
+    SKIP_UPGRADE_LEG=1
+    echo "battery: AppImage lane — update-scenario + upgrade legs deferred to the install/upgrade migration (S4/S5); close/smoke product-face runs in full"
+  else
+    tar -xzf "$out_dir/$tar_name" -C "$BATTERY_ROOT/unpacked"
+  fi
 
   # Preserved-HOME upgrade leg (base-upgrade-law §2, added after the
   # alpha.31 field failure): find the previous released version's unpacked
@@ -1261,7 +1367,10 @@ cmd_battery() {
   # (stale @deepseek-ai symlinks into the old base's official tree), so
   # this leg is a gate, not a nicety. Bypass ONLY via --skip-upgrade-leg
   # with the same discipline as --skip-battery (version-identity bump with
-  # base AND payload unchanged — the law's D lane).
+  # base AND payload unchanged — the law's D lane). The x64 AppImage lane
+  # sets the flag itself above (the upgrade chain still speaks tar; S5
+  # migrates it) — the prev scan then records the skip reason instead of
+  # preparing a leg this artifact cannot feed.
   local prev_dir="" prev_v
   if [ "$SKIP_UPGRADE_LEG" = 1 ]; then
     echo "battery: upgrade leg SKIPPED by flag (operator asserts base+payload unchanged — base-upgrade-law lane D)"
@@ -1305,11 +1414,20 @@ cmd_battery() {
   # battery window. Verification note: an X11 window-tree snapshot of the
   # real display CANNOT see Wayland windows — "no new X window" is not
   # "no new window"; ask the human at the screen.
-  echo "battery: running verify.sh --update under xvfb (virtual display, WAYLAND_DISPLAY scrubbed + GDK_BACKEND=x11)"
+  # The x64 AppImage lane drops --update from the invocation (the feed
+  # scenario is S4/S5's migration, recorded above); every other lane keeps
+  # the full scenario.
+  local update_args=(--update "$BATTERY_ROOT")
+  if [ "$TARGET" = "linux-x64" ]; then
+    echo "battery: running verify.sh (AppImage lane, no update scenario) under xvfb (virtual display, WAYLAND_DISPLAY scrubbed + GDK_BACKEND=x11)"
+    update_args=()
+  else
+    echo "battery: running verify.sh --update under xvfb (virtual display, WAYLAND_DISPLAY scrubbed + GDK_BACKEND=x11)"
+  fi
   local leg_args=()
   [ -n "$prev_dir" ] && leg_args=(--previous "$prev_dir")
   env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a bash "$DIST_REPO/builder/verify/verify.sh" \
-    "$BATTERY_ROOT/unpacked/linux-unpacked" --update "$BATTERY_ROOT" "${leg_args[@]}" || rc=$?
+    "$BATTERY_ROOT/unpacked/linux-unpacked" "${update_args[@]}" "${leg_args[@]}" || rc=$?
   if [ "$rc" = 0 ]; then
     echo "battery: GREEN — stand-in removed"
     rm -rf "$BATTERY_ROOT"

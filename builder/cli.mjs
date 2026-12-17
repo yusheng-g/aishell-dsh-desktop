@@ -10,21 +10,21 @@
  *   3. dotenv       — write apps/desktop/.env.<platform> (release settings; the official
  *                     chain reads ONLY dotenv files, ambient env is regex-dropped)
  *   4. official chain — pnpm run package:<target> -- --unsigned, as-is
- *   5. post-build   — Sealed packagers (Windows NSIS .exe, macOS dmg) get payload
- *                     injected pre-chain via extraResources (D6/D13 patches) and the
- *                     product is located + renamed; Linux injects payload post-chain
- *                     into the unpacked directory, swaps asar brand, and tars it.
+ *   5. post-build   — Sealed packagers (Windows NSIS .exe, macOS dmg, the linux-x64
+ *                     AppImage) get payload injected pre-chain via extraResources
+ *                     (the D14 patch) and the product is located + renamed; the
+ *                     linux-arm64 --dir lane injects payload post-chain into the
+ *                     unpacked directory, swaps asar brand, and tars it.
  *
  * The official chain is driven, never forked: every step above runs the stock
  * scripts in the prepared worktree. All injection happens at the two points the
  * plan proved safe (shell-layer asar files and extraResources — never the
- * digest-protected dsh tree), and Windows payload injection moves pre-chain only
- * because NSIS compiles the .exe in the same electron-builder call that builds
- * win-unpacked/ (a post-inject cannot reach a sealed .exe). macOS rides the same
- * sealed-artifact model: the dmg's .app is ad-hoc signed in one electron-builder
- * call, so patching anything post-chain would break the signature (Gatekeeper
- * reads "damaged") — payload, version file, updater, and icons are all injected
- * pre-chain instead.
+ * digest-protected dsh tree), and sealed packagers take their dist layer
+ * pre-chain because each one writes the product in a single pass a post-inject
+ * cannot reach: NSIS compiles the .exe in the same electron-builder call that
+ * builds win-unpacked/, the dmg's .app is ad-hoc signed in one call (patching
+ * post-chain would break the signature — Gatekeeper reads "damaged"), and the
+ * AppImage's mksquashfs snapshots the unpacked tree after the afterPack hook.
  */
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -88,8 +88,8 @@ function parseArgs(argv) {
   return out
 }
 
-/** Sealed-artifact targets: the packager (NSIS / dmg) writes the product in one shot — injection must be pre-chain. */
-const isSealedTarget = t => t === 'win-x64' || t === 'mac-x64' || t === 'mac-arm64'
+/** Sealed-artifact targets: the packager (NSIS / dmg / the x64 AppImage's mksquashfs) writes the product in one shot — injection must be pre-chain. */
+const isSealedTarget = t => t === 'win-x64' || t === 'mac-x64' || t === 'mac-arm64' || t === 'linux-x64'
 
 /** Build log lines collected for the audit trail (AC6 evidence lives here). */
 const log = []
@@ -254,18 +254,20 @@ function writeDotenv(args) {
   record(`[3/5] dotenv: ${envPath} (appId ${appId}, npmmirror registry, mandatory-update policy OFF)`)
 }
 
-// ---------- step 3.5: Windows pre-chain payload (NSIS timing) ----------
+// ---------- step 3.5: pre-chain payload (sealed-packager timing) ----------
 /**
- * Sealed packagers (Windows NSIS, macOS dmg) write the final product in one
- * electron-builder call (NSIS builds win-unpacked/ and compiles the .exe in the
- * same invocation; dmg seals the ad-hoc-signed .app the same way), so payload
- * must land in extraResources BEFORE the chain runs — a post-inject cannot
- * reach the sealed artifact. The D6 patch adds the extraResources entry pointing
- * at buildPaths.root/aishell-payload; this step copies the generated payload
+ * Sealed packagers (Windows NSIS, macOS dmg, the linux-x64 AppImage) write
+ * the final product in one electron-builder call (NSIS builds win-unpacked/
+ * and compiles the .exe in the same invocation; dmg seals the ad-hoc-signed
+ * .app the same way; mksquashfs snapshots the unpacked tree into the
+ * AppImage after the afterPack hook), so payload must land in extraResources
+ * BEFORE the chain runs — a post-inject cannot reach the sealed artifact.
+ * The D14 patch adds the extraResources entry pointing at
+ * buildPaths.root/aishell-payload; this step copies the generated payload
  * there before the chain starts.
  *
- * Linux uses --dir (no seal), so it keeps the existing post-chain inject path and
- * this is a no-op.
+ * The arm64 --dir lane (no seal) keeps the existing post-chain inject path and
+ * this is a no-op for it.
  */
 function injectPayloadPreChain(args) {
   if (!isSealedTarget(args.target)) return
@@ -381,15 +383,19 @@ function injectBrandAssets(args) {
 // ---------- step 4: official chain ----------
 function runOfficialChain(args) {
   // Windows: package:win:x64 (no :dir) → NSIS single-call seals the .exe.
-  // Linux:   --dir, unpacked directory only (no seal). x64 and arm64 each
-  //          have their own script (both added by the linux-support patch);
-  //          the arm64 script already carries --dir, x64 has a :dir variant.
+  // Linux x64: package:linux:x64 (no :dir) → the official 0.3.0 AppImage
+  //            lane — electron-builder stages linux-unpacked/, the afterPack
+  //            hook brand-swaps the asar, then the AppImage target seals the
+  //            tree with mksquashfs and the chain's own packaged smoke runs
+  //            (the smoke skip only guards the --dir debug lane).
+  // Linux arm64: --dir, unpacked directory only (no seal; the official base
+  //            has no arm64 target — our custom lane, S7 will extend it).
   // macOS:   package:mac:<arch> (no :dir) → dmg single-call seals the
   //          ad-hoc-signed .app (the :dir variants exist but are debug-only —
   //          the product form is the dmg, user decision 2026-10-20).
   const CHAIN_FOR_TARGET = {
     'win-x64': ['run', 'package:win:x64', '--', '--unsigned'],
-    'linux-x64': ['run', 'package:linux:x64:dir', '--', '--unsigned'],
+    'linux-x64': ['run', 'package:linux:x64', '--', '--unsigned'],
     'linux-arm64': ['run', 'package:linux:arm64', '--', '--unsigned'],
     'mac-x64': ['run', 'package:mac:x64', '--', '--unsigned'],
     'mac-arm64': ['run', 'package:mac:arm64', '--', '--unsigned'],
@@ -414,6 +420,12 @@ function runOfficialChain(args) {
     ELECTRON_MIRROR: process.env.ELECTRON_MIRROR ?? 'https://npmmirror.com/mirrors/electron/',
     COREPACK_NPM_REGISTRY: process.env.COREPACK_NPM_REGISTRY ?? 'https://registry.npmmirror.com',
     DSH_DESKTOP_NPM_REGISTRY: process.env.DSH_DESKTOP_NPM_REGISTRY ?? 'https://registry.npmmirror.com',
+    // AppImage toolset mirror (the static-runtime lane downloads
+    // appimage-tools-runtime from electron-builder-binaries; the github
+    // default is the flaky direct international hop — same convention as
+    // ELECTRON_MIRROR. Verified byte-identical on npmmirror against the
+    // in-source checksum).
+    ELECTRON_BUILDER_BINARIES_MIRROR: process.env.ELECTRON_BUILDER_BINARIES_MIRROR ?? 'https://npmmirror.com/mirrors/electron-builder-binaries/',
     // D18 cross-build gate: an Intel Mac cutting the mac-arm64 dmg opts the
     // official chain into the cross mode (host gate + host-node pnpm driver +
     // target-arch linking + smoke skips — see builder/dset/mac-cross-build.patch).
@@ -458,7 +470,9 @@ function findUnpackedApp(args) {
   const prefix = isWin ? 'win-unpacked' : args.target === 'linux-arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked'
   // NSIS mode still leaves win-unpacked/ on disk (electron-builder keeps it; smoke
   // reads it). The builder no longer injects into it (payload is pre-chain), but
-  // needs it for icon swapping and to locate the sibling .exe.
+  // needs it for icon swapping and to locate the sibling .exe. The x64 AppImage
+  // lane equally keeps linux-unpacked/ as the image's staging tree — the brand
+  // gate and audits read the sealed bytes through it.
   for (const root of [join(targets, 'unsigned-artifacts'), join(targets, 'artifacts')]) {
     const candidates = existsSync(root) ? readdirSync(root).filter(f => f.startsWith(prefix)) : []
     for (const c of candidates) {
@@ -467,6 +481,30 @@ function findUnpackedApp(args) {
     }
   }
   throw new Error(`no unpacked app under ${targets} — check the official chain output`)
+}
+
+/**
+ * Locate the AppImage the official chain just produced (linux-x64). The
+ * image is the product; the sibling linux-unpacked/ staging directory is
+ * verified to exist (the chain's own packaged smoke reads it) so a chain
+ * that produced only a partial output fails loud here, not at publish.
+ *
+ * Names are DISCOVERED from the output directory (readdir + suffix match),
+ * never constructed from a version template — the image filename carries
+ * the electron-builder artifactName template's base version
+ * (ai-shell-<basever>-linux-x64-unsigned.AppImage after the brand swap),
+ * which the builder does not know and must not guess (same law as
+ * findNsisExe/findMacArtifacts).
+ */
+function findAppImage(args) {
+  const targets = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', args.target)
+  for (const root of [join(targets, 'unsigned-artifacts'), join(targets, 'artifacts')]) {
+    if (!existsSync(root)) continue
+    const image = readdirSync(root).find(f =>
+      (f.startsWith('ai-shell-') || f.startsWith('deepseek-harness-')) && f.endsWith('-linux-x64-unsigned.AppImage'))
+    if (image !== undefined) return { imagePath: join(root, image), sourceName: image }
+  }
+  throw new Error(`no AppImage under ${targets} — the official chain may not have produced one (expected *-linux-x64-unsigned.AppImage)`)
 }
 
 /**
@@ -502,10 +540,10 @@ function findMacArtifacts(args) {
 
 // ---------- step 5: post-build ----------
 function injectPayload(args, appDir) {
-  // Sealed targets (win-x64, mac-*) had payload sealed pre-chain
-  // (injectPayloadPreChain + D6 extraResources); nothing to do here. Linux
-  // injects post-chain because --dir leaves linux-unpacked/ as a plain
-  // directory the builder can still write into.
+  // Sealed targets (win-x64, mac-*, linux-x64 AppImage) had payload sealed
+  // pre-chain (injectPayloadPreChain + the D14 extraResources rows); nothing
+  // to do here. The arm64 --dir lane still injects post-chain — its
+  // unpacked directory stays a plain directory the builder can write into.
   if (isSealedTarget(args.target)) {
     record(`[5/5] post-build: (${args.target} payload sealed pre-chain — skipping post-inject)`)
     return
@@ -619,14 +657,16 @@ function injectUpdateIdentity(args, appDir) {
 }
 
 /**
- * Windows pre-chain half of the A3 update identity: electron-builder's
- * extraResources entries copy from buildPaths.root/aishell-payload; the
+ * Pre-chain half of the A3 update identity for sealed packagers
+ * (.exe / dmg / the linux-x64 AppImage): electron-builder's
+ * extraResources entries copy from buildPaths.root; the
  * version file and updater ride the same copy by landing them beside the
- * payload BEFORE the chain runs (the .exe is sealed in one invocation).
+ * payload BEFORE the chain runs (each sealed product is written in one
+ * invocation).
  */
 function injectUpdatePreChain(args) {
   if (!isSealedTarget(args.target)) return
-  // buildPaths.root = .desktop-build/targets/<target> — the layer the D13
+  // buildPaths.root = .desktop-build/targets/<target> — the layer the D14
   // extraResources entries read from (aishell-version file + aishell-update-src
   // dir), mirroring how injectPayloadPreChain stages aishell-payload there.
   const targetRoot = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', args.target)
@@ -638,17 +678,18 @@ function injectUpdatePreChain(args) {
   cpSync(join(HERE, 'update', 'aishell-update.mjs'), join(updateDir, 'aishell-update.mjs'))
   cpSync(join(HERE, 'update', 'update-lib.mjs'), join(updateDir, 'update-lib.mjs'))
   // aishell-upgrade.mjs (A3 Windows upgrade chain, design §4.1): rides the
-  // same extraResources seal as its sibling check module — the D13 patch's
+  // same extraResources seal as its sibling check module — the D14 patch's
   // `to: 'aishell-update', filter: ['**/*']` directory-level copy picks it up
   // automatically once staged here. Shipped at resources/aishell-update/
   // beside aishell-update.mjs; aishell.cmd's %UPGRADE% path resolves to it.
   cpSync(join(HERE, 'update', 'aishell-upgrade.mjs'), join(updateDir, 'aishell-upgrade.mjs'))
   record(`  update (pre-chain): aishell-version + aishell-update-src staged for the seal`)
   // Credentials CLI (formless-profile credential entry): rides the same
-  // pre-pack seal as the payload/updater — the D13 extraResources entry
+  // pre-pack seal as the payload/updater — the D14 extraResources entry
   // `from: aishell-cli-src, to: 'aishell-cli'` copies it into the sealed
-  // artifact (.exe NSIS / .dmg hdiutil). Linux keeps the post-build inject
-  // (the unpacked directory stays writable).
+  // artifact (.exe NSIS / .dmg hdiutil / .AppImage mksquashfs). The arm64
+  // --dir lane keeps the post-build inject (the unpacked directory stays
+  // writable).
   const cliDir = join(targetRoot, 'aishell-cli-src')
   rmSync(cliDir, { recursive: true, force: true })
   mkdirSync(cliDir, { recursive: true })
@@ -662,12 +703,14 @@ function injectUpdatePreChain(args) {
  * launcher must sit in buildPaths.root/aishell-launcher-src BEFORE the chain
  * runs — the D14 extraResources entry copies it into the bundle at
  * resources/aishell-launcher/aishell, where install.sh symlinks the `aishell`
- * command at it. Mac-only: Windows ships aishell.cmd through prepare-cli into
- * runtime/cli/bin (D12 rev1), Linux injects the launcher post-build (the
- * unpacked directory stays writable).
+ * command at it. Windows ships aishell.cmd through prepare-cli into
+ * runtime/cli/bin (D12 rev1); Linux x64 rides the same seal since the
+ * AppImage lane landed (mksquashfs snapshots the tree in one pass, post-build
+ * inject cannot reach the sealed image), and the arm64 --dir lane keeps the
+ * post-build inject (the unpacked directory stays writable).
  */
 function injectLauncherPreChain(args) {
-  if (!args.target.startsWith('mac-')) return
+  if (!args.target.startsWith('mac-') && args.target !== 'linux-x64') return
   const targetRoot = join(args.keep, 'apps/desktop', '.desktop-build', 'targets', args.target)
   const launcherDir = join(targetRoot, 'aishell-launcher-src')
   rmSync(launcherDir, { recursive: true, force: true })
@@ -676,11 +719,29 @@ function injectLauncherPreChain(args) {
   cpSync(join(HERE, 'launcher', 'aishell'), dst)
   chmodSync(dst, 0o755)
   record('  launcher (pre-chain): aishell staged for the dmg seal (D12 rev3 mac leg)')
+  if (args.target === 'linux-x64') {
+    // The AppImage seal copies the whole launcher directory (D14 rev3's
+    // filter names each file), so the desktop wrapper, the deep-link
+    // helper, and its handler land beside the CLI form — the same trio
+    // the tar lane used to inject post-build.
+    cpSync(join(HERE, 'launcher', 'aishell-desktop'), join(launcherDir, 'aishell-desktop'))
+    chmodSync(join(launcherDir, 'aishell-desktop'), 0o755)
+    cpSync(join(HERE, 'launcher', 'aishell-deeplink-helper'), join(launcherDir, 'aishell-deeplink-helper'))
+    chmodSync(join(launcherDir, 'aishell-deeplink-helper'), 0o755)
+    cpSync(join(HERE, 'launcher', 'handler.mjs'), join(launcherDir, 'handler.mjs'))
+    record('  launcher (pre-chain): aishell-desktop + aishell-deeplink-helper + handler.mjs staged for the AppImage seal')
+  }
 }
 
 /** Replace icon files (extraResources level — no asar work needed for these). */
 function swapIcons(args, appDir) {
   const isWin = args.target === 'win-x64'
+  // The AppImage seals icon.png through the extraResources row from the
+  // source-level-swapped resources/icon-windows.png (injectBrandAssets) —
+  // the image carries the branded icon and the sealed squashfs is not
+  // writable. Every other lane keeps the post-build copy (win-unpacked and
+  // the arm64 --dir tree stay on disk as writable directories).
+  if (args.target === 'linux-x64') return
   // icon.png ships for both platforms; Windows additionally swaps tray.ico.
   const swaps = [
     ['icon.png', join(appDir, 'resources', 'icon.png')],
@@ -762,13 +823,14 @@ function brandGate(args, appDir) {
 
 
 /**
- * Windows/macOS: the sealed packager's product is the terminal artifact —
- * locate it in the output directory (NSIS .exe / dmg, named by the
- * electron-builder artifactName template), copy to the fixed dist name, and
- * write the sha256 sidecar. No tar step (both are self-contained installers,
- * unlike Linux's directory tarball).
+ * Windows/macOS/linux-x64: the sealed packager's product is the terminal
+ * artifact — locate it in the output directory (NSIS .exe / dmg / AppImage,
+ * named by the electron-builder artifactName template), copy to the fixed
+ * dist name, and write the sha256 sidecar. No tar step (all three are
+ * self-contained installers).
  *
- * Linux: tar the unpacked directory into ai-shell-linux-x64.tar.gz + sha256 sidecar.
+ * Linux arm64 (--dir): tar the unpacked directory into
+ * ai-shell-linux-arm64.tar.gz + sha256 sidecar.
  */
 function renameArtifact(args, appDir) {
   const outRoot = join(DIST_REPO, 'builder', 'out')
@@ -811,7 +873,28 @@ function renameArtifact(args, appDir) {
     return dmgOut
   }
 
-  // Linux: tar package (the unpacked directory is the product; the .tar.gz wraps it).
+  // Linux x64: the AppImage is the product. The chain's own image name is
+  // DISCOVERED from the output directory (readdir + suffix match), never
+  // constructed from a version template — the image filename carries the
+  // electron-builder artifactName template's base version (ai-shell-<basever>
+  // -linux-x64-unsigned.AppImage after the brand swap), which the builder does
+  // not know and must not guess (same law as findNsisExe/findMacArtifacts).
+  if (args.target === 'linux-x64') {
+    const { imagePath, sourceName } = findAppImage(args)
+    const name = 'ai-shell-linux-x64'
+    const imagePathOut = join(versionDir, `${name}.AppImage`)
+    rmSync(imagePathOut, { force: true })
+    cpSync(imagePath, imagePathOut)
+    const sha = createHash('sha256').update(readFileSync(imagePathOut)).digest('hex')
+    writeFileSync(`${imagePathOut}.sha256`, `${sha}  ${name}.AppImage\n`)
+    const sizeMb = (statSync(imagePathOut).size / 1024 / 1024).toFixed(1)
+    record(`  artifact: ${imagePathOut} (${sizeMb} MB; chain source name: ${sourceName})`)
+    record(`  sha256: ${sha}`)
+    return imagePathOut
+  }
+
+  // Linux arm64 (--dir): tar package (the unpacked directory is the product;
+  // the .tar.gz wraps it).
   const name = `ai-shell-${args.target}`
   const tarPath = join(versionDir, `${name}.tar.gz`)
   rmSync(tarPath, { force: true })
@@ -875,16 +958,18 @@ if (!args.resumePost) {
   prepareBase(args)
   ensurePayload(args)
   writeDotenv(args)
-  injectPayloadPreChain(args)  // Windows NSIS: payload before the chain (seals into the .exe)
-  injectUpdatePreChain(args)   // Windows NSIS: A3 version file + updater module, same seal timing
-  injectLauncherPreChain(args) // macOS dmg: dist CLI launcher, same seal timing (D12 rev3)
+  injectPayloadPreChain(args)  // Sealed targets: payload before the chain (NSIS / dmg / AppImage mksquashfs)
+  injectUpdatePreChain(args)   // Sealed targets: A3 version file + updater module, same seal timing
+  injectLauncherPreChain(args) // macOS dmg + linux-x64 AppImage: dist CLI launcher trio, same seal timing (D12 rev3)
   injectBrandAssets(args)     // Source-level brand swap: icons + installer PNGs + artifactName
   runOfficialChain(args)
 }
 // macOS: the dmg chain seals the .app in one electron-builder call; the
-// post-build phase only verifies the artifacts and renames the dmg. Windows and
-// Linux locate the unpacked directory (win-unpacked stays on disk beside the
-// .exe; Linux's unpacked dir IS the product).
+// post-build phase only verifies the artifacts and renames the dmg. Windows
+// locates win-unpacked (electron-builder keeps it on disk beside the .exe);
+// the linux-x64 AppImage's staging dir (linux-unpacked) stays on disk beside
+// the .AppImage — the gate and audit read it, the artifact is the image; the
+// arm64 --dir lane's unpacked dir IS the product.
 const isMac = args.target.startsWith('mac-')
 const macArtifacts = isMac ? findMacArtifacts(args) : undefined
 const appDir = isMac ? macArtifacts.appPath : findUnpackedApp(args)
@@ -893,17 +978,21 @@ const appDir = isMac ? macArtifacts.appPath : findUnpackedApp(args)
 // chain and expect no log — the ingest records that and the gate decides).
 if (!args.resumePost) ingestBrandHookLog(args)
 const baselineSize = totalSize(appDir)
-injectPayload(args, appDir)                  // Linux post-inject (no-op for sealed targets)
+injectPayload(args, appDir)                  // arm64 --dir post-inject (no-op for sealed targets)
 if (!isMac) swapIcons(args, appDir)          // mac: icons sealed at source level (injectBrandAssets)
-// Linux keeps a post-build brand-swap pass: --dir leaves the unpacked asar
-// editable, and the idempotent re-run also re-stamps the {{dist}} version
-// fields on a --fast (resume-post) version bump — the chain's afterPack hook
-// never fires on a resume. Mac/win are sealed+signed by the chain: their
-// ONLY brand pass is the afterPack hook (base patch brand-afterpack-swap;
-// the 0.0.7/0.0.8-test1 lesson — the old linux-only post-build gate left
-// their asar 100% official-brand), and the brand gate below proves the
-// pass ran on every target.
-if (args.target.startsWith('linux-')) {
+// The arm64 --dir lane keeps a post-build brand-swap pass: --dir leaves the
+// unpacked asar editable, and the idempotent re-run also re-stamps the
+// {{dist}} version fields on a --fast (resume-post) version bump — the
+// chain's afterPack hook never fires on a resume. Every other target
+// (mac/win dmg+exe, the linux-x64 AppImage) is sealed by the chain: the
+// afterPack hook (base patch brand-afterpack-swap) is its ONLY brand pass
+// (the 0.0.7/0.0.8-test1 lesson — the old linux-only post-build gate left
+// the sealed targets 100% official-brand), and the brand gate below proves
+// the pass ran on every target. For the AppImage the hook's timing is
+// structural: electron-builder runs emitAfterPack inside doPack, the
+// AppImage target's mksquashfs seal runs after it — the branded asar is
+// what the squashfs snapshots.
+if (args.target === 'linux-arm64') {
   runAsarBrandSwap({ asarPath: join(appDir, 'resources', 'app.asar'), asarLibDir: asarLibDirFor(args), dist: args.dist, record })
 }
 brandGate(args, appDir)
@@ -934,7 +1023,7 @@ function writeFeed(args) {
   // artifact plus artifacts from sibling-target runs of the same --dist).
   const targets = {}
   for (const [target, file] of [
-    ['linux-x64', 'ai-shell-linux-x64.tar.gz'],
+    ['linux-x64', 'ai-shell-linux-x64.AppImage'],
     ['linux-arm64', 'ai-shell-linux-arm64.tar.gz'],
     ['win-x64', 'ai-shell-win-x64-setup.exe'],
     ['mac-x64', 'ai-shell-mac-x64.dmg'],

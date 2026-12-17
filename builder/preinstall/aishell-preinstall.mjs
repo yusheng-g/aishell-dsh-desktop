@@ -897,8 +897,15 @@ export function writeCompliancePatch(profileDir) {
   writePromptRows(profileDir, patchPath)
   writeWelcomeSuppression(profileDir, patchPath, readFileSync(patchPath, 'utf8'))
   writeAcpModelRoute(profileDir, patchPath)
-  // The launch-declared cloud posture (null when no flag rode this launch)
-  writeDeployPostureRow(patchPath, process.env.AISHELL_POSTURE_DECLARE === 'read_write' ? 'read_write' : process.env.AISHELL_POSTURE_DECLARE === 'read_only' ? 'read_only' : null)
+  // The launch-declared cloud posture (null when no flag rode this launch).
+  // The connector framework's vocabulary is readOnly/approvedWrite; a
+  // pre-0.0.43 launcher export (read_only/read_write) maps onto it so an
+  // upgraded install's ambient export keeps meaning what it said.
+  const postureLiteral = process.env.AISHELL_POSTURE_DECLARE
+  writeDeployPostureRow(patchPath,
+    postureLiteral === 'approvedWrite' || postureLiteral === 'read_write' ? 'approvedWrite'
+      : postureLiteral === 'readOnly' || postureLiteral === 'read_only' ? 'readOnly'
+        : null)
 }
 
 /**
@@ -1135,12 +1142,13 @@ export function writeAcpModelRoute(profileDir, patchPath) {
 }
 
 /**
- * The deploy plugin's startup posture, as one launch declared it (plugins
- * 0.0.38+; security-revised 2026-11-20 after external review).
+ * The connector framework's startup posture, as one launch declared it
+ * (plugins 0.0.43; security-revised 2026-11-20 after external review).
  *
- * The deploy plugin (aishell-dsh-deploy) owns the read-only/read-write
- * posture of Huawei Cloud resources. Since 0.0.38 the posture new Sessions
- * begin with is a deployment statement the plugin reads from its
+ * The connectors plugin (aishell-dsh-connectors, which replaced
+ * aishell-dsh-deploy in the 0.0.43 plugin line) owns the read-only/
+ * read-write posture of cloud resources. The posture new Sessions begin
+ * with is a configuration statement the plugin reads from its
  * `startupPosture` config — read ONCE when the plugin mounts. The
  * plugins-repo rework (33a837e) also removed the plugin's own
  * HW_DEFAULT_PERMISSION env reader on purpose: an agent that can reach
@@ -1151,33 +1159,34 @@ export function writeAcpModelRoute(profileDir, patchPath) {
  *
  *   the launcher consumes --huaweicloud-permission and, BEFORE the Host
  *   boots, exports AISHELL_POSTURE_DECLARE carrying the literal
- *   (read_only/read_write); the preinstall guard turns it into the
- *   config row below. The plugin mounts, reads the literal once, and for
- *   the rest of the process nothing the environment says can move it.
- *   A launch without the flag exports nothing and the plugin's own
- *   read_only default applies. The user patch layer applies after the
- *   bundle layer (the writeAcpModelRoute law), so the row overrides the
- *   plugin default for this profile.
+ *   (readOnly/approvedWrite — the plugin's vocabulary; a pre-0.0.43
+ *   launcher's read_only/read_write export maps onto it); the preinstall
+ *   guard turns it into the config row below. The plugin mounts, reads
+ *   the literal once, and for the rest of the process nothing the
+ *   environment says can move it. A launch without the flag exports
+ *   nothing and the plugin's own readOnly default applies. The user
+ *   patch layer applies after the bundle layer (the writeAcpModelRoute
+ *   law), so the row overrides the plugin default for this profile.
  *
  * Distribution-owned row (the posture authority): an existing
- * aishell-deploy row — ours, drifted, or user-authored — is REPLACED
+ * aishell-connectors row — ours, drifted, or user-authored — is REPLACED
  * with the canonical form when the launch declared one. Idempotent
  * line-surgery in the writeCompliancePatch style. Exported for the unit
  * test — the export is the function itself, never a second
  * implementation.
  * @param {string} patchPath - the profile's cordis.patch.yml path.
- * @param {string|null} declared - the declared posture ('read_only' or
- *   'read_write'), or null when this launch declared nothing.
+ * @param {string|null} declared - the declared posture ('readOnly' or
+ * 'approvedWrite'), or null when this launch declared nothing.
  */
 export function writeDeployPostureRow(patchPath, declared) {
-  if (declared !== 'read_only' && declared !== 'read_write') return
-  const ROW = '- id: aishell-deploy\n'
+  if (declared !== 'readOnly' && declared !== 'approvedWrite') return
+  const ROW = '- id: aishell-connectors\n'
     + '  # Distribution-owned: the launch (aishell --huaweicloud-permission\n'
     + '  # <read-only|read-write>) declared this posture; written before the\n'
     + '  # Host booted. Replaces any earlier declaration.\n'
     + `  config:\n    startupPosture: ${declared}\n`
   const firstRead = readFileSync(patchPath, 'utf8')
-  const { text, replaced } = replaceRowBlock(firstRead, 'aishell-deploy', ROW)
+  const { text, replaced } = replaceRowBlock(firstRead, 'aishell-connectors', ROW)
   const next = replaced ? text : appendRowBlock(text, ROW)
   // Byte-compare guard: a canonical layer costs zero writes (same law as
   // writeAcpModelRoute — the read and the compare share one snapshot).

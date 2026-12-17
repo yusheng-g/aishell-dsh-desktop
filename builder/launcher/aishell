@@ -48,9 +48,11 @@
 #      `--permission <read-only|workspace-write|danger-full-access>` exports
 #      DSH_PERMISSION_MODE — the local sandbox + approval posture the base
 #      bundle reads — and `--huaweicloud-permission <read-only|read-write>`
-#      exports AISHELL_POSTURE_DECLARE with the posture literal; the
+#      exports AISHELL_POSTURE_DECLARE with the posture literal (readOnly /
+#      approvedWrite — the connector framework's vocabulary; the public flag
+#      keeps its historical read-only/read-write spellings); the
 #      preinstall guard writes it into the profile's patch layer as the
-#      deploy plugin's startupPosture config (plugins 0.0.38 reads config
+#      connectors plugin's startupPosture config (plugins 0.0.43 reads config
 #      once at mount — env carries no posture authority). Two INDEPENDENT
 #      permission systems; users conflate them, so the usage text always
 #      shows both side by side. Precedence: flag > ambient export > built-in
@@ -118,8 +120,8 @@ web_profile="$DSH_HOME/profiles/web"
 #   --permission <read-only|workspace-write|danger-full-access>
 #       -> DSH_PERMISSION_MODE  (local sandbox + approval posture)
 #   --huaweicloud-permission <read-only|read-write>
-#       -> AISHELL_POSTURE_DECLARE (the posture literal; the preinstall
-#          guard turns it into the deploy plugin's startupPosture config)
+#       -> AISHELL_POSTURE_DECLARE (readOnly/approvedWrite; the preinstall
+#          guard turns it into the connectors plugin's startupPosture config)
 # Position-free whole-word scan (NOT a `case " $* "` substring match —
 # `--permission` as a substring would also hit inside
 # `--huaweicloud-permission`, the accepted near-confusability). Both
@@ -279,11 +281,11 @@ while [ "$perm_scan_done" = 0 ]; do
         perm_local_danger=1
         ;;
       "--huaweicloud-permission|read-only")
-        export AISHELL_POSTURE_DECLARE=read_only
+        export AISHELL_POSTURE_DECLARE=readOnly
         perm_cloud_danger=0
         ;;
       "--huaweicloud-permission|read-write")
-        export AISHELL_POSTURE_DECLARE=read_write
+        export AISHELL_POSTURE_DECLARE=approvedWrite
         perm_cloud_danger=1
         ;;
       *)

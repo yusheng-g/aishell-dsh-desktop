@@ -1,0 +1,24 @@
+{
+  "name": "@deepseek-ai/dsh-desktop",
+  "description": "AI Shell Desktop",
+  "version": "0.3.0-rc.2",
+  "private": true,
+  "license": "MIT",
+  "author": {
+    "name": "Hangzhou DeepSeek Artificial Intelligence Co., Ltd."
+  },
+  "type": "module",
+  "main": "lib/main.js",
+  "dependencies": {
+    "electron-updater": "^6.8.9",
+    "semver": "^7.8.5",
+    "ws": "^8.21.3",
+    "@deepseek-ai/dsh-api-gateway": "workspace:*",
+    "@deepseek-ai/dsh-error": "workspace:*",
+    "@deepseek-ai/cordis": "workspace:~"
+  },
+  "dshDesktopAppId": "com.huaweicloud.aishell",
+  "dshDesktopUpdateChannel": "stable",
+  "dshBuildCommit": "3c8592f5417a5cb74e52832ac656260f3a3b58ee",
+  "dshBuildDirty": true
+}
