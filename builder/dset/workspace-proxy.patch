@@ -1,8 +1,8 @@
 diff --git a/packages/bundle/web-app/cordis.patch.yml b/packages/bundle/web-app/cordis.patch.yml
-index 6fbbf62728e2f6fe9f924aaac084b9837a25399b..a76470d9a484e5bc20941e7b70d18ee4d37c20cd 100644
+index 6fbbf62728e2f6fe9f924aaac084b9837a25399b..b5cf5abdc01ff91879c9be950940ed56ae16856a 100644
 --- a/packages/bundle/web-app/cordis.patch.yml
 +++ b/packages/bundle/web-app/cordis.patch.yml
-@@ -270,9 +270,16 @@
+@@ -270,9 +270,24 @@
          # deployment values, for example: ['app.internal', ...ctx.webStartup.trustedHosts].
          # The listener's bind IP is accepted separately from this list.
          trustedHosts: !!js ctx.webStartup.trustedHosts
@@ -12,6 +12,14 @@ index 6fbbf62728e2f6fe9f924aaac084b9837a25399b..a76470d9a484e5bc20941e7b70d18ee4
  
      - id: authentication-token
        name: '@deepseek-ai/dsh-host-authentication-token'
++      # AI Shell distribution: the row's config reads the webStartup service
++      # (the --proxy-auth flag), so the service must be injected before the
++      # config expressions evaluate — the same declaration the connection
++      # and webserver rows carry. Without it the row throws "cannot get
++      # property webStartup without inject", fails activation, and takes the
++      # entry-URL provider down with it (the aishell web ready line never
++      # prints; found on the VM's real display, S6 acceptance).
++      inject: [webStartup]
 +      config:
 +        # AI Shell distribution: --proxy-auth skips cookie issuance/verification
 +        # for a Set-Cookie-stripping reverse proxy (Token admits the session).

@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/desktop-package-environment.mjs b/apps/desktop/scripts/desktop-package-environment.mjs
-index 39ec8a0f9a..d86ba51400 100644
+index 39ec8a0f9a349d2ebcdaa46e0428f6317a956123..d86ba51400b1fa296753a8a11bc9da49dafe088b 100644
 --- a/apps/desktop/scripts/desktop-package-environment.mjs
 +++ b/apps/desktop/scripts/desktop-package-environment.mjs
 @@ -15,8 +15,8 @@ import { resolveWindowsPackageSettings } from './windows-package-settings.mjs'
@@ -14,7 +14,7 @@ index 39ec8a0f9a..d86ba51400 100644
  const MACOS_SETTING = /^(?:DSH_DESKTOP_MACOS_(?:SIGNING_IDENTITY|TEAM_ID|SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|ZIP_COMPRESSION_LEVEL|DOWNLOAD_PROXY|NOTARIZATION_PROXY)|APPLE_(?:API_KEY|API_KEY_ID|API_ISSUER|ID|APP_SPECIFIC_PASSWORD|TEAM_ID|KEYCHAIN|KEYCHAIN_PROFILE)|CSC_(?:LINK|KEY_PASSWORD))$/u
  const AMBIENT_RELEASE_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|MANDATORY_UPDATE_.*|WINDOWS_.*|MACOS_.*)|APPLE_.*|(?:WIN_)?CSC_.*|DOWNLOAD_(?:TEST|PROD)_.*)$/iu
 diff --git a/apps/desktop/scripts/desktop-policy-environment.mjs b/apps/desktop/scripts/desktop-policy-environment.mjs
-index dafaa417ea..6c00aa5602 100644
+index dafaa417eabddfc9c09887b9a3c53e4f7b9cb1e2..6c00aa56020873cafed135d322d97f0c3c90e949 100644
 --- a/apps/desktop/scripts/desktop-policy-environment.mjs
 +++ b/apps/desktop/scripts/desktop-policy-environment.mjs
 @@ -13,9 +13,16 @@ function origin(value, name) {
@@ -36,7 +36,7 @@ index dafaa417ea..6c00aa5602 100644
    const name = deployment === 'test' ? 'DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN' : 'DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN'
    const selected = origin(environment[name], name)
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index a385767f76..caef69565f 100644
+index a385767f76cc2ec515e93bc03a84e84d393955a0..caef69565fb96cfab41a680f03e3533a3e3dec58 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -71,6 +71,12 @@ export function createElectronBuilderConfig(

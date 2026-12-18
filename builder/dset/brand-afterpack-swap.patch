@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index 2b3b06041d9cd2a1fefdcaf0fd6629f0a3817bfc..e62cd4153cad9af1c94ea8090c9399f8653d6b51 100644
+index 47580663bed237fa23573fce2149ffc3b57180fd..c5899c15400037faa91fd39fb5291ef76dac2c26 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -2,10 +2,10 @@ import { readInstallerLocales, renderInstallerStrings } from './installer-locale
@@ -15,7 +15,7 @@ index 2b3b06041d9cd2a1fefdcaf0fd6629f0a3817bfc..e62cd4153cad9af1c94ea8090c9399f8
  import { execFile } from 'node:child_process'
  import { promisify } from 'node:util'
  import {
-@@ -249,6 +249,21 @@ export function createElectronBuilderConfig(
+@@ -256,6 +256,21 @@ export function createElectronBuilderConfig(
        resolveDesktopPolicyConfig(policy)
      },
      afterPack: async context => {

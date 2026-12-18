@@ -262,9 +262,8 @@ index ede9ee2cb1cda235cd9e0a8894ff04cd44bb5c68..0f402b1b5096f8f98c75083edd3daf96
  const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
  
  if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
-
 diff --git a/apps/desktop/scripts/desktop-edgeone.ts b/apps/desktop/scripts/desktop-edgeone.ts
-index f1f1875f4a..dc2a822828 100644
+index f1f1875f4a36d12b8657f418c56fcb5ed0ce8039..dc2a822828a620580f0b0b62d377f18c0673bbe7 100644
 --- a/apps/desktop/scripts/desktop-edgeone.ts
 +++ b/apps/desktop/scripts/desktop-edgeone.ts
 @@ -21,6 +21,10 @@ export function resolveDesktopPurgeConfig(

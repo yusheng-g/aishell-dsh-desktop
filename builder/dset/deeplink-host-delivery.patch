@@ -235,10 +235,10 @@ index 0000000000000000000000000000000000000000..0b8fd173454102a6b40e7c0e43a0731b
 +  })
 +})
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index ca1f74b8a5a73982216bca36eda559b9c7b94914..2b3b06041d9cd2a1fefdcaf0fd6629f0a3817bfc 100644
+index caef69565fb96cfab41a680f03e3533a3e3dec58..47580663bed237fa23573fce2149ffc3b57180fd 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -120,7 +120,14 @@ export function createElectronBuilderConfig(
+@@ -126,7 +126,14 @@ export function createElectronBuilderConfig(
    const packaged = resolveDesktopBuildCommit(env)
    return {
      appId,
