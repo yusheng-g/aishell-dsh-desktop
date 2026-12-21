@@ -1,7 +1,7 @@
 # Work order — linux-arm64 AppImage lane
 
 > Audience: the engineer building the `linux-arm64` package on the arm64 machine.
-> Baseline: `aishell-dsh-desktop` branch `twb` at `e25c4d9b` (2026-12-21).
+> Baseline: `aishell-dsh-desktop` branch `twb` at `eddb7199` (2026-12-21).
 > Line numbers below refer to that commit; re-derive them if the tree has moved.
 
 ## 0. Goal
@@ -238,7 +238,7 @@ tag or upload anything.
 
 ```bash
 cd ~/project/aishell-dsh-desktop
-git fetch origin twb && git merge --ff-only origin/twb   # expect >= e25c4d9b
+git fetch origin twb && git merge --ff-only origin/twb   # expect >= eddb7199
 
 bash builder/release/release.sh check --target linux-arm64
 bash builder/release/release.sh build 0.0.10-test.arm64appimage.1 --target linux-arm64 --force
@@ -312,7 +312,10 @@ hashes) / UNVERIFIED (with reason) / FAILED — no silent skips.
 ## 8. Reference: the x64 lane changes this work mirrors
 
 The x64 AppImage transition landed in the commits from `32379787`
-through `e25c4d9b`; read those diffs for the exact shapes.
+through `eddb7199`; read those diffs for the exact shapes. The base
+patch chain at this baseline is 24 patches (including D27
+`atomic-write-lock-recovery`); any worktree edit re-cuts through
+`builder/dset/export.sh`.
 
 - Packaging lane: official `linux.target: ['AppImage']` adoption,
   pre-pack `extraResources` seal, `executableName: deepseek-harness`,
@@ -321,7 +324,9 @@ through `e25c4d9b`; read those diffs for the exact shapes.
   `~/.aishell-app/linux-unpacked`, normalize `squashfs-root/*`,
   atomic swap, layout-scoped kill anchors.
 - Upgrade migration: the tar-form companion
-  (`ai-shell-linux-x64.tar.gz` beside the image in the version dir,
-  never in the feed), the launcher's two chains migrated to download by
-  name + extract, the update scenario run in full in the battery.
+  (`ai-shell-linux-x64.tar.gz` beside the image in the version dir and
+  latest/, advertised by the feed as the linux-x64 url while it exists),
+  the launcher's two chains migrated to download by name, extract by the
+  staged file's suffix, and the update scenario run in full in the
+  battery.
 - `docs/spec/release-pipeline.md` carries the durable contracts.
