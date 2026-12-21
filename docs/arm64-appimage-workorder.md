@@ -44,9 +44,11 @@ Non-goals / boundaries:
 
 1. `docs/spec/base-upgrade-law.md` — especially the form-migration law
    (transport-form generation change: the executing bytes are the OLD
-   install's upgrade chain; the remedy is serving the old form's name
-   with an equivalent artifact — the tar-form companion — in the NEW
-   version directory; the feed keeps advertising only the new form).
+   install's upgrade chain and update module; the remedy is serving the
+   old form's name with an equivalent artifact — the tar-form companion —
+   in the version directory AND latest/, with the feed advertising the
+   companion as its url while it exists; the current launcher keys its
+   unpack on the staged file's suffix).
 2. `docs/spec/release-pipeline.md` — artifact names, the stand-in shape,
    the battery contract, the sealed-asar `--fast` refusal, the
    verifier-is-not-the-builder rule (a widened assertion needs the
@@ -97,7 +99,7 @@ Dist repo:
 | `builder/release/release.sh` | previous-version leg (:1400+) | x64 filenames (`ai-shell-linux-x64.*`) |
 | `builder/release/release.sh` | manual-mode print for arm64 (:980-997) | describes the tar-era flow |
 | `builder/release/audit-feeds.sh` | `FILES` (:35) and the name map (:58-59) | `linux-arm64` → `.tar.gz` |
-| `builder/verify/verify.sh` | update scenario (:2438-2479) | already arch- and form-generic (host `uname -m` → `UPD_TARGET`; artifact form read from the feed url; two-form companion lane). Check it end to end on arm64 |
+| `builder/verify/verify.sh` | update scenario (:2438-2485) | arch-aware (host `uname -m` → `UPD_TARGET`); distinguishes the product form (image vs tar, by the AppImage present in the stand-in) from the feed-advertised name. Check it end to end on arm64 |
 | `builder/update/*.mjs` | `aishell-update.mjs` target by host | already returns `linux-arm64`; the module reads the feed url — no form hardcode |
 
 ## 3. Required changes
@@ -148,9 +150,13 @@ Dist repo:
   `.sha256` from the staged unpacked dir beside the image (same tree,
   inner root `linux-unpacked/`), per the form-migration law: tar-era
   arm64 installs' upgrade chains hardcode `ai-shell-linux-arm64.tar.gz`
-  and `tar -xzf` it; the companion is the bridge, the feed never
-  advertises it, and it lives in the version directory only.
-- `writeFeed`: `linux-arm64` → `ai-shell-linux-arm64.AppImage`.
+  and `tar -xzf` it; the companion is the bridge. While it exists the
+  feed advertises it as the linux-arm64 url (the version dir and latest/
+  carry both forms; the `writeFeed` override block is already generic
+  over both Linux targets).
+- `writeFeed`: the base list maps `linux-arm64` to
+  `ai-shell-linux-arm64.AppImage`; the companion override then takes
+  over while the companion exists.
 - Update the header/comments that describe the arm64 `--dir` lane.
 
 ### 3.3 Launcher (`builder/launcher/aishell`)
@@ -252,9 +258,10 @@ hashes) / UNVERIFIED (with reason) / FAILED — no silent skips.
    explained).
 2. Full build on the arm machine produces in `builder/out/<V>/`:
    `ai-shell-linux-arm64.AppImage` + `.sha256`,
-   `ai-shell-linux-arm64.tar.gz` + `.sha256` (companion),
-   `update.json` with `targets["linux-arm64"].url ==
-   "ai-shell-linux-arm64.AppImage"` and the sha matching the sidecar.
+   `ai-shell-linux-arm64.tar.gz` + `.sha256` (companion), and
+   `update.json` whose `targets["linux-arm64"]` entry names the
+   companion tar while it exists (url + sha matching its sidecar); the
+   entry flips to the AppImage when a build stops emitting the companion.
 3. Byte audit of the built AppImage (independent of the builder's log):
    `--appimage-extract` shows `deepseek-harness` + `resources/`;
    `resources/aishell-version` == `<V>`; `resources/aishell-update`,
@@ -297,8 +304,8 @@ hashes) / UNVERIFIED (with reason) / FAILED — no silent skips.
   x64 previous-version picker looks for x64 filenames; extend it for
   arm64 names on the arm machine).
 - Whether a tar-era arm64 install base exists in the field (if yes the
-  companion tar is mandatory in the first AppImage-era arm64 version
-  dir, exactly like x64 0.0.10).
+  companion tar is mandatory in the arm64 version dir and latest/, with
+  the feed advertising it while it exists — exactly like x64).
 - The formal version number for the arm64 release and the upload —
   owner's decision, outside this work order.
 

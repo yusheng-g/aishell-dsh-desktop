@@ -1348,11 +1348,11 @@ cmd_battery() {
   # image root IS the old linux-unpacked content, plus the AppRun/.DirIcon
   # scaffolding — verify.sh boots the binary directly, exactly as the tar
   # lane did); arm64 stays a tar.gz. The update-scenario + upgrade legs
-  # run in FULL for both forms since the S5 migration: the launcher's
-  # upgrade chains speak the image form (x64) or the tar form (arm64),
-  # and the x64 stand-in carries the tar-form companion beside the image
-  # so the scenario's fake-old install path (which installs through the
-  # feed-advertised name) and the re-stamp machinery have their inputs.
+  # run in FULL for both forms: the launcher's upgrade chains speak the
+  # image form (x64) or the tar form (arm64), and the x64 stand-in carries
+  # the tar-form companion beside the image in BOTH dirs (the feed in the
+  # stand-in advertises the companion as its linux-x64 url, and the
+  # scenario re-stamps that tar for its fake-old seed).
   if [ "$TARGET" = "linux-x64" ]; then
     mkdir -p "$BATTERY_ROOT/unpacked/linux-unpacked"
     if ! (cd "$BATTERY_ROOT/unpacked/linux-unpacked" && "$out_dir/$tar_name" --appimage-extract >/dev/null 2>&1) \
@@ -1361,21 +1361,17 @@ cmd_battery() {
       return 1
     fi
     rmdir "$BATTERY_ROOT/unpacked/linux-unpacked/squashfs-root" 2>/dev/null || true
-    # Tar companion into the stand-in's version dirs (S5): the update
-    # scenario's old-version install rides the feed-advertised AppImage,
-    # but the scenario ALSO re-stamps a fake-old tar for its launcher-leg
-    # inputs; and a battery that serves only the image starves any
-    # old-chain-style consumer the scenario synthesizes. Present when the
-    # build produced one; absent (older builds) the scenario's AppImage
-    # legs still run and the tar-based re-stamp legs fall back to the
-    # image-derived tree the scenario extracts itself.
+    # Tar companion into the stand-in's version dirs: the feed advertises it
+    # while the tar-era install base exists, and the update scenario
+    # re-stamps it for its fake-old seed (a version dir that carries both
+    # forms mirrors what OBS serves).
     if [ -f "$out_dir/ai-shell-linux-x64.tar.gz" ]; then
       cp "$out_dir/ai-shell-linux-x64.tar.gz" "$BATTERY_ROOT/pkg/$V/ai-shell-linux-x64.tar.gz"
       cp "$out_dir/ai-shell-linux-x64.tar.gz.sha256" "$BATTERY_ROOT/pkg/$V/ai-shell-linux-x64.tar.gz.sha256"
       cp "$out_dir/ai-shell-linux-x64.tar.gz" "$BATTERY_ROOT/pkg/latest/ai-shell-linux-x64.tar.gz"
       cp "$out_dir/ai-shell-linux-x64.tar.gz.sha256" "$BATTERY_ROOT/pkg/latest/ai-shell-linux-x64.tar.gz.sha256"
     fi
-    echo "battery: AppImage lane — unpacked via --appimage-extract; update scenario + upgrade legs run in full (S5 migration landed)"
+    echo "battery: AppImage lane — unpacked via --appimage-extract; update scenario + upgrade legs run in full"
   else
     tar -xzf "$out_dir/$tar_name" -C "$BATTERY_ROOT/unpacked"
   fi

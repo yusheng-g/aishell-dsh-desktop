@@ -883,10 +883,16 @@ if [ "${1-}" = "upgrade" ]; then
     # one level by the normalization below); the tar root is
     # linux-unpacked/ directly, so the atomic form unpacks into .new/ and
     # moves the inner tree up — a bare tar -C would write INTO the live dir.
+    # The branch keys on the file actually in hand (TARBALL_PATH), not on
+    # the per-target ARTIFACT value: a staged file is named by the url in
+    # the feed (ready.json), and while the tar-form companion is what the
+    # feed advertises (so the update modules and chains of pre-AppImage
+    # installs can consume it), a staged tar lands on a target whose
+    # direct download name is the AppImage.
     rm -rf "$DIR/linux-unpacked.new"
     mkdir -p "$DIR/linux-unpacked.new"
     UNPACK_OK=0
-    case "$ARTIFACT" in
+    case "$TARBALL_PATH" in
       *.AppImage)
         if (cd "$DIR/linux-unpacked.new" && chmod +x "$TARBALL_PATH" && "$TARBALL_PATH" --appimage-extract >/dev/null 2>&1) \
            && mv "$DIR/linux-unpacked.new/squashfs-root/"* "$DIR/linux-unpacked.new/" 2>/dev/null; then
@@ -1055,14 +1061,17 @@ DEEPLINK_ENTRY
     fi
     ACTUAL="$(sha256sum "$TARBALL_PATH" | cut -d" " -f1)"
     [ -n "$EXPECTED" ] && [ "$ACTUAL" = "$EXPECTED" ] || { echo "checksum mismatch (expected ${EXPECTED:-none})" >&2; exit 1; }
-    # Atomic swap + per-target unpack primitive — the same law as the UI
-    # branch above (failure-invariant, .new-first, AppImage via its own
-    # runtime + squashfs-root normalization, tar via -xzf; kept in step
-    # with install.sh by hand; the verify battery is the drift detector).
+    # Atomic swap + unpack primitive keyed on the file in hand — the same
+    # law as the UI branch above (failure-invariant, .new-first, AppImage
+    # via its own runtime + squashfs-root normalization, tar via -xzf; kept
+    # in step with install.sh by hand; the verify battery is the drift
+    # detector). Keyed on TARBALL_PATH, not ARTIFACT: a staged file carries
+    # the name from the feed url, which can differ from the direct-download
+    # name of the target.
     rm -rf "$DIR/linux-unpacked.new"
     mkdir -p "$DIR/linux-unpacked.new"
     UNPACK_OK=0
-    case "$ARTIFACT" in
+    case "$TARBALL_PATH" in
       *.AppImage)
         if (cd "$DIR/linux-unpacked.new" && chmod +x "$TARBALL_PATH" && "$TARBALL_PATH" --appimage-extract >/dev/null 2>&1) \
            && mv "$DIR/linux-unpacked.new/squashfs-root/"* "$DIR/linux-unpacked.new/" 2>/dev/null; then

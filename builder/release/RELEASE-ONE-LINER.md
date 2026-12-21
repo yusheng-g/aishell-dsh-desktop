@@ -58,15 +58,14 @@ Green → stage + tag, automatically (no separate instruction needed):
 out=builder/out/<VERSION>
 hcloud obs cp "$out/ai-shell-linux-x64.AppImage" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.AppImage" -f -acl=public-read -threshold=419430400
 hcloud obs cp "$out/ai-shell-linux-x64.AppImage.sha256" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.AppImage.sha256" -f -acl=public-read
-# 1b) the tar-form companion (x64 only — the pre-AppImage upgrade-chain
-# bridge): the version dir serves BOTH forms. The feed still advertises
-# ONLY the AppImage (fresh installs and migrated chains pull the image);
-# the companion exists for installs whose own upgrade chains still
-# hardcode ai-shell-linux-x64.tar.gz — they curl the channel dir for it
-# and tar-unpack it, landing the new tree through their own upgrade path.
-# Not copied to latest/ (no consumer resolves that name against latest:
-# the chain's channel pin is the feed's VERSION, and latest-tracking
-# installs download from the version dir too).
+# 1b) the tar-form companion (x64 only — the pre-AppImage upgrade bridge):
+# the version dir serves BOTH forms. While the companion exists the
+# build's update.json advertises it as the linux-x64 url: a pre-AppImage
+# install's update module downloads the feed's url into staging and its
+# launch chain tar-unpacks that file; fresh installs (install.sh) and the
+# launcher's direct curl name the AppImage themselves. Upload the feed as
+# built (the companion entry); it flips back to the AppImage only when a
+# later build stops emitting the companion.
 hcloud obs cp "$out/ai-shell-linux-x64.tar.gz" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.tar.gz" -f -acl=public-read -threshold=419430400
 hcloud obs cp "$out/ai-shell-linux-x64.tar.gz.sha256" "obs://aishell/pkg/<VERSION>/ai-shell-linux-x64.tar.gz.sha256" -f -acl=public-read
 # update.json: MERGE, never blind-copy. If pkg/<VERSION>/ already carries a
@@ -90,9 +89,14 @@ IS the formal release, all three parts in one step:
 
 ```bash
 # a) this target's artifacts to latest/ (own-target law: never touch
-#    another platform's files)
+#    another platform's files). Both forms on the x64 lane while the
+#    companion exists — latest's feed url is self-relative, so the feed
+#    that advertises the companion resolves it against latest/.
 hcloud obs cp "$out/ai-shell-linux-x64.AppImage" "obs://aishell/pkg/latest/ai-shell-linux-x64.AppImage" -f -acl=public-read -threshold=419430400
 hcloud obs cp "$out/ai-shell-linux-x64.AppImage.sha256" "obs://aishell/pkg/latest/ai-shell-linux-x64.AppImage.sha256" -f -acl=public-read
+# companion tar (x64, while emitted; same condition as the version dir)
+hcloud obs cp "$out/ai-shell-linux-x64.tar.gz" "obs://aishell/pkg/latest/ai-shell-linux-x64.tar.gz" -f -acl=public-read -threshold=419430400
+hcloud obs cp "$out/ai-shell-linux-x64.tar.gz.sha256" "obs://aishell/pkg/latest/ai-shell-linux-x64.tar.gz.sha256" -f -acl=public-read
 # b) merge latest/update.json: pull the remote feed, swap THIS target's
 #    entry (sha from this build), keep every other platform's entry as-is,
 #    set version/channel to <VERSION>, update releasedAt, push back.

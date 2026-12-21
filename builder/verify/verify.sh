@@ -2443,21 +2443,16 @@ if [ -n "$UPDATE_DIR" ]; then
     aarch64) UPD_TARGET="linux-arm64" ;;
     *) echo "update scenario: unsupported host arch $(uname -m)" >&2; cleanup_standin; exit 1 ;;
   esac
-  # Per-target artifact form (S5 AppImage lane): the feed's url names the
-  # file the scenario installs/upgrades through. x64 advertises the
-  # AppImage; arm64 the tar.gz. The scenario's install path (install.sh)
-  # and the launcher's upgrade chain both consume whichever form the
-  # target ships. The fake-old clone + re-stamp machinery below works on
-  # the TAR form (tar re-stamp is deterministic and cheap); for the x64
-  # AppImage lane the stand-in carries the build's tar-form companion
-  # (same tree, tar-packed — the battery stages it beside the image), and
-  # the scenario re-stamps THAT: an AppImage cannot be re-stamped without
-  # re-sealing it, but the upgrade-under-test installs through the feed
-  # url (the AppImage) for its REAL hop while the fake-old SEED install
-  # uses the re-stamped tar — exactly the two-form reality of the
-  # migration era. The form is taken from the feed itself (url field),
-  # with the tar companion as the fallback when the image form has no
-  # companion staged.
+  # Per-target artifact forms: the PRODUCT form (what install.sh requests
+  # and unpacks — the AppImage for x64, tar.gz for arm64) and the
+  # FEED-ADVERTISED form (the url the update module downloads into
+  # staging). While the pre-AppImage install base exists they differ for
+  # x64: the feed advertises the tar-form companion, because a tar-era
+  # install's update module downloads the feed's url and its launch chain
+  # can only tar-unpack — a staged AppImage would fail there. The scenario
+  # re-stamps the TAR form (deterministic and cheap; an AppImage cannot be
+  # re-stamped without re-sealing it) and keys its per-form choices on the
+  # product form (UPD_IMAGE_LANE), not on the advertised name.
   UPD_FEED_URL="$(python3 -c "
 import json
 try:
@@ -2480,6 +2475,10 @@ except Exception:
       fi
       ;;
   esac
+  # Product form: an AppImage product exists in the stand-in for this
+  # target exactly when the target's install form is the image (x64).
+  UPD_IMAGE_LANE=0
+  [ -f "$UPDATE_DIR/pkg/latest/ai-shell-${UPD_TARGET}.AppImage" ] && UPD_IMAGE_LANE=1
 
   # Simulated install of the OLD artifact. Key constraint found the hard
   # way (first run): the OLD artifact must itself carry the A3 updater —
@@ -2542,18 +2541,11 @@ else:
   # aborts on mismatch. Treat feed/tarball sha divergence as NOT OK; the
   # re-stamp below rewrites both consistently.
   # The fake-old dir seed artifact: the tar-form file the re-stamp machinery
-  # can rewrite. When the advertised form is the tar itself, that is the
-  # name; when it is the AppImage (x64 lane), the seed tar is the companion
-  # (UPD_RESTAMPABLE) and the old dir ALSO stages the advertised image so
-  # name-keyed consumers (install.sh's per-target artifact name) find their
-  # form. The seed install below pins AISHELL_CHANNEL to the old dir, and
-  # install.sh requests the name its target form dictates — for x64 that is
-  # the AppImage name, which the old dir must therefore carry (bytes = the
-  # feed-advertised image, re-stamp not possible on it; the VERSION identity
-  # of the installed tree comes from aishell-version INSIDE the image, which
-  # the scenario cannot rewrite — so the x64 seed install asserts against
-  # the image's own stamped version and the version-flip legs below rely on
-  # the feed version for the NEW side, mirroring the two-form reality).
+  # can rewrite — the feed-advertised name when it is a tar (the x64
+  # migration era advertises the companion), else the build's companion tar.
+  # The old dir mirrors a real version dir: it carries the re-stamped tar
+  # AND (image product lane) the product AppImage, so name-keyed consumers
+  # (install.sh, the launcher's curl path) find their form.
   OLD_TARBALL="$OLD_DIR/$UPD_RESTAMPABLE"
   OLD_STAMP_OK=0
   if [ -f "$OLD_TARBALL" ] && [ "$UPD_TARBALL" = "$UPD_RESTAMPABLE" ]; then
@@ -2569,10 +2561,11 @@ else:
       cp "$UPDATE_DIR/pkg/$FEED_VERSION/$f" "$OLD_DIR/$f" 2>/dev/null \
         || cp "$UPDATE_DIR/pkg/latest/$f" "$OLD_DIR/$f"
     done
-    # Two-form old dir (x64 AppImage lane): stage the advertised image too —
-    # the pinned seed install requests it by name.
-    if [ "$UPD_TARBALL" != "$UPD_RESTAMPABLE" ]; then
-      for f in "$UPD_TARBALL" "$UPD_TARBALL.sha256"; do
+    # Image product lane: the old dir carries the product AppImage too (the
+    # launcher's direct curl and install.sh name it, never the feed).
+    if [ "$UPD_IMAGE_LANE" = 1 ]; then
+      for f in "ai-shell-${UPD_TARGET}.AppImage" "ai-shell-${UPD_TARGET}.AppImage.sha256"; do
+        [ -f "$OLD_DIR/$f" ] && continue
         cp "$UPDATE_DIR/pkg/$FEED_VERSION/$f" "$OLD_DIR/$f" 2>/dev/null \
           || cp "$UPDATE_DIR/pkg/latest/$f" "$OLD_DIR/$f"
       done
@@ -2653,15 +2646,15 @@ json.dump(feed, open(feed_path, "w"))
 FEEDFIX
     rm -rf "$STAGE"
   fi
-  # Seed an OLD install into $1 (the leg HOME), era-correct: the single-
-  # form lane drives install.sh against the stand-in (it exercises the
-  # installer itself); the two-form lane unpacks the re-stamped companion
+  # Seed an OLD install into $1 (the leg HOME), era-correct: the tar-product
+  # lane (arm64) drives install.sh against the stand-in (it exercises the
+  # installer itself); the image-product lane (x64) unpacks the re-stamped
   # tar directly — the true disk shape of a tar-era install, whose internal
-  # stamp is OLD_CHANNEL (install.sh of THIS era would request the
-  # advertised AppImage from the old dir and land a NEW-stamp identity,
-  # making every upgrade leg below vacuously "up to date").
+  # stamp is OLD_CHANNEL (install.sh installs the AppImage, whose internal
+  # stamp is the current build's, making every upgrade leg below vacuously
+  # "up to date").
   seed_old_install() {
-    if [ "$UPD_TARBALL" != "$UPD_RESTAMPABLE" ]; then
+    if [ "$UPD_IMAGE_LANE" = 1 ]; then
       mkdir -p "$1/.aishell-app"
       tar -xzf "$OLD_DIR/$UPD_RESTAMPABLE" -C "$1/.aishell-app"
       printf '%s\n' "$OLD_CHANNEL" > "$1/.aishell-app/.release-channel"
@@ -2689,9 +2682,9 @@ FEEDFIX
   # a real GUI app on this machine every run (post-install start block).
   seed_old_install "$UPDATE_HOME"
   INSTALLED_APP="$UPDATE_HOME/.aishell-app/linux-unpacked"
-  # Expected seed identity: OLD_CHANNEL in both lanes — the single-form
-  # lane re-stamps its tar and install.sh installs it; the two-form lane
-  # seeds the re-stamped companion tar directly (the tar-era install shape).
+  # Expected seed identity: OLD_CHANNEL in both lanes — the tar-product
+  # lane re-stamps its tar and install.sh installs it; the image-product
+  # lane seeds the re-stamped tar directly (the tar-era install shape).
   SEED_VERSION=""
   if [ -x "$INSTALLED_APP/deepseek-harness" ]; then
     SEED_VERSION="$(cat "$INSTALLED_APP/resources/aishell-version" 2>/dev/null)"
@@ -3223,18 +3216,19 @@ echo "fake-image: simulated mid-extract failure" >&2
 exit 1
 FAKE_IMG
       chmod +x "$ATOM_HOME/fakebin/tar" "$ATOM_HOME/fakebin/appimage-fail"
-      # Two-form lane: the chain runs "$TARBALL_PATH" --appimage-extract
-      # with TARBALL_PATH = the staged/downloaded image in STAGING_DIR —
-      # hijack the STAGED file itself into the failing shim (the sha gate
-      # passes because ready.json was rewritten below to the shim bytes
-      # digest). The single-form lane keeps the fake tar.
-      if [ "$UPD_TARBALL" != "$UPD_RESTAMPABLE" ]; then
-        STG_FAIL_DIR="$ATOM_HOME/.aishell-app/.aishell-update/download"
-        STG_FAIL_FILE="$STG_FAIL_DIR/$(basename "$OLD_DIR/$UPD_TARBALL" 2>/dev/null || echo ai-shell-linux-x64.AppImage)"
-        [ -f "$STG_FAIL_FILE" ] && cp "$ATOM_HOME/fakebin/appimage-fail" "$STG_FAIL_FILE"
-        FAIL_SUM="$(sha256sum "$STG_FAIL_FILE" 2>/dev/null | cut -d' ' -f1)"
-        [ -n "$FAIL_SUM" ] && sed -i "s/\"sha256\":\"[a-f0-9]*\"/\"sha256\":\"$FAIL_SUM\"/" "$STG_FAIL_DIR/ready.json" 2>/dev/null || true
-      fi
+      # Injection per the STAGED file's form (the feed-advertised name): an
+      # AppImage staged file is hijacked into the failing shim (the sha gate
+      # passes because ready.json is rewritten below to the shim bytes
+      # digest); a staged tar keeps the PATH-shimmed fake tar.
+      case "$UPD_TARBALL" in
+        *.AppImage)
+          STG_FAIL_DIR="$ATOM_HOME/.aishell-app/.aishell-update/download"
+          STG_FAIL_FILE="$STG_FAIL_DIR/$UPD_TARBALL"
+          [ -f "$STG_FAIL_FILE" ] && cp "$ATOM_HOME/fakebin/appimage-fail" "$STG_FAIL_FILE"
+          FAIL_SUM="$(sha256sum "$STG_FAIL_FILE" 2>/dev/null | cut -d' ' -f1)"
+          [ -n "$FAIL_SUM" ] && sed -i "s/\"sha256\":\"[a-f0-9]*\"/\"sha256\":\"$FAIL_SUM\"/" "$STG_FAIL_DIR/ready.json" 2>/dev/null || true
+          ;;
+      esac
       ATOM_UPG_RC=0
       env -u ELECTRON_RUN_AS_NODE -u DISPLAY -u WAYLAND_DISPLAY HOME="$ATOM_HOME" \
         PATH="$ATOM_HOME/fakebin:$PATH" \

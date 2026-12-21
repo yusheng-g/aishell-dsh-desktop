@@ -895,19 +895,20 @@ function renameArtifact(args, appDir) {
     const sizeMb = (statSync(imagePathOut).size / 1024 / 1024).toFixed(1)
     record(`  artifact: ${imagePathOut} (${sizeMb} MB; chain source name: ${sourceName})`)
     record(`  sha256: ${sha}`)
-    // Tar companion for the pre-AppImage upgrade chains (S5 migration): the
-    // launcher upgrade chains shipped in every tar-era install HARDCODE the
+    // Tar companion for the pre-AppImage upgrade chains: the launcher
+    // upgrade chains shipped in every tar-era install HARDCODE the
     // ai-shell-linux-x64.tar.gz name — they curl the channel dir for it and
-    // tar -xzf it. Serving only the AppImage would 404 every still-tar-era
+    // tar -xzf it — and the tar-era in-app update module downloads the
+    // feed's url into staging for that same chain to unpack. Serving only
+    // the AppImage would 404 or unstageably freeze every still-tar-era
     // upgrade (the executing bytes are the OLD install's, unfixable in
     // place). The companion is the same tree the AppImage transports, packed
     // as a tar.gz with the linux-unpacked/ inner root the old chains unpack
     // — the bridge that lets those installs migrate through their own
-    // `aishell upgrade` in one hop. The feed never advertises it (fresh
-    // installs and the migrated chains both pull the AppImage), so it is
-    // absent from update.json; later version dirs stop needing it once the
-    // tar-era base has upgraded past it. Built from the STAGED unpacked dir
-    // beside the image, byte-equivalent to the sealed tree.
+    // `aishell upgrade` in one hop. While it exists writeFeed advertises it
+    // as the linux-x64 feed url; writeFeed falls back to the AppImage when
+    // no companion is emitted. Built from the STAGED unpacked dir beside the
+    // image, byte-equivalent to the sealed tree.
     const stagedDir = join(dirname(imagePath), 'linux-unpacked')
     if (existsSync(stagedDir)) {
       const companionName = 'ai-shell-linux-x64.tar.gz'
@@ -917,7 +918,7 @@ function renameArtifact(args, appDir) {
       const cSha = createHash('sha256').update(readFileSync(tarPathOut)).digest('hex')
       writeFileSync(`${tarPathOut}.sha256`, `${cSha}  ${companionName}\n`)
       const cMb = (statSync(tarPathOut).size / 1024 / 1024).toFixed(1)
-      record(`  companion: ${tarPathOut} (${cMb} MB, tar-form twin for pre-AppImage upgrade chains; not in the feed)`)
+      record(`  companion: ${tarPathOut} (${cMb} MB, tar-form twin for pre-AppImage upgrade chains; advertised by the feed while present)`)
     } else {
       record('  companion: no staged linux-unpacked beside the image — companion skipped (old-chain migration unavailable for this build)')
     }
@@ -1069,6 +1070,30 @@ function writeFeed(args) {
     }
   }
   if (Object.keys(targets).length === 0) throw new Error('feed: no artifact sidecars found — nothing to publish')
+  // Feed-advertised form on an AppImage-product lane while its tar-form
+  // companion exists: the companion, not the AppImage. The in-app update
+  // button downloads the feed's url into staging and the install's own
+  // launch chain unpacks that file — a tar-era chain can only tar-unpack,
+  // so a feed pointing at the AppImage stages a file that chain cannot
+  // open. Advertising the companion makes every consumer of the url work:
+  // old chains tar-unpack it, the current launcher keys its unpack on the
+  // staged file's suffix, fresh installs (install.sh) and the launcher's
+  // direct curl name the AppImage themselves and never read this url. A
+  // build without the companion (once the tar-era base has upgraded past
+  // the bridge) advertises the AppImage again. The arm64 entry is the
+  // same rule for when that lane emits its AppImage plus companion.
+  for (const [target, companion] of [
+    ['linux-x64', 'ai-shell-linux-x64.tar.gz'],
+    ['linux-arm64', 'ai-shell-linux-arm64.tar.gz'],
+  ]) {
+    if (targets[target] === undefined || targets[target].url === companion) continue
+    const companionSidecar = join(versionDir, `${companion}.sha256`)
+    if (existsSync(companionSidecar)) {
+      const digest = readFileSync(companionSidecar, 'utf8').trim().split(/\s+/)[0]
+      if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error(`feed: companion sidecar for ${target} is not a sha256 digest`)
+      targets[target] = { url: companion, sha256: digest }
+    }
+  }
   // Release changelog (2026-10-22): optional per-version source file; the
   // file is the authority and is re-read EVERY run (a re-run after editing
   // the file wins over a prior embedded copy — deliberately NOT merge-

@@ -68,17 +68,25 @@ release law; changing one is a release decision, not a refactor):
   pre-AppImage install's upgrade chain consumes by its hardcoded name
   (2026-12-18): old chains curl `<bucket>/<feed-version>/ai-shell-linux-x64.tar.gz`
   and `tar -xzf` it, so the first AppImage-era version dir serves both
-  forms; the feed advertises only the image, latest/ carries no
-  companion, and later version dirs can drop it once the tar-era base
-  has upgraded past the bridge.
+  forms. While the companion exists, the linux-x64 feed advertises the
+  companion as its url (2026-12-21): a pre-AppImage install's update
+  module downloads the feed's url into staging and its launch chain
+  `tar -xzf`s that file, so an image-advertised feed stages a file the
+  old chain cannot open. The current launcher keys its unpack on the
+  staged file's suffix (tar or AppImage), while install.sh and the
+  launcher's direct curl name the AppImage themselves and never read the
+  feed url. The companion therefore rides latest/ as well as the version
+  dir (latest's feed url is self-relative), and later builds can drop it
+  once the tar-era base has upgraded past the bridge (the feed flips to
+  the AppImage when no companion is emitted).
 - Stand-in shape (battery): `<root>/pkg/<V>/` + `<root>/pkg/latest/`
-  each carrying artifact + sidecar + update.json — exactly what verify.sh's
-  `--update` validates (`<root>/pkg/latest/update.json`). The AppImage
-  battery extracts the image into the unpacked dir and runs the FULL
-  update scenario with the companion staged in the stand-in
-  (2026-12-18: the upgrade chains speak the image form; the scenario's
-  seed installs unpack the re-stamped companion tar, the upgrade legs
-  pull the feed-advertised image).
+  each carrying artifact + sidecar + update.json (+ the companion tar +
+  sidecar on the linux-x64 lane) — exactly what verify.sh's `--update`
+  validates (`<root>/pkg/latest/update.json`). The AppImage battery
+  extracts the image into the unpacked dir and runs the FULL update
+  scenario (the scenario's seed unpacks the re-stamped companion tar; the
+  upgrade legs pull the AppImage by the launcher's own name while the
+  feed url names the companion).
 - tarball inner dir is ALWAYS `linux-unpacked/` (cli.mjs renameArtifact
   normalizes arm64's `linux-arm64-unpacked` — install.sh contract).
 - `--fast` = `--resume-post` = operator's ASSERTION that asar-compiled
