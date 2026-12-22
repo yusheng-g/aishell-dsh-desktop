@@ -38,3 +38,4 @@ compaction-small-window-headroom	all	packages/compaction/compaction-basic/src/co
 brand-afterpack-swap	all	apps/desktop/scripts/electron-builder-config.mjs	brand-afterpack-swap): the official base's own
 quit-confirmation-owner-check	all	apps/desktop/src/quit-confirmation.ts	ownerLive?: () => boolean
 triage-log-anchors	all	apps/desktop/src/quit-confirmation.ts	quit confirmation dialog opened, waiting on the user
+atomic-write-lock-recovery	all	packages/util/atomic-write/src/index.ts	LOCK_RECORD_GRACE_MS
