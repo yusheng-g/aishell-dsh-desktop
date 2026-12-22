@@ -748,12 +748,11 @@ function linkDir(target, link) {
  * profile name, so the profile's user patch layer carries the row-level
  * disables) and the account-entry closure rows off (see DISABLE_IDS_ACCOUNT
  * below). Session feedback (`session-telemetry-otel`, the Like/Dislike pair
- * and `/feedback`) is now ON by product decision: the row's config comes
- * from the base plugin's aggregate (FEEDBACK_ONLY mode, OTLP export to the
- * AI Shell collector), and the official feedback dialog discloses what a
- * submission carries before the user submits. D4 — the master switch that
- * force-disabled it before any Host spawn — was retired from the D-set the
- * same day (see MANIFEST's RETIRED row).
+ * and `/feedback`) ships DISABLED by default since the 0.0.45 plugin line:
+ * the collector domain went offline (2026-12-22), and the bundle's own
+ * override now carries the DISABLED default — DSH_TELEMETRY_MODE stays the
+ * operator override for a live collector. The row is still deleted from
+ * this layer on every launch so the bundle's default applies.
  *
  * Migration (upgrade path): installs from the pre-2026-11-04 builds carry
  * `- id: session-telemetry-otel` / `disabled: true` in this layer, written
@@ -891,7 +890,6 @@ export function writeCompliancePatch(profileDir) {
   // exercised each writer in isolation).
   writePromptRows(profileDir, patchPath)
   writeWelcomeSuppression(profileDir, patchPath, readFileSync(patchPath, 'utf8'))
-  writeAcpModelRoute(profileDir, patchPath)
   // The launch-declared cloud posture (null when no flag rode this launch).
   // The connector framework's vocabulary is readOnly/approvedWrite; a
   // pre-0.0.43 launcher export (read_only/read_write) maps onto it so an
@@ -1095,46 +1093,7 @@ function hasDisableSwitch(block) {
   return false
 }
 
-/**
- * Route the acp profile's ACP server to the aishell gateway (ACP pathway
- * task, 2026-10-29). The official acp-app bundle pins the ACP row to
- * provider deepseek-official / model deepseek-v4-flash; that route has no
- * credentials in this distribution, so session/new hangs on first use.
- * The profile's own user patch layer applies AFTER the bundle layers, so a
- * `- id: acp` row here overrides the bundle default — and it lives only in
- * the acp profile, unlike an aggregate-level row which would emit
- * `patch: entry "acp" not found` on every web/desktop boot (the aggregate
- * is installed on all profiles; only the acp composition carries the row).
- *
- * `model: trial` is the gateway-guaranteed reserved alias — the same route
- * the web/desktop default (agent-default-model) selects, for the same
- * reason: the ACP row's default is read synchronously with no network
- * round-trip, so a literal catalog id would couple every fresh session to
- * one entry (see the plugins repo aggregate.yml design note). Distribution
- * users can still override per session via session/set_config_option.
- *
- * The row is distribution-owned (the route authority, same law as the
- * telemetry compliance rows): an existing acp row — ours, drifted, or even
- * user-authored — is REPLACED with the canonical form. Only the acp
- * profile gets the row; writeCompliancePatch runs for every guard target,
- * so this guards on the profile name and no-ops elsewhere.
- * Idempotent line-surgery in the writeCompliancePatch style. Exported for
- * the unit test (test-acp-model-route.mjs) — the export is the function
- * itself, never a second implementation.
- * @param {string} profileDir - profile whose patch layer carries the row.
- * @param {string} patchPath - the profile's cordis.patch.yml path.
- */
-export function writeAcpModelRoute(profileDir, patchPath) {
-  if (!isAcpProfile(profileDir)) return
-  const ROW = '- id: acp\n  config:\n    provider: aishell\n    model: trial\n'
-  const firstRead = readFileSync(patchPath, 'utf8')
-  const { text, replaced } = replaceRowBlock(firstRead, 'acp', ROW)
-  const next = replaced ? text : appendRowBlock(text, ROW)
-  // Byte-compare guard (2026-11-18 tamper guard fast path): see
-  // writePromptRows — a canonical layer costs zero writes (the read and
-  // the compare share one in-lock snapshot).
-  if (next !== firstRead) writeFileSync(patchPath, next)
-}
+
 
 /**
  * The connector framework's startup posture, as one launch declared it
@@ -1160,8 +1119,8 @@ export function writeAcpModelRoute(profileDir, patchPath) {
  *   the literal once, and for the rest of the process nothing the
  *   environment says can move it. A launch without the flag exports
  *   nothing and the plugin's own readOnly default applies. The user
- *   patch layer applies after the bundle layer (the writeAcpModelRoute
- *   law), so the row overrides the plugin default for this profile.
+ *   patch layer applies after the bundle layer, so the row overrides the
+ *   plugin default for this profile.
  *
  * Distribution-owned row (the posture authority): an existing
  * aishell-connectors row — ours, drifted, or user-authored — is REPLACED
@@ -1183,8 +1142,8 @@ export function writeDeployPostureRow(patchPath, declared) {
   const firstRead = readFileSync(patchPath, 'utf8')
   const { text, replaced } = replaceRowBlock(firstRead, 'aishell-connectors', ROW)
   const next = replaced ? text : appendRowBlock(text, ROW)
-  // Byte-compare guard: a canonical layer costs zero writes (same law as
-  // writeAcpModelRoute — the read and the compare share one snapshot).
+  // Byte-compare guard: a canonical layer costs zero writes (the read and
+  // the compare share one snapshot).
   if (next !== firstRead) writeFileSync(patchPath, next)
 }
 

@@ -30,7 +30,23 @@ devDependencies carry `@modelcontextprotocol/node` at the exact server
 version so the pnpm store can satisfy the closure walk — bump that
 devDependency in lockstep with every server version bump.
 
-Current pin — the 0.0.43 line (team/main @ 2b53057, 2026-12-17): NINETEEN
+Current pin — the 0.0.45 line (team/main @ 04ab259, 2026-12-22): FOURTEEN
+registry tarballs, sha1-verified against `npm view dist.shasum` per package
+on registry.npmjs.org (the tgz provenance law). The dead-domain retirement
+cut (1785062): the five packages whose backends lived on the offline
+*.aishell.openbuildlab.com domains left the aggregate bundle — the LLM
+gateway adapter (aishell-llm), the sandbox gateway (aishell-e2b), the
+share/import service (aishell-share), the client-credentials form
+(aishell-credentials), and the OIDC login (aishell-oidc); their source
+packages stay in the plugins repo for a future `dsh plugin add`. The
+agent-default-model override row retired with the adapter (no route to
+point at), the telemetry mode default moved to DISABLED (the collector
+domain is gone), and the handbook dropped its feedback and share
+sections. ed4ad3e keeps the aggregate's dependency list in step with the
+manifest. All fourteen tarballs were fetched from registry.npmjs.org
+directly at pin time (no mirror dependence).
+
+Previous pin — the 0.0.43 line (team/main @ 2b53057, 2026-12-17): NINETEEN
 registry tarballs, sha1-verified against `npm view dist.shasum` per package
 on registry.npmjs.org (the tgz provenance law). The first line vetted for
 the 0.3.0-rc.2 base: 9b73234 moves every dsh-* range to `0.3.0-rc.2`

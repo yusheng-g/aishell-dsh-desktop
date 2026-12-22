@@ -353,10 +353,10 @@ else
 fi
 
 if [ -d "$PROFILE/node_modules/@huaweidevtools" ] \
-  && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 17 ]; then
-  ok "preinstall: nineteen plugin packages present (18 plugins + the aggregate base)"
+  && [ "$(ls "$PROFILE/node_modules/@huaweidevtools" | wc -l)" -ge 13 ]; then
+  ok "preinstall: fourteen plugin packages present (13 plugins + the aggregate base)"
 else
-  bad "preinstall: plugin packages missing under $PROFILE (expected 19: base/brand/client-credentials/connectors/credentials-store/deeplink/e2b/handbook/huaweicloud/kubernetes/llm/mysql/oidc/qr/recents/redis/share/ssh/audit)"
+  bad "preinstall: plugin packages missing under $PROFILE (expected 14: base/brand/connectors/credentials-store/deeplink/handbook/huaweicloud/kubernetes/mysql/qr/recents/redis/ssh/audit)"
 fi
 
 # The MCP server is gone from the 0.0.12 plugin line (in-process cloud tools
@@ -510,7 +510,7 @@ else
     if grep -q 'DSH_TELEMETRY_DISABLED' "$STAGE/lib/main.js" 2>/dev/null; then
       bad "compliance: DSH_TELEMETRY_DISABLED master switch still in lib/main.js (retired-patch residue kills session-feedback upload)"
     else
-      ok "compliance: no telemetry master switch in lib/main.js (session feedback can upload)"
+      ok "compliance: no telemetry master switch in lib/main.js (DSH_TELEMETRY_MODE stays the operator override)"
     fi
     # CLI surface (web CLI branding task, 2026-10-20): the dsh-tree CLI files
     # must carry zero dsh-brand strings — the exact same markers the surgery
@@ -598,7 +598,7 @@ else
   rm -rf "$STAGE"
 fi
 
-# ---- 4 compliance: product telemetry off; session feedback on ----
+# ---- 4 compliance: product telemetry off; session telemetry default DISABLED ----
 PATCH="$PROFILE/cordis.patch.yml"
 for row in desktop-product-telemetry product-analytics; do
   if grep -q "id: $row" "$PATCH" 2>/dev/null && grep -A1 "id: $row" "$PATCH" | grep -q 'disabled: true'; then
@@ -607,15 +607,16 @@ for row in desktop-product-telemetry product-analytics; do
     bad "compliance: $row not disabled (see $PATCH)"
   fi
 done
-# Session feedback (the Like/Dislike pair and /feedback) ships ON since
-# 2026-11-04 (D4 retired): the layer must NOT carry a session-telemetry-otel
-# disable row — the preinstall migration deletes it from upgraded installs,
-# and the row's config comes from the base plugin's bundle default
-# (FEEDBACK_ONLY, the AI Shell collector).
+# Session feedback ships DISABLED since the 0.0.45 plugin line (the
+# collector domain went offline 2026-12-22): the layer must NOT carry a
+# session-telemetry-otel disable row (the preinstall migration deletes it
+# from upgraded installs), and the mode default now comes from the
+# bundle's DISABLED override — DSH_TELEMETRY_MODE still overrides for an
+# operator with a live collector.
 if grep -A1 'id: session-telemetry-otel' "$PATCH" 2>/dev/null | grep -q 'disabled: true'; then
-  bad "compliance: session-telemetry-otel disabled (session feedback must ship ON — preinstall writeCompliancePatch migration)"
+  bad "compliance: session-telemetry-otel disabled row present (the migration should have deleted it — see $PATCH)"
 else
-  ok "compliance: session feedback on (no session-telemetry-otel disable row)"
+  ok "compliance: no session-telemetry-otel disable row (mode default DISABLED rides the bundle)"
 fi
 
 # ---- 4b prompt productization: identity off, dev-context off, brand once ----
@@ -1256,23 +1257,15 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   else
     bad "acp: profile seed incomplete (bundles: $ACP_BUNDLES, stamp: $( [ -f "$ACP_PROFILE/.aishell-preinstall-stamp" ] && echo yes || echo no))"
   fi
-  if grep -q -- '- id: acp' "$ACP_PROFILE/cordis.patch.yml" \
-    && grep -A3 -- '- id: acp' "$ACP_PROFILE/cordis.patch.yml" | grep -q 'provider: aishell'; then
-    ok "acp: model-route row present (provider aishell)"
+  # (2026-12-22) The acp model-route row retired with the gateway adapter
+  # (the plugin line dropped the provider): the patch layer must carry NO
+  # acp row, and a web boot must stay free of the acp-row noise either way.
+  if grep -q -- '- id: acp' "$ACP_PROFILE/cordis.patch.yml" 2>/dev/null; then
+    bad "acp: retired model-route row still in the patch layer (see $ACP_PROFILE/cordis.patch.yml)"
   else
-    bad "acp: model-route row missing from patch layer"
+    ok "acp: no model-route row in the patch layer (route retired)"
   fi
   ACP_DUMP="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" --profile acp --dump-config 2>&1 || true)"
-  # awk window: from the exact `- id: acp` row to the next top-level row —
-  # provider/model sit inside that block (grep -A4 windows drift when the
-  # inject list length changes between base versions).
-  ACP_ROUTE_BLOCK="$(printf '%s' "$ACP_DUMP" | awk '/^- id: acp$/{f=1} f&&/^- id:/&&!/^- id: acp$/{exit} f' )"
-  if printf '%s' "$ACP_ROUTE_BLOCK" | grep -q 'provider: aishell' \
-    && printf '%s' "$ACP_ROUTE_BLOCK" | grep -q 'model: trial'; then
-    ok "acp: composed config routes to aishell/trial (override landed)"
-  else
-    bad "acp: composed config still on the official default (route block: $(printf '%s' "$ACP_ROUTE_BLOCK" | tr '\n' ' ' | cut -c1-160))"
-  fi
   WEB_DUMP="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" --profile web --dump-config 2>&1 || true)"
   if printf '%s' "$WEB_DUMP" | grep -q 'entry "acp" not found'; then
     bad "acp: web profile gained an acp-row warning (noise law broken)"
@@ -1292,14 +1285,12 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
 
   # V-sdk (sdk guard dispatch, 2026-10-30): the launcher help advertises
   # `aishell --profile sdk`, so the guard must seed the sdk profile with
-  # the official sdk template + the Huawei Cloud plugin set (not the bare
-  # official auto-seed), and the composed config must route the default
-  # model to the aishell gateway via the aggregate's agent-default-model
-  # row. Both invocation shapes (subcommand + --profile form) dispatch;
-  # the dump-config shape below covers the flag form, the skip leg the
-  # sugar form. The sdk profile has no `id: acp`-style own model row, so
-  # unlike acp there is no dedicated route row to assert — the aggregate
-  # row IS the route.
+  # the official sdk template + the plugin set (not the bare official
+  # auto-seed). The aggregate's agent-default-model row retired with the
+  # gateway provider (0.0.45), so the composed config must carry NO
+  # aishell default route. Both invocation shapes (subcommand + --profile
+  # form) dispatch; the dump-config shape below covers the flag form,
+  # the skip leg the sugar form.
   SDK_BUNDLES="$(python3 -c "
 import json
 m = json.load(open('$HOME_DIR/.aishell/profiles/sdk/package.json'))
@@ -1325,9 +1316,9 @@ print(' '.join(m.get('dsh',{}).get('profile',{}).get('bundles',[])))
   SDK_DUMP="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 120 "$FAKE_PATH/aishell" --profile sdk --dump-config 2>&1 || true)"
   SDK_ROUTE_BLOCK="$(printf '%s' "$SDK_DUMP" | awk '/^- id: agent-default-model$/{f=1} f&&/^- id:/&&!/^- id: agent-default-model$/{exit} f')"
   if printf '%s' "$SDK_ROUTE_BLOCK" | grep -q 'provider: aishell'; then
-    ok "sdk: composed config routes the default model to aishell"
+    bad "sdk: composed config still routes the default model to the retired provider (route block: $(printf '%s' "$SDK_ROUTE_BLOCK" | tr '\n' ' ' | cut -c1-140))"
   else
-    bad "sdk: default-model route still on the official default (route block: $(printf '%s' "$SDK_ROUTE_BLOCK" | tr '\n' ' ' | cut -c1-140))"
+    ok "sdk: composed config carries no aishell default route (route retired)"
   fi
   SDK_GUARD_AGAIN="$(env -u ELECTRON_RUN_AS_NODE DSH_UPDATE_CHECK_OFF=1 HOME="$HOME_DIR" timeout 150 "$FAKE_PATH/aishell" sdk < /dev/null 2>&1 || true)"
   if printf '%s' "$SDK_GUARD_AGAIN" | grep -q 'set intact, skipping'; then
