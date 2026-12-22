@@ -46,6 +46,7 @@ for (const [i, r] of brandRules.entries()) {
   if ((r.hard === true) === (r.soft === true)) shapeBad.push(`rule ${i}: exactly one of hard/soft required`)
   if (typeof r.path !== 'string' && typeof r.glob !== 'string') shapeBad.push(`rule ${i}: no path/glob`)
   if (typeof r.path === 'string' && !r.path.startsWith('dsh/node_modules/@deepseek-ai/')) shapeBad.push(`rule ${i}: path outside the dsh tree: ${r.path}`)
+  if (r.platforms !== undefined && (!Array.isArray(r.platforms) || r.platforms.length === 0 || !r.platforms.every(p => typeof p === 'string' && p.length > 0))) shapeBad.push(`rule ${i}: platforms must be a non-empty string array`)
 }
 check(`all ${brandRules.length} rules well-formed`, shapeBad.length === 0, shapeBad.slice(0, 3).join('; '))
 let insertBad = []
@@ -55,6 +56,9 @@ for (const [i, ins] of brandInserts.entries()) {
   if (typeof ins.glob !== 'string' && typeof ins.path !== 'string') insertBad.push(`insert ${i}: no path/glob`)
 }
 check(`all ${brandInserts.length} inserts well-formed`, insertBad.length === 0, insertBad.slice(0, 3).join('; '))
+
+const cuaWindows = brandRules.find(r => typeof r.path === 'string' && r.path.includes('@deepseek-ai/dsh-cua-windows/'))
+check('the cua-windows rule declares its package platforms (win32, linux)', cuaWindows !== undefined && JSON.stringify(cuaWindows.platforms) === JSON.stringify(['win32', 'linux']))
 
 // The {{dist}} stamp rules: the brand gate pins BOTH stamped files (dsh-acp
 // agentInfo, dsh-llm attribution) to the running --dist; a third rule

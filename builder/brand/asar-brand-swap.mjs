@@ -550,8 +550,11 @@ export const brandRules = [
   // client_name the MCP server reports — both user/peer-visible.
   { path: 'dsh/node_modules/@deepseek-ai/dsh-mcp-account/lib/index.js', find: 'running DSH', replace: 'running AI Shell', expect: 1, hard: true },
   { path: 'dsh/node_modules/@deepseek-ai/dsh-mcp-client/lib/index.js', find: 'client_name: "DeepSeek Harness"', replace: 'client_name: "AI Shell"', expect: 1, hard: true },
-  // cua-windows: the helper's log filename lands on the user's disk.
-  { path: 'dsh/node_modules/@deepseek-ai/dsh-cua-windows/lib/index.js', find: 'dsh-cua-windows.log', replace: 'aishell-cua-windows.log', expect: 3, hard: true },
+  // cua-windows: the helper's log filename lands on the user's disk. The
+  // package declares os [win32, linux], so its files are absent from the
+  // darwin app.asar; platforms marks the rule as package-conditional so the
+  // swap skips it where the package does not ship.
+  { path: 'dsh/node_modules/@deepseek-ai/dsh-cua-windows/lib/index.js', find: 'dsh-cua-windows.log', replace: 'aishell-cua-windows.log', expect: 3, hard: true, platforms: ['win32', 'linux'] },
   // rc.3 new surface: the plugin market's update-eligibility describe
   // text names the running product (typert schema description — shown
   // in agent tool listings). The bundle compiles it into both typert
@@ -644,6 +647,18 @@ export function runAsarBrandSwap({ asarPath, asarLibDir, dist, record }) {
   const base = 8 + headerSize
   const buf = readFileSync(asarPath)
   const headerObj = filesystem.header // live parsed header: { files: {...} }
+  // Membership check against the parsed header: @electron/asar's getFile
+  // throws on an absent path, so rules whose package ships on a subset of
+  // platforms need this non-throwing lookup to distinguish "absent here" from
+  // "present but drifted".
+  const hasAsarFile = relPath => {
+    let node = headerObj
+    for (const part of relPath.split('/')) {
+      node = node.files?.[part]
+      if (node === undefined) return false
+    }
+    return node.files === undefined && !node.unpacked
+  }
 
   // Planned patches, spliced in later at their original offsets.
   const patches = []
@@ -723,6 +738,10 @@ export function runAsarBrandSwap({ asarPath, asarLibDir, dist, record }) {
   }
   for (const rule of brandRules) {
     rule.path = resolveRulePath(rule)
+    if (rule.platforms !== undefined && !rule.platforms.includes(process.platform) && !hasAsarFile(rule.path)) {
+      record(`  brand: ${rule.path.split('/').pop()} skip (package absent on ${process.platform})`)
+      continue
+    }
     const replace = resolveTemplate(rule.replace)
     const before = workText.get(rule.path) ?? readAsarText(rule.path)
     const occurrences = countOccurrences(before, rule.find)

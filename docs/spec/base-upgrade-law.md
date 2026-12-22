@@ -148,6 +148,13 @@ brandRules 里指向它的规则**禁止钉死哈希路径**——底座一升
 恰好一个匹配才放行,0 或多个都大声失败(静默零匹配会让插件命令
 面漏品牌)。
 
+平台专属包的品牌规则带 `platforms` 字段:包的 `package.json os` 只列出
+部分平台时(如 `dsh-cua-windows` 为 `[win32, linux]`),其它平台的目标
+asar 里没有该包文件。规则在 `platforms` 未含当前平台且 asar 头里没有该
+文件时跳过并记日志;文件存在则照常执行 hard 计数校验。没有 `platforms`
+的规则遇到缺失文件必须大声失败(`@electron/asar` 的 `getFile` 抛 not
+found),不许静默跳过。
+
 两条配套教训:
 
 - **asr 头遍历的层级**: `filesystem.header` 是 `{files:{...}}`,
