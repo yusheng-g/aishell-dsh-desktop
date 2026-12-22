@@ -602,16 +602,6 @@ Usage:
   aishell upgrade       check version and upgrade
   aishell --version     print the version
 
-Configure Huawei Cloud credentials (ACP mode: needed once before the first use;
-the web UI has its own credentials form in its composer):
-  aishell credentials set       prompts for the Access Key / Secret Key (never echoed);
-                                verifies against Huawei Cloud IAM, stores only on success
-  aishell credentials status    shows the configured account (never prints the keys)
-  aishell credentials clear     removes the stored credentials
-  Keys are only accepted via stdin prompts or a pipe — never as command
-  arguments. For scripts/CI: printf '%s\n%s' "$ACCESS_KEY" "$SECRET_KEY" |
-  aishell credentials set  (see the README's headless section for details)
-
 Declare the permission posture of one launch (two independent systems):
   aishell --permission <read-only|workspace-write|danger-full-access> <command>
                                 local files and shell on this machine:

@@ -119,15 +119,20 @@ a second time, TS1117 duplicate key); linux-close-quits dropped the dead
 test bodies under its two `it.todo` rows (a todo takes no callback); the
 compaction fixture's `as Agent` cast moved to the engine wrapper with a
 runtime-shape comment (`Pick<Agent, 'session' | 'options'>` is what the
-summarize path reads). Then the atomic-write lock recovery round
-(2026-12-21): D27 `atomic-write-lock-recovery` joined the chain (2 files:
-`packages/util/atomic-write/src/index.ts` + its spec — an incomplete lock
-record untouched past the grace interval is taken over, so a writer killed
-between opening a lock and writing its PID can no longer leave a 0-byte
-`package.json.lock` that blocks every later profile save). Re-measured on
-a full 24-patch replay (24/24 applied, 0 skipped, byte-identical to the
-keep worktree) excluding the injected brand PNGs:
-83 files changed, 4320 insertions(+), 414 deletions(-) — release.sh check
+summarize path reads). Then the atomic-write lock
+recovery round (2026-12-21): D27 `atomic-write-lock-recovery` joined the
+chain (2 files: `packages/util/atomic-write/src/index.ts` + its spec — an
+incomplete lock record untouched past the grace interval is taken over, so
+a writer killed between opening a lock and writing its PID can no longer
+leave a 0-byte `package.json.lock` that blocks every later profile save).
+Then the credentials CLI retirement (2026-12-22): the AK/SK surface the
+CLI served was removed from the plugin line at 0.0.41 (the store packages
+dropped their verify/accounts exports), so the CLI, its seal row (D13's
+aishell-cli-src extraResources entry), its launcher branches, its
+install.sh teaching block, and its battery legs retired together.
+Re-measured on a full 24-patch replay (24/24 applied, 0 skipped,
+byte-identical to the keep worktree) excluding the injected brand PNGs:
+83 files changed, 4316 insertions(+), 415 deletions(-).
 item 5 reads the FIRST "files changed" line in this file and compares it
 against the keep worktree's plain `git diff --stat` vs the tag minus the
 brand PNGs the build injects (tracked modifications only; the chain's NEW

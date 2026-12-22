@@ -75,7 +75,7 @@ Base patches (`builder/dset/`):
 | `linux-support.patch` | `apps/desktop/package.json` | adds `package:linux:arm64` → `package-target.ts linux-arm64 --dir` (x64 has non-dir `package:linux:x64` + `:dir`) |
 | `linux-support.patch` | `package-target.ts` | `TARGETS['linux-arm64']` = `{ platform: 'linux', arch: 'arm64', builderPlatform: '--linux', builderArch: '--arm64' }`; guards in desktop-upload-plan / retain-desktop-ci / desktop-edgeone throw for linux-arm64 |
 | `linux-support.patch` | `electron-builder-config.mjs` | unsigned-build guard allows linux |
-| `mandatory-policy-off.patch` | `electron-builder-config.mjs` | `packagesLinuxX64 = resolvedPlatform === 'linux' && resolvedArch === 'x64'` gates the pre-pack `extraResources` seal rows (`aishell-payload`, update source + `aishell-version`, `aishell-launcher` trio, `aishell-cli`) — only x64 rides the seal; arm64 is the unpacked-dir lane with post-build inject |
+| `mandatory-policy-off.patch` | `electron-builder-config.mjs` | `packagesLinuxX64 = resolvedPlatform === 'linux' && resolvedArch === 'x64'` gates the pre-pack `extraResources` seal rows (`aishell-payload`, update source + `aishell-version`, `aishell-launcher` trio) — only x64 rides the seal; arm64 is the unpacked-dir lane with post-build inject |
 | `brand-afterpack-swap.patch` | `electron-builder-config.mjs` | `afterPack` brand hook is target/arch-agnostic (env-gated by `AISHELL_BRAND_SWAP_SCRIPT`) — it already runs for arm64 builds |
 
 Dist repo:
@@ -116,8 +116,9 @@ Dist repo:
 2. `linux-support.patch` / `mandatory-policy-off.patch` —
    `electron-builder-config.mjs`: widen the pre-pack seal guard so the
    arm64 AppImage also seals `aishell-payload`, the update modules +
-   `aishell-version`, the `aishell-launcher` trio + handler, and
-   `aishell-cli` (the same rows x64 seals through `packagesLinuxX64`).
+   `aishell-version`, the `aishell-launcher` trio + handler (the same rows
+   x64 seals through `packagesLinuxX64` — the credentials CLI row retired
+   with the CLI itself).
    Decide and record the guard shape (e.g. seal for every Linux target
    that is not the `--dir` debug lane, or for both Linux arches when
    building the AppImage). Keep the `--dir` debug lane working (it may
@@ -266,7 +267,7 @@ hashes) / UNVERIFIED (with reason) / FAILED — no silent skips.
    `--appimage-extract` shows `deepseek-harness` + `resources/`;
    `resources/aishell-version` == `<V>`; `resources/aishell-update`,
    `resources/aishell-launcher/{aishell,aishell-desktop,aishell-deeplink-helper,handler.mjs}`,
-   `resources/aishell-cli`, `resources/aishell-payload` present; asar
+   `resources/aishell-payload` present; asar
    manifest `version` == `0.3.0-rc.2`; `dshMandatoryUpdatePolicy`
    absent; brand checks: no upstream product name in the user-visible
    surfaces (the same brand gate / audit the x64 lane runs); payload

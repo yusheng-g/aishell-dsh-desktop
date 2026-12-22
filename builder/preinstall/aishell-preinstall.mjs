@@ -256,7 +256,7 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
           try {
             writeCompliancePatch(profileDir)
             defendProductRows(profileDir, log)
-            ensureMarketDefault(profileDir, log, { recovered })
+            retireMarketDefault(profileDir, log)
           } catch (error) {
             log(`aishell preinstall: patch-layer heal failed (launch continues) — ${String(error.message).split('\n')[0]}`)
           }
@@ -443,17 +443,12 @@ async function preinstallLocked(options, dir, manifest, digest, log) {
   // between the compliance write and the Host boot, and for the odd case
   // of a preexisting layer the fresh install inherited rows from.
   defendProductRows(profileDir, log)
-  // Market default (2026-11-23), install leg: runs after the last other
-  // writer of both files (writeProfileManifest wrote the manifest above;
-  // writeCompliancePatch/defendProductRows wrote the layer above), so this
-  // writer's own disk reads see the final state — the chain law. A fresh
-  // install is the never-touched shape (legacy, no marker): the bundle is
-  // selected and the row appended here, not inside writeProfileManifest,
-  // keeping this feature's writes isolated and idempotent through the same
-  // helper the skip path uses. The recovered flag threads the entry-time
-  // structural fact through (a reinstall heals a recovery-deselected
-  // profile the same launch — State D shapes the marker, not the row).
-  ensureMarketDefault(profileDir, log, { recovered })
+  // Market retirement (2026-12-22): the plugin index domain went offline,
+  // so the Discover tab the default-on writer selected serves a dead URL.
+  // The retire writer runs on the same every-launch cadence (install leg
+  // and skip path), deselecting the bundle, removing our seed row, and
+  // upgrading any legacy state marker so no later writer re-selects it.
+  retireMarketDefault(profileDir, log)
 
   // Quarantine release: the product set is installed and the stamp is about
   // to bless this state, so put the user's third-party rows back into the
@@ -1769,14 +1764,13 @@ function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)) }
 /**
  * The official optional bundle that carries the custom plugin indexes UI
  * (the Plugins page's Discover tab + the plugin-market Host service). The
- * distribution selects it by default on the desktop profile so the Discover
- * tab ships with the AI Shell public index preconfigured — the user can
- * still turn it off in the UI (the selection is a default, never a lock;
- * see ensureMarketDefault for the opt-out state machine).
+ * public index domain the Discover tab was preconfigured with went offline,
+ * so the distribution no longer selects the bundle by default; the retire
+ * writer (retireMarketDefault) deselects it on every launch.
  */
 const MARKET_BUNDLE = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
 
-/** The AI Shell public plugin index the Discover tab ships preconfigured with. */
+/** The offline public index URL our retired seed rows carried (matched by removeOursRows). */
 const MARKET_INDEX_URL = 'https://public.aishell.openbuildlab.com/dsh/plugins/index.json'
 
 /**
@@ -1896,13 +1890,13 @@ function rowEntryName(block) {
 }
 
 /**
- * Whether a plugin-market row block is still exactly the one this writer
- * appends (MARKET_ROW modulo CRLF and trailing blank lines). A block whose
- * indexes list differs carries user data (a Discover edit rewrites this
- * same row through the official save path) — conservative clobber-guard:
- * never touch it, even when it is an orphan.
+ * Whether a plugin-market row block is still exactly the seed row the
+ * retired writer appended (MARKET_ROW modulo CRLF and trailing blank
+ * lines). A block whose indexes list differs carries user data (a Discover
+ * edit rewrites this same row through the official save path) —
+ * conservative clobber-guard: never touch it, even when it is an orphan.
  * @param {string | undefined} row - the row block, or undefined when absent.
- * @returns {boolean} true when the block is our canonical row.
+ * @returns {boolean} true when the block is the canonical seed row.
  */
 function rowIsOurs(row) {
   if (row === undefined) return false
@@ -1910,286 +1904,13 @@ function rowIsOurs(row) {
   return normalize(row) === normalize(MARKET_ROW)
 }
 
-/**
- * The market-bundle default decision for one launch — the v2 state machine
- * (2026-11-23, the 0.0.8 field defect fix). One function, two call sites
- * (skip path, install path), never a second implementation.
- *
- * The row-never-evidence law (the 0.0.8 field defect): a plugin-market ROW
- * is ordinary official settings data — configEditor.edit persists
- * `{id, name, config}` rows the writer never saw, and such rows predate the
- * writer entirely (the 0.0.7 era). A row therefore proves NOTHING about
- * user intent; the manifest marker alone is the opt-out memory, and the
- * state version gates which semantics own the profile:
- *
- *   A   bundle ON: heal-missing only (append the seed when NO effective row
- *       exists; an existing row belongs to the user after first
- *       composition). Legacy first-touch also FILLS an empty effective
- *       indexes list once (0.0.7-era settings row `{id, name, indexes: []}`
- *       — the row shape survives, only its empty list is expanded).
- *   B   off + versioned user-off: settled — stays off, ours-orphan rows
- *       removed, user rows kept, no re-select, ever.
- *   C   off + versioned defaulted + not recovered: the user just turned it
- *       off (selectBundle(false) is the only writer that drops the bundle)
- *       — record `user-off` with NO row requirement (the 0.0.8 v1 required
- *       a row and missed the rowless disable entirely), remove ours-orphans.
- *   D   off + any marker + recovered: the structural recovery shape —
- *       re-select (recovery heal; the marker defaulted means no user
- *       statement stands against it; a VERSIONED user-off wins before D
- *       and keeps the bundle out).
- *   L   off + legacy + not the repair signature: migration — default ON
- *       once (legacy markers are "no statement", the 0.0.8 v1's user-off
- *       was recorded on a falsified premise), seed/fill as needed.
- *   Lr  off + legacy user-off + EMPTY-list effective row (REPAIR_LEGACY_
- *       USER_OFF): the 0.0.8 bug's exact signature — repair ON, fill the
- *       empty list, marker → defaulted, once.
- *
- * Effective row (last-wins, matching the loader's application order): the
- * LAST top-level plugin-market row whose name is absent or equals
- * MARKET_PLUGIN_NAME. A same-id row naming another plugin is foreign — the
- * loader skips it with a name-mismatch warn, so it is never read and never
- * touched.
- *
- * The marker and state live in `<profile>/package.json` at
- * `dsh.profile.pluginMarket` / `dsh.profile.pluginMarketState`; every
- * official manifest writer spread-copies dsh.profile (verified:
- * selectBundle, writeProfileBundles, sanitizeProfile, configEditor), so
- * both survive every official write path including crash recovery.
- *
- * @param {string} profileDir - the profile directory the guard targets.
- * @param {{ recovered?: boolean }} options - the structural recovery flag
- *   computed at preinstallLocked entry (profile readable && the product
- *   aggregate deselected).
- * @returns {{ select: boolean, writeRow: boolean, seedEmptyRow: boolean,
- *   removeRow: boolean, setMarker: 'defaulted' | 'user-off' | null,
- *   writeState: number | null, bundles: string[], marker: string | undefined,
- *   row: string | undefined, rows: {text: string}[], legacy: boolean,
- *   recovered: boolean, repairedLegacyUserOff: boolean }}
- *   the launch's decision; setMarker/writeState name the manifest
- *   transitions to write (writeState deferred to W1b when a row write is
- *   pending — see ensureMarketDefault).
- */
-export function marketSelection(profileDir, options = {}) {
-  const recovered = options?.recovered === true
-  const manifest = safeJson(join(profileDir, 'package.json')) ?? {}
-  const profile = manifest?.dsh?.profile ?? {}
-  const bundles = Array.isArray(profile?.bundles) ? [...profile.bundles] : []
-  const marker = profile?.pluginMarket === 'user-off' || profile?.pluginMarket === 'defaulted'
-    ? profile.pluginMarket
-    : undefined
-  const legacy = profile?.pluginMarketState !== MARKET_STATE_VERSION
-  const layer = existsSync(join(profileDir, 'cordis.patch.yml'))
-    ? readFileSync(join(profileDir, 'cordis.patch.yml'), 'utf8')
-    : ''
-  const rows = marketRowsOf(layer)
-  const effectiveRows = rows.filter(entry => entry.name === undefined || entry.name === MARKET_PLUGIN_NAME)
-  const row = effectiveRows.length > 0 ? effectiveRows[effectiveRows.length - 1] : undefined
-  const rowHasEmptyIndexes = row !== undefined && emptyIndexesOf(row.text) !== undefined
-  // The 0.0.8 bug signature: a legacy user-off the v1 writer recorded from
-  // a row that was actually stale 0.0.7 settings data — its indexes list is
-  // still empty (the user never configured sources; v1 only ever recorded
-  // user-off when a row existed, and a real Discover user would carry a
-  // non-empty list).
-  const repairedLegacyUserOff = legacy && marker === 'user-off'
-    && REPAIR_LEGACY_USER_OFF && rowHasEmptyIndexes
-  const base = {
-    bundles,
-    marker,
-    row: row?.text,
-    rows: rows.map(entry => ({ text: entry.text })),
-    legacy,
-    recovered,
-    repairedLegacyUserOff,
-    writeState: legacy ? MARKET_STATE_VERSION : null,
-  }
-  // State A — bundle ON: keep, heal-missing, legacy first-touch fills empty.
-  if (bundles.includes(MARKET_BUNDLE)) {
-    return {
-      ...base,
-      select: false,
-      writeRow: effectiveRows.length === 0,
-      seedEmptyRow: legacy && rowHasEmptyIndexes,
-      removeRow: false,
-      setMarker: marker === 'defaulted' ? null : 'defaulted',
-    }
-  }
-  // User-off, real (versioned) or legacy-and-not-repaired: stay off. A
-  // legacy user-off outside the repair signature is a real opt-out —
-  // respected, the state upgrade below marks the respect versioned.
-  if (marker === 'user-off' && !repairedLegacyUserOff) {
-    return {
-      ...base,
-      select: false,
-      writeRow: false,
-      seedEmptyRow: false,
-      removeRow: rows.some(entry => rowIsOurs(entry.text)),
-      setMarker: null,
-      writeState: legacy ? MARKET_STATE_VERSION : null,
-    }
-  }
-  // Lr — the repair shape and legacy-defaulting share the migration body:
-  // legacy profiles (with or without a marker) migrate ON once.
-  if (legacy) {
-    return {
-      ...base,
-      select: true,
-      writeRow: effectiveRows.length === 0,
-      seedEmptyRow: rowHasEmptyIndexes,
-      removeRow: false,
-      setMarker: 'defaulted',
-    }
-  }
-  // D — versioned + recovered: re-select (the recovery heal). Only marker
-  // 'defaulted' reaches here — a versioned user-off returned above.
-  if (recovered) {
-    return {
-      ...base,
-      select: true,
-      writeRow: effectiveRows.length === 0,
-      seedEmptyRow: false,
-      removeRow: false,
-      setMarker: 'defaulted',
-    }
-  }
-  // C — versioned, off, not recovered, marker defaulted: the user's UI
-  // disable (no row requirement — the rowless disable is the 0.0.8 v1's
-  // blind side). Record the choice permanently.
-  return {
-    ...base,
-    select: false,
-    writeRow: false,
-    seedEmptyRow: false,
-    removeRow: rows.some(entry => rowIsOurs(entry.text)),
-    setMarker: 'user-off',
-  }
-}
 
-/**
- * The `indexes:` key of a row block's own config map, when it holds an
- * EMPTY list — the config map's children are indented exactly two spaces
- * deeper than the config key itself (never a block-scalar or nested-map
- * occurrence, which is user text this writer never touches).
- * @param {string} block - one row block from marketRowsOf.
- * @returns {{ lineIndex: number, inline: boolean } | undefined} the split
- *   index of the empty `indexes:` line and whether the value sits inline
- *   (`indexes: []`), or undefined when the row does not carry an empty
- *   config-level indexes list.
- */
-function emptyIndexesOf(block) {
-  const lines = block.split('\n')
-  // The config map's own indent: the first `  config:` line's children sit
-  // at 4 spaces. Rows without a config map have no indexes to fill.
-  let configIndent = -1
-  for (let i = 0; i < lines.length; i += 1) {
-    const match = /^(\s*)config:\s*$/.exec(lines[i])
-    if (match !== null) { configIndent = match[1].length + 2; break }
-  }
-  if (configIndent < 0) return undefined
-  const key = ` `.repeat(configIndent)
-  let i = 0
-  while (i < lines.length) {
-    const line = lines[i]
-    // Block scalars (`key: |`, `key: >`) swallow every deeper-indented
-    // line as USER TEXT: an `indexes: []` that happens to sit at the
-    // config child indent inside one is never a seed target. Skip the
-    // whole scalar body — anything at a deeper indent until the file
-    // returns to this level or shallower.
-    const scalarStart = new RegExp(`^${key}\\S+\\s*[|>]`).exec(line.replace(/\r$/, ''))
-    if (scalarStart !== null) {
-      i += 1
-      while (i < lines.length) {
-        const body = lines[i].replace(/\r$/, '')
-        // Template regex, never a literal: `/\s{${…}}/` as a literal is dead
-        // text (never matches an indent) and the scalar body leaks out to
-        // the indexes matchers below — a user note at the config-child
-        // indent then gets REWRITTEN into a seed list (live-reproduced in
-        // review). The body is swallowed while it sits deeper than the
-        // config map's own indent.
-        if (body !== '' && !new RegExp(`^\\s{${configIndent + 1}}`).test(body)) break
-        i += 1
-      }
-      continue
-    }
-    // The indexes key at the config map's own indent only. `indexes: []`
-    // (inline empty) or `indexes:` with nothing after it (block empty —
-    // the next line is not a list item at this indent or deeper).
-    const inline = new RegExp(`^${key}indexes:\\s*\\[\\s*\\]\\s*(#.*)?$`).exec(line.replace(/\r$/, ''))
-    if (inline !== null) return { lineIndex: i, inline: true }
-    const bare = new RegExp(`^${key}indexes:\\s*(#.*)?$`).exec(line.replace(/\r$/, ''))
-    if (bare !== null) {
-      // Block-empty: nothing list-like follows at a child indent before the
-      // row block's next shallower line. Blank lines and comment lines may
-      // legally sit between a block key and its first list item (YAML allows
-      // both), so the probe walks PAST them to the next content line — a
-      // one-line look would misread a commented, populated list as empty and
-      // fill a user list (live-reproduced: `indexes:` + `# user comment` +
-      // items got the seed URL spliced ahead of the user's items). The
-      // FIRST content line then decides: a list item means the list is
-      // populated (never touched); anything DEEPER-indented that is not a
-      // list item means the key's value is a nested map/scalar, not a list
-      // at all — user data, never touched (filling a list item beside a map
-      // key would produce invalid YAML); only a line at the key's indent or
-      // shallower proves the list truly empty.
-      const childItemRe = new RegExp(`^\\s{${configIndent + 2}}-`)
-      const deeperRe = new RegExp(`^\\s{${configIndent + 1}}`)
-      let j = i + 1
-      while (j < lines.length) {
-        const probe = lines[j].replace(/\r$/, '')
-        if (probe.trim() === '' || probe.trim().startsWith('#')) { j += 1; continue }
-        if (childItemRe.test(probe)) return undefined   // the list continues: NOT empty
-        if (deeperRe.test(probe)) return undefined      // a nested map/scalar value: NOT an empty list
-        break                                            // back at/below the key's indent: the list is over
-      }
-      return { lineIndex: i, inline: false }
-    }
-    i += 1
-  }
-  return undefined
-}
 
-/**
- * Expand a row block's EMPTY config-level `indexes` list into the seeded
- * URL list (the fill rule: only an empty list, only during legacy migration
- * or first default-on). Every other byte is preserved: the row's own EOL
- * style, comments (inline ones beside the key included), other config
- * keys, the `name` field.
- * @param {string} block - the effective row block with an empty list.
- * @returns {string} the row block with the URL list expanded.
- */
-function fillEmptyIndexes(block) {
-  const target = emptyIndexesOf(block)
-  if (target === undefined) return block
-  const lines = block.split('\n')
-  const crlf = /\r\n/.test(block)
-  const keyLine = lines[target.lineIndex]
-  // Preserve anything trailing on the key line after the empty value —
-  // comments the user wrote beside their empty list.
-  const trailingMatch = /^(.*?indexes:\s*(?:\[\s*\])?)\s*(#.*)?$/.exec(keyLine.replace(/\r$/, ''))
-  const trailing = trailingMatch?.[2] ?? ''
-  const itemIndent = ' '.repeat((/^(\s*)/.exec(keyLine)?.[1] ?? '').length + 2)
-  const expanded = `${keyLine.replace(/\r$/, '').replace(/indexes:\s*(\[\s*\])?\s*(#.*)?$/, `indexes:${trailing === '' ? '' : ` ${trailing}`}`)}`
-    + `${crlf ? '\r\n' : '\n'}${itemIndent}- ${MARKET_INDEX_URL}${crlf ? '\r' : ''}`
-  lines.splice(target.lineIndex, 1, expanded)
-  return lines.join('\n')
-}
 
-/**
- * Append the canonical seed row using the file's own EOL (the shared
- * appendRowBlock is LF-only by byte contract — the compliance and prompt
- * writers' idempotence compares LF against on-disk bytes, so widening the
- * shared helper would make them rewrite a CRLF layer every launch; this
- * writer owns its own append instead).
- * @param {string} text - the layer text so far (may lack a trailing EOL).
- * @param {string} row - the row block, LF-terminated.
- * @returns {string} text with the row appended on its own line, in the
- *   file's own EOL style.
- */
-function appendMarketRow(text, row) {
-  const eol = /\r\n/.test(text) ? '\r\n' : '\n'
-  const rowText = row.replace(/\n/g, eol)
-  const prefix = text.length === 0 ? '' : text.endsWith('\n') ? '' : eol
-  return text + prefix + rowText
-}
+
+
+
+
 
 /**
  * Remove every ours-byte row from the layer (the orphan rule: an
@@ -2261,175 +1982,65 @@ function isFlowSequenceLayer(text) {
 }
 
 /**
- * Default the official plugin-market bundle ON in the desktop profile with
- * the public index source preconfigured (2026-11-23). Runs on EVERY launch —
- * skip path included — inside the existing patch-layer heal chain, so the
- * profile already in the field converges on the first launch after the
- * upgrade carries this writer (existing users, not only fresh installs).
- *
- * Write order (the half-converged-state law, v2): W1 manifest FIRST — a
- * manifest that cannot be parsed or written must leave the layer untouched
- * (writing the layer first would strand a seeded row beside an unwritten
- * selection). W1 carries bundle + marker; the state version is DEFERRED
- * (W1b) whenever W2 still owes a row write (seed or fill): if the row write
- * fails, the next launch must still see LEGACY and retry, not a versioned
- * profile with a missing or empty row that v2 semantics would then leave
- * forever unfilled. State=2 writes only after W2 succeeds.
- *
- * All three writes are content-compare guarded (a converged launch writes
- * nothing and logs nothing — the log-position law).
- *
- * Web-form profiles only (basename 'desktop' or 'web'): the plugin
- * manager UI is a web-app surface, so the desktop profile and the web
- * CLI profile both take the default. The acp/sdk CLI profiles are
- * stdio-protocol forms with no plugin-manager UI and stay untouched.
- *
- * Fail-open, belt-and-braces: the call sites already sit inside a try/catch
- * heal chain, but this body swallows its own errors too — a broken manifest
- * or unwritable layer logs one line and the launch continues. Never throws.
- *
- * @param {string} profileDir - the profile directory the guard targets.
- * @param {(line: string) => void} log - preinstall logger (tamper evidence).
- * @param {{ recovered?: boolean }} options - the structural recovery flag
- *   computed at preinstallLocked entry (see marketSelection, State D).
+ * Retire the plugin-market default (2026-12-22): the public index domain
+ * (public.aishell.openbuildlab.com) went offline, so the Discover tab the
+ * v2 writer selected by default serves a dead URL. Every launch now
+ * converges the profile to the retired state instead: the bundle
+ * deselected, our seed row removed from the patch layer, and the marker
+ * upgraded to `user-off` at the current state version so no earlier
+ * build's writer re-selects the bundle on a downgrade. A profile the
+ * writer never touched (no bundle, no marker, no row) is already retired
+ * and writes nothing. User-authored plugin-market rows other than ours are
+ * foreign data and pass through untouched. Fail-open: retirement never
+ * blocks a launch.
+ * @param {string} profileDir - the web-form profile the guard targets.
+ * @param {(line: string) => void} log - the launcher-visible logger.
  */
-export function ensureMarketDefault(profileDir, log, options = {}) {
+export function retireMarketDefault(profileDir, log) {
   try {
     if (!isWebFormProfile(profileDir)) return
     const manifestPath = join(profileDir, 'package.json')
     const patchPath = join(profileDir, 'cordis.patch.yml')
     if (!existsSync(manifestPath)) {
-      // A web-form profile with no package.json is broken (the install path
-      // always has one by the time it calls here); never create one — the
-      // official initProfile owns that file's creation.
-      log('aishell preinstall: market default skipped (no profile manifest)')
+      log('aishell preinstall: market retirement skipped (no profile manifest)')
       return
     }
-    const decision = marketSelection(profileDir, options)
     let changed = false
-    // Manifest container guards (the v2 hardening): a root that is not a
-    // JSON object, or dsh/profile containers that are not objects, are
-    // normalized — never spread into character keys, never written past.
-    // A non-object root throws and lands in this function's fail-open
-    // catch: the layer stays untouched (the W1-first law).
-    const writeMarketManifest = (mutate, addBundle) => {
-      const raw = readFileSync(manifestPath, 'utf8')
-      const pkg = JSON.parse(raw)
-      if (pkg === null || typeof pkg !== 'object' || Array.isArray(pkg)) {
-        throw new Error('profile manifest must hold a JSON object')
+    const raw = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : null
+    const pkg = raw !== null ? JSON.parse(raw) : {}
+    const profile = pkg?.dsh?.profile !== null && typeof pkg?.dsh?.profile === 'object' && !Array.isArray(pkg?.dsh?.profile) ? pkg.dsh.profile : {}
+    const bundles = Array.isArray(profile.bundles) ? profile.bundles : []
+    const marker = profile.pluginMarket
+    const state = profile.pluginMarketState
+    const hasBundle = bundles.includes(MARKET_BUNDLE)
+    const layer = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
+    const rows = marketRowsOf(layer)
+    const ourRow = rows.some(entry => rowIsOurs(entry.text))
+    if (raw !== null && (hasBundle || marker !== undefined || state !== undefined)) {
+      if (hasBundle) {
+        const nextBundles = bundles.filter(b => b !== MARKET_BUNDLE)
+        if (nextBundles.length > 0) pkg.dsh.profile.bundles = nextBundles
+        else delete pkg.dsh.profile.bundles
       }
-      const dsh = pkg.dsh !== null && typeof pkg.dsh === 'object' && !Array.isArray(pkg.dsh) ? pkg.dsh : {}
-      const profile = dsh.profile !== null && typeof dsh.profile === 'object' && !Array.isArray(dsh.profile) ? dsh.profile : {}
-      pkg.dsh = { ...dsh, profile: { ...profile } }
-      if (addBundle && !(Array.isArray(pkg.dsh.profile.bundles) && pkg.dsh.profile.bundles.includes(MARKET_BUNDLE))) {
-        // Array guard mirrors the decision side's read (a half-written or
-        // hand-edited manifest can carry a non-array bundles value; spreading
-        // a string would explode it into per-character entries and persist
-        // the corruption instead of failing loud on the next read).
-        pkg.dsh.profile.bundles = [...(Array.isArray(pkg.dsh.profile.bundles) ? pkg.dsh.profile.bundles : []), MARKET_BUNDLE]
-      }
-      mutate(pkg.dsh.profile)
-      // Same serialization as writeProfileManifest (2-space JSON + trailing
-      // newline) so a converged profile never flip-flops between formats.
+      // Record the opt-out the same way the v2 writer recorded a user's
+      // explicit disable: the marker + current state version, so any older
+      // build's default-on writer sees a versioned user-off and respects it.
+      pkg.dsh.profile.pluginMarket = 'user-off'
+      pkg.dsh.profile.pluginMarketState = MARKET_STATE_VERSION
       const next = `${JSON.stringify(pkg, undefined, 2)}\n`
-      if (next === raw) return false
-      writeFileSync(manifestPath, next)
-      return true
-    }
-    // W1: bundle + marker (+ state only when no row write is pending).
-    const rowWritePending = decision.writeRow || decision.seedEmptyRow
-    const stateNow = rowWritePending ? null : decision.writeState
-    if (decision.select || decision.setMarker !== null || stateNow !== null) {
-      changed = writeMarketManifest(profile => {
-        if (decision.setMarker !== null) profile.pluginMarket = decision.setMarker
-        if (stateNow !== null) profile.pluginMarketState = stateNow
-      }, decision.select) || changed
-    }
-    // W2: the layer write — seed append / empty-fill / ours-orphan removal.
-    let rowWriteDone = false
-    if (existsSync(patchPath) || decision.writeRow) {
-      const onDisk = existsSync(patchPath) ? readFileSync(patchPath, 'utf8') : ''
-      let next = onDisk
-      if (decision.removeRow) {
-        next = removeOursRows(onDisk)
-      } else if (decision.writeRow) {
-        if (isFlowSequenceLayer(onDisk)) {
-          // Fail-open: a block row appended after a flow sequence is
-          // invalid YAML — skip the seed, log it, keep the user's layer.
-          log('aishell preinstall: market seed skipped (top-level flow-sequence patch layer)')
-        } else {
-          // The official template's bare column-0 `[]` must not survive a
-          // seed (rows after it are invalid YAML — the same strip
-          // writeCompliancePatch performs; an indented `[]` inside a
-          // scalar is user text and never matches column 0).
-          next = appendMarketRow(onDisk.replace(/^\[\][ \t]*\r?$/m, ''), MARKET_ROW)
-        }
-      } else if (decision.seedEmptyRow) {
-        // Fill the EFFECTIVE row only (the decision already proved it holds
-        // an empty config-level list). Slice by the block's exact character
-        // offsets — never String.replace, whose `$`-sequence semantics and
-        // first-match-only behavior are both wrong for this surgery.
-        const rows = marketRowsOf(onDisk)
-          .filter(entry => entry.name === undefined || entry.name === MARKET_PLUGIN_NAME)
-        const effective = rows.length > 0 ? rows[rows.length - 1] : undefined
-        if (effective !== undefined) {
-          const start = onDisk.indexOf(effective.text)
-          const filled = fillEmptyIndexes(effective.text)
-          if (start >= 0 && filled !== effective.text) {
-            next = onDisk.slice(0, start) + filled + onDisk.slice(start + effective.text.length)
-          }
-        }
-      }
-      if (next !== onDisk) {
-        writeFileSync(patchPath, next)
+      if (next !== raw) {
+        writeFileSync(manifestPath, next)
         changed = true
-        rowWriteDone = true
       }
     }
-    // W1b: the deferred state stamp — only after a pending row write
-    // converged (the write-order law above).
-    if (rowWritePending && rowWriteDone) {
-      changed = writeMarketManifest(profile => {
-        profile.pluginMarketState = MARKET_STATE_VERSION
-      }, false) || changed
+    if (existsSync(patchPath) && ourRow) {
+      writeFileSync(patchPath, removeOursRows(layer))
+      changed = true
     }
-    // Tamper-evidence law (log honesty): exactly one line when anything
-    // changed, zero on a converged launch, and every line names the action
-    // the run ACTUALLY took — one branch per decision shape (a State A
-    // row re-seed selects nothing; a State B orphan cleanup runs while the
-    // bundle is OFF; a repair migration restores what the 0.0.8 writer
-    // wrongly recorded). Field triage reads these lines.
-    if (changed) {
-      if (decision.repairedLegacyUserOff) {
-        log('aishell preinstall: market default restored (legacy user-off marker repaired)')
-      } else if (decision.setMarker === 'user-off') {
-        log('aishell preinstall: market bundle user-off recorded (default not re-applied)')
-      } else if (decision.removeRow) {
-        log('aishell preinstall: market bundle stays off — ours-orphan row removed (user-off already recorded)')
-      } else if (decision.legacy && decision.marker === 'user-off') {
-        // A legacy user-off outside the repair signature is a REAL opt-out:
-        // respected (never re-selected), the state upgrade makes the
-        // respect versioned from here on.
-        log('aishell preinstall: market bundle stays off (legacy user-off respected; state upgraded)')
-      } else if (decision.select && decision.recovered) {
-        log('aishell preinstall: market default restored after recovery (plugin-market bundle selected)')
-      } else if (decision.select && (decision.writeRow || decision.seedEmptyRow)) {
-        log('aishell preinstall: market default on (plugin-market bundle selected, index seeded)')
-      } else if (decision.select) {
-        log('aishell preinstall: market default on (plugin-market bundle selected)')
-      } else if (decision.seedEmptyRow) {
-        log('aishell preinstall: market index seeded into the existing empty source list')
-      } else if (decision.writeRow) {
-        log('aishell preinstall: market seed row re-appended (plugin-market bundle stays selected)')
-      } else {
-        // The remaining write is the manifest normalize (the marker or the
-        // state stamp) on a bundle that is already ON.
-        log('aishell preinstall: market marker recorded (plugin-market bundle on)')
-      }
-    }
+    if (changed) log('aishell preinstall: market bundle retired (index domain offline)')
   } catch (error) {
-    // Fail-open: the market default must never block a launch.
-    log(`aishell preinstall: market default failed (launch continues) — ${String(error.message).split('\n')[0]}`)
+    // Fail-open: the market retirement must never block a launch.
+    log(`aishell preinstall: market retirement failed (launch continues) — ${String(error.message).split('\n')[0]}`)
   }
 }
 

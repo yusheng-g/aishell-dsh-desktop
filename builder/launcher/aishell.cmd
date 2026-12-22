@@ -37,15 +37,6 @@ rem           chain, A3). Business logic lives in .mjs, not batch (decision one)
 rem      The upgrade chain's task protection (host.updateTasks inspect/lock +
 rem      backend.stop) is the D14 menu hunk's job when spawned from the app;
 rem      the CLI path handles the interactive close-ask itself.
-rem   6. `credentials` forwards to aishell-credentials-cli.mjs (the formless-
-rem      profile credential entry, mirroring the Linux launcher's branch):
-rem      the official CLI has no such surface, and its credential form is
-rem      browser code that cannot exist in acp/sdk/CI profiles. The forward
-rem      sits AFTER the preinstall guard below - the script imports the
-rem      store/verify modules from the guarded web profile's node_modules.
-rem      Secrets travel only via stdin; argv beyond the subcommand is a usage
-rem      error inside the script, so a --ak=... attempt never reaches any
-rem      consumer.
 rem   7. Two permission flags are consumed at launch (2026-11-19, mirrors
 rem      the Linux launcher's header note 5):
 rem      --permission <read-only|workspace-write|danger-full-access>
@@ -65,7 +56,7 @@ rem      before the CLI call - the official CLI (Commander) rejects unknown
 rem      options, and unlike --proxy-auth there is no registered official
 rem      flag to forward. The block runs EARLY, right after the path-layout
 rem      setup and before every first-word dispatch (guard/profile/
-rem      --version/upgrade/credentials/--port injection), so a leading
+rem      --version/upgrade/--port injection), so a leading
 rem      permission flag can never change WHICH branch runs; the dispatches
 rem      read PERM_FIRST/PERM_ARGS (the consumed argv), not %~1/%*.
 rem      Invalid or missing value: usage error, exit /b 2, nothing launched.
@@ -99,11 +90,10 @@ rem "--huaweicloud-permission" (the accepted near-confusability).
 rem BLOCK ORDER IS THE LOAD-BEARING PART (2026-11-19 review finding, same
 rem as the Linux twin): every dispatch below reads the FIRST word of argv
 rem (the acp/sdk guard dispatch, --version, the update notice's upgrade
-rem exclusion, upgrade, credentials, the web --port 0 gate), so this block
+rem exclusion, upgrade, the web --port 0 gate), so this block
 rem runs BEFORE all of them - a leading permission flag must never change
-rem WHICH branch runs (`aishell --permission read-only acp` guards acp;
-rem `... credentials status` dispatches to the credentials CLI with the
-rem flag consumed and the env riding in). Nothing above reads argv.
+rem WHICH branch runs (`aishell --permission read-only acp` guards acp).
+rem Nothing above reads argv.
 rem Batch argv surgery: %* cannot be rebuilt word-faithfully in batch
 rem (values containing spaces are a known upstream batch limitation), so
 rem the scan walks the positionals with SHIFT inside a CALL subroutine,
@@ -375,19 +365,6 @@ if exist "%PAYLOAD%" (
     echo aishell: preinstall guard failed - see messages above 1>&2
     exit /b 1
   )
-)
-
-rem === 4. credentials interception -> the first-party credential CLI ===
-rem Mirrors the Linux launcher's credentials branch. Sits AFTER the preinstall
-rem guard above (the script imports the store/verify modules from the guarded
-rem web profile). The exe already runs in Node mode (ELECTRON_RUN_AS_NODE=1
-rem at the top); exit code passes through. Reads PERM_FIRST (consumed argv)
-rem and forwards PERM_ARGS: `aishell --permission X credentials status`
-rem dispatches here with the flag consumed and the env riding in - the
-rem credentials script never sees the flag.
-if /i "%PERM_FIRST%"=="credentials" (
-  "%EXE%" --expose-internals "%~dp0..\..\..\aishell-cli\aishell-credentials-cli.mjs" %PERM_ARGS%
-  exit /b %errorlevel%
 )
 
 rem Port collision avoidance (aligns with Linux launcher 6b51410): inject

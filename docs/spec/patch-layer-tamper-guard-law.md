@@ -153,6 +153,10 @@ every launch.
 An every-launch writer that DEFAULTS something on (a bundle selection, a
 config seed) is not a heal writer: it must remember the user's opt-out
 across launches, or it fights the user (re-enabling what they turned off).
+(The pattern's original instance, the plugin-market bundle default, was
+retired 2026-12-22 when its index domain went offline — the retirement
+writer reuses the same marker machinery: a versioned user-off marker so
+older builds never re-select.)
 
 ### The marker-location law
 

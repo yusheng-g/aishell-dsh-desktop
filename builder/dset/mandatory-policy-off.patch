@@ -36,7 +36,7 @@ index dafaa417eabddfc9c09887b9a3c53e4f7b9cb1e2..6c00aa56020873cafed135d322d97f0c
    const name = deployment === 'test' ? 'DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN' : 'DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN'
    const selected = origin(environment[name], name)
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index a385767f76cc2ec515e93bc03a84e84d393955a0..caef69565fb96cfab41a680f03e3533a3e3dec58 100644
+index a385767f76cc2ec515e93bc03a84e84d393955a0..596267003f640979e990fc769ff1d7ed69747e6f 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
 @@ -71,6 +71,12 @@ export function createElectronBuilderConfig(
@@ -52,7 +52,16 @@ index a385767f76cc2ec515e93bc03a84e84d393955a0..caef69565fb96cfab41a680f03e3533a
    const policy = !packagesWindows && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
-@@ -177,6 +183,31 @@ export function createElectronBuilderConfig(
+@@ -132,7 +138,7 @@ export function createElectronBuilderConfig(
+     // The default copyright uses author.name; this line names the product instead.
+     copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
+     // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
+-    artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
++    artifactName: `ai-shell-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
+     directories: { output: output.directory },
+     asar: true,
+     electronDist: buildPaths.electron,
+@@ -177,6 +183,26 @@ export function createElectronBuilderConfig(
        { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
        // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
        ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
@@ -76,15 +85,10 @@ index a385767f76cc2ec515e93bc03a84e84d393955a0..caef69565fb96cfab41a680f03e3533a
 +      // injects the launcher post-build (the unpacked directory stays
 +      // writable).
 +      ...((packagesMacOS || packagesLinuxX64) ? [{ from: join(buildPaths.root, 'aishell-launcher-src'), to: 'aishell-launcher', filter: ['aishell', 'aishell-desktop', 'aishell-deeplink-helper', 'handler.mjs'] }] : []),
-+      // AI Shell (credentials CLI): the first-party CLI tools directory rides
-+      // the same pre-pack seal for the sealed packagers; the launcher's
-+      // credentials branch spawns the script from resources/aishell-cli/.
-+      // The arm64 --dir lane keeps the post-build inject.
-+      ...((packagesWindows || packagesMacOS || packagesLinuxX64) ? [{ from: join(buildPaths.root, 'aishell-cli-src'), to: 'aishell-cli', filter: ['**/*'] }] : []),
      ],
      mac: {
        icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
-@@ -184,7 +215,7 @@ export function createElectronBuilderConfig(
+@@ -184,7 +210,7 @@ export function createElectronBuilderConfig(
        // macOS matches the application locale against this bundle, not Electron Framework resources.
        extendInfo: {
          CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
