@@ -96,7 +96,7 @@ fi
 # Running app must stop before its files can be removed. The anchor is
 # the install directory layout — both era binaries run from it (0.3.0's
 # deepseek-harness and the pre-0.3.0 @-prefixed name).
-pkill -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true
+pkill -f "$INSTALL_DIR/linux-unpacked/@deepseek-aidsh-desktop|deepseek-harness" 2>/dev/null || true
 sleep 1
 
 rm -rf "$INSTALL_DIR"

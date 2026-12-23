@@ -725,7 +725,7 @@ if [ "${1-}" = "upgrade" ]; then
       echo "insufficient disk space: need ~1.5GB, have $((DF_KB / 1024))MB" >&2
       exit 3
     fi
-    if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" >/dev/null 2>&1; then
+    if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop|deepseek-harness" >/dev/null 2>&1; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
         # own dialog — the 下载更新 click IS the consent to close and replace;
@@ -744,7 +744,7 @@ if [ "${1-}" = "upgrade" ]; then
         # pattern text, and a bare 更新 there would make pkill kill the
         # chain itself (found live on the field machine).
         pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true
-        pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true
+        pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop|deepseek-harness" 2>/dev/null || true
         sleep 1
       else
         echo "AI Shell is running; the install needs to close it first."
@@ -772,7 +772,7 @@ if [ "${1-}" = "upgrade" ]; then
           fi
         fi
         case "$answer" in
-          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true; sleep 1 ;;
+          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop|deepseek-harness" 2>/dev/null || true; sleep 1 ;;
           *) echo "Install cancelled (nothing was changed)."; exit 90 ;;
         esac
       fi
@@ -977,7 +977,7 @@ DEEPLINK_ENTRY
       echo "insufficient disk space: need ~1.5GB, have $((DF_KB / 1024))MB" >&2
       exit 3
     fi
-    if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" >/dev/null 2>&1; then
+    if pgrep -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop|deepseek-harness" >/dev/null 2>&1; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
         # own dialog — the 下载更新 click IS the consent to close and replace;
@@ -996,14 +996,14 @@ DEEPLINK_ENTRY
         # pattern text, and a bare 更新 there would make pkill kill the
         # chain itself (found live on the field machine).
         pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true
-        pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true
+        pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop|deepseek-harness" 2>/dev/null || true
         sleep 1
       else
         echo "AI Shell is running; the install needs to close it first."
         answer=""
         [ -r /dev/tty ] && { printf "Close it and continue? [y/N] "; read -r answer < /dev/tty || answer=""; }
         case "$answer" in
-          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop\|deepseek-harness" 2>/dev/null || true; sleep 1 ;;
+          y|Y|yes|YES) pkill -f "zenity.*AI Shell [更U]" 2>/dev/null || true; pkill -f "$DIR/linux-unpacked/@deepseek-aidsh-desktop|deepseek-harness" 2>/dev/null || true; sleep 1 ;;
           *) echo "Install cancelled (nothing was changed)."; exit 1 ;;
         esac
       fi
