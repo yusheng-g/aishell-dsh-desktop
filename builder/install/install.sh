@@ -294,7 +294,7 @@ URL="${BUCKET_BASE%/}/${CHANNEL}/${ARTIFACT}"
 # shares no substring with the old name that a class could catch, so an upgrading user on the old build is asked to
 # close too. Scoped to the layout so unrelated processes never match.
 # Ask the user; a refused question aborts the install.
-if pgrep -f "$INSTALL_DIR/[@]deepseek-aidsh-desktop|$INSTALL_DIR.*[d]eepseek-harness" >/dev/null 2>&1; then
+if pgrep -f "$INSTALL_DIR/[@]deepseek-aidsh-desktop|$INSTALL_DIR.*[d]eepseek-harness" -a 2>/dev/null | grep -v -- "--expose-internals" | grep -q .; then
   echo "AI Shell is running. The install needs to close it first."
   # read from /dev/tty: under `curl | bash` stdin is the pipe, not the keyboard
   answer=""

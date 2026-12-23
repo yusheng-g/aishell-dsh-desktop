@@ -725,7 +725,7 @@ if [ "${1-}" = "upgrade" ]; then
       echo "insufficient disk space: need ~1.5GB, have $((DF_KB / 1024))MB" >&2
       exit 3
     fi
-    if pgrep -f "$DIR/[@]deepseek-aidsh-desktop|$DIR.*[d]eepseek-harness" >/dev/null 2>&1; then
+    if pgrep -f "$DIR/[@]deepseek-aidsh-desktop|$DIR.*[d]eepseek-harness" -a 2>/dev/null | grep -v -- "--expose-internals" | grep -q .; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
         # own dialog — the 下载更新 click IS the consent to close and replace;
@@ -977,7 +977,7 @@ DEEPLINK_ENTRY
       echo "insufficient disk space: need ~1.5GB, have $((DF_KB / 1024))MB" >&2
       exit 3
     fi
-    if pgrep -f "$DIR/[@]deepseek-aidsh-desktop|$DIR.*[d]eepseek-harness" >/dev/null 2>&1; then
+    if pgrep -f "$DIR/[@]deepseek-aidsh-desktop|$DIR.*[d]eepseek-harness" -a 2>/dev/null | grep -v -- "--expose-internals" | grep -q .; then
       if [ "${AISHELL_UPGRADE_ACK:-}" = 1 ]; then
         # Pre-authorized path (A3, 2026-10-16): an upgrade started from the app
         # own dialog — the 下载更新 click IS the consent to close and replace;
