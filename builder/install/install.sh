@@ -316,6 +316,18 @@ fi
 
 echo "Downloading AI Shell ($URL)…"
 mkdir -p "$INSTALL_DIR"
+# Pinned historical channels (AISHELL_CHANNEL=<old version>) predate the
+# AppImage lane: their dirs carry only the tar.gz, and a hardcoded AppImage
+# name 403s there (found live: channel 0.0.9 install). Probe the artifact
+# once with a HEAD request; a missing AppImage falls back to the tar.gz
+# form that channel actually ships. The checksum sidecar follows the same
+# fallback (both files live beside each other).
+if [ "$ARTIFACT" = "ai-shell-linux-x64.AppImage" ] \
+  && ! curl -fsSI --max-time 20 "$URL" >/dev/null 2>&1; then
+  ARTIFACT="ai-shell-linux-x64.tar.gz"
+  URL="${BUCKET_BASE%/}/${CHANNEL}/${ARTIFACT}"
+  echo "No AppImage on this channel — using the tar.gz form ($URL)…" >&2
+fi
 fetch "$URL" "/tmp/${ARTIFACT}" || { echo "download failed: $URL" >&2; rm -f "/tmp/${ARTIFACT}"; exit 1; }
 
 # Verify the download against the published checksum before unpacking.
