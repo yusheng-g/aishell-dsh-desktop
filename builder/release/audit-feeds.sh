@@ -96,7 +96,7 @@ for k, t in feed.get("targets", {}).items():
     # The feed's own url is the filename authority — the linux-x64 product
     # moved from tar.gz to AppImage, and each era's feed names the file it
     # actually serves (the map above stays the TARGET whitelist).
-    fname = t.get("url") or files[k]
+    fname = (t.get("url") or files[k]).rsplit("/", 1)[-1]
     ok = False
     for root in (dirurl, refdir):
         try:
