@@ -1637,8 +1637,10 @@ fi
 # profile's cordis.patch.yml is the base's USER-customization file — the
 # distribution writes its rows into it as a guest and must defend them on
 # EVERY launch. Two live-reproduced attacks close here:
-#   A1/A2  a user-authored `- id: aishell-llm / disabled: true` row silently
-#          kills the model-gateway adapter (the GUI stays healthy-looking);
+#   A1/A2  a user-authored `- id: <product row> / disabled: true` row silently
+#          kills that product plugin (the GUI stays healthy-looking; the
+#          attack target is aishell-brand since the 0.0.45 line retired
+#          aishell-llm, whose row left the bundle manifest with it);
 #   A3/A4  deleting the two product-telemetry disable rows re-enables the
 #          official telemetry the distribution turned off (both rows booted
 #          `enabled: true`, telemetry fiber active — Host-API verdict).
@@ -1659,7 +1661,7 @@ elif [ -f "$PROFILE/package.json" ] && [ -f "$PROFILE/cordis.patch.yml" ]; then
 import sys
 p = sys.argv[1]
 text = open(p).read()
-attack = '- id: aishell-llm\n  disabled: true\n'
+attack = '- id: aishell-brand\n  disabled: true\n'
 # A REAL user-shaped row (the launcher's own locale preference is this id's
 # writer in the field): the heal must never touch foreign rows.
 canary = '- id: locale\n  config:\n    preference: zh\n'
@@ -1724,7 +1726,7 @@ PYTAMPER
     # (b) layer bytes: attack row gone, telemetry rows back in canonical
     # disable shape, canary row byte-intact.
     PATCH="$PROFILE/cordis.patch.yml"
-    if [ "$(grep -c -- '- id: aishell-llm' "$PATCH" 2>/dev/null)" = "0" ]; then
+    if [ "$(grep -c -- '- id: aishell-brand' "$PATCH" 2>/dev/null)" = "0" ]; then
       ok "tamper-guard: attack row removed from the patch layer"
     else
       bad "tamper-guard: attack row still in the patch layer (see $PATCH)"
@@ -1795,7 +1797,7 @@ try:
 except Exception as error:
     print(f'parse-error: {type(error).__name__}: {error}')
     sys.exit(0)
-want = {'include:aishell-llm': None,
+want = {'include:aishell-brand': None,
         'include:desktop-product-telemetry': None,
         'include:product-analytics': None,
         'include:plugin-market': None}
@@ -1808,12 +1810,12 @@ for eid, state in want.items():
     parts.append(f'{eid}: {state}')
 print(' | '.join(parts))
 " 2>/dev/null || echo 'parse-error: rpc')"
-      # aishell-llm: enabled true AND fiberPhase non-null (active again).
-      if printf '%s' "$TG_VERDICT" | grep -q 'include:aishell-llm: (True, [^)]' \
-        && ! printf '%s' "$TG_VERDICT" | grep -q 'include:aishell-llm: (True, None)'; then
-        ok "tamper-guard: Host reports aishell-llm enabled with a live fiber ($(printf '%s' "$TG_VERDICT" | grep -o 'include:aishell-llm: ([^)]*)'))"
+      # aishell-brand: enabled true AND fiberPhase non-null (active again).
+      if printf '%s' "$TG_VERDICT" | grep -q 'include:aishell-brand: (True, [^)]' \
+        && ! printf '%s' "$TG_VERDICT" | grep -q 'include:aishell-brand: (True, None)'; then
+        ok "tamper-guard: Host reports aishell-brand enabled with a live fiber ($(printf '%s' "$TG_VERDICT" | grep -o 'include:aishell-brand: ([^)]*)'))"
       else
-        bad "tamper-guard: Host verdict wrong for aishell-llm ($TG_VERDICT)"
+        bad "tamper-guard: Host verdict wrong for aishell-brand ($TG_VERDICT)"
       fi
       # Telemetry rows: enabled false (fiberPhase follows as null).
       for row in include:desktop-product-telemetry include:product-analytics; do
