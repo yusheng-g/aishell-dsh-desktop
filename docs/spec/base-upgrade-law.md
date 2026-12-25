@@ -66,6 +66,29 @@ companion**(否则按钮路径暂存 AppImage,旧链解不开);(c) 新启动链�
 下 AppImage,不读 feed url。companion 一直带到 tar 时代存量升级清空为
 止,无 companion 的构建 feed 自动回到 AppImage。
 
+**电池攻击目标随插件线迁移律(2026-12-23,arm64 线 0.0.45 判例)**:
+电池 tamper 腿的攻击行/移除断言/Host verdict 钉的是**具体产品插件 id**,
+而守卫 `productRowIds()` 动态从已装 bundle manifest 读——插件线摘掉某包
+(如 aishell-llm 随死域名退休)后,该 id 不再是产品行,断言钉死它必红
+(产物其实健康)。修法:攻击目标换**每条插件线都携带**的产品行(判例:
+aishell-brand),并在提交信息写明迁移依据。
+
+**正则锚点三向验证律(2026-12-23,launcher/install 锚点三连判例)**:
+改任何 pgrep/pkill/grep 的模式字面量,必须三向验证:(a) 真实目标命中
+(真进程/cmdline);(b) 不误伤(别家 HOME/别的目录不命中——注意 ERE 优先
+级:`$DIR/a|$b` 的 DIR 前缀只绑左半边,右半边须自带 `$DIR` 前缀);
+(c) 不自匹配(链自身 cmdline 内嵌模式文本——方括号单字符守卫 `[d]`
+让正则不匹配携带字面 `[d]` 的串;`--expose-internals` 子进程是升级链
+自身机械,不是"运行中的应用",锚点须排除)。禁改完不验。
+
+**快照重锚律(2026-12-22,0.3.0 preset 判例)**:dist 侧存在三类
+"官方形态的重述快照"——preset 人格行(PRESET_PERSONA_ROWS)、品牌
+规则表、插件钉定清单。底座/插件线变更时它们**不会自动跟随**,官方
+改了 preset/文案/包集,快照就过期(后果:新会话 agent-preset/invalid、
+品牌计数漂移、插件静默失活)。底座升级必做:diff 官方新形态与快照,
+逐键对齐。电池没有新建会话腿,preset 类漂移只能手测暴露——别指望
+电池兜底。
+
 ## 3. 手工升级腿(五分钟,任何机器)
 
 ```bash
