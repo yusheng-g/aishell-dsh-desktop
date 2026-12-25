@@ -373,6 +373,10 @@ Rationale and incident history:
 | battery fails with no `FAIL:` line | verify.sh's own health, not the artifact (unbound variable / syntax = script; see arm64 guide §7) |
 | staging upload fails / half-uploaded | every manual cp's exit is checked; fix `hcloud` auth or the network and rerun the same lines (idempotent overwrites) |
 | pinned users don't see the new version | feed sweep — `refresh-feeds.sh <V>` must have run (uniform-switch law) |
+| a pinned-channel install 403s on the AppImage | older channel dirs carry only the tar.gz — the installer probes and falls back (2026-12-24, channel 0.0.9 live); a REGRESSION of this means a stale bucket-root install.sh: byte-compare `pkg/install.sh` against `builder/install/` and re-upload |
+| `audit-feeds.sh` reports BAD | the dir's feed entry sha ≠ the sidecar of the dir the entry resolves to — pull that feed, fix the entry from the dir's own sidecar (pull-merge-push), re-audit; the sweep has been known to drop mac/win entries (0.0.5 win, 0.0.9 mac+win — the release dir now MERGES, but verify) |
+| `audit-feeds.sh` reports STALE (pre-sweep) | that platform's sha equals a previous release's sha — the artifact was never rebuilt for this release; flag the owning machine, never overwrite its sha locally |
+| feed flips but a platform's users get the old bytes | latest feed sha must == latest sidecar == downloaded bytes for EVERY target — the /release skill's post-sweep audit runs this domain-wide; run it before calling the release done |
 
 ## Platforms
 
